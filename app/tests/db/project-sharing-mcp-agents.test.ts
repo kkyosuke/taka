@@ -243,7 +243,7 @@ test("Step 5: 閲覧者 AI の読取限定・秘密遮断・書込拒否・割�
     title: "共有タスク（未割当）",
     projectId: sharedProj.id,
   });
-  const scheduleNow = new Date("2026-06-01T23:00:00Z"); // 08:00 JST (before 09:00/10:00 JST)
+  const scheduleNow = new Date("2026-06-01T23:00:00Z"); // 08:00 JST (before 09:00/10:00 daily slots)
   const sharedSched = await saveSchedule(
     db,
     aiOwner,

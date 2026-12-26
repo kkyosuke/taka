@@ -2,6 +2,14 @@
 const LIVE_INPUT_SAMPLE_RATE = 16000;
 const LIVE_OUTPUT_SAMPLE_RATE = 24000;
 const LIVE_CONSENT_STORAGE_SLOT = "taka.liveVoiceConsent.v1";
+const LIVE_WS_SUBPROTOCOL = "taka-live.v1";
+const LIVE_WS_TICKET_PREFIX = "taka-ticket.";
+
+function buildLiveWebSocketProtocols(ticket) {
+  const clean = typeof ticket === "string" ? ticket.trim() : "";
+  if (!clean) return null;
+  return [LIVE_WS_SUBPROTOCOL, `${LIVE_WS_TICKET_PREFIX}${clean}`];
+}
 
 function resolveOrbHoldAction(options) {
   const liveAvailable = Boolean(options?.liveAvailable);
@@ -459,10 +467,14 @@ function createHayateLiveController({
     if (myGen !== generation || !dialog.open) return;
 
     const wsBase = location.origin.replace(/^http/i, (m) => (m.toLowerCase() === "https" ? "wss" : "ws"));
-    const wsUrl = `${wsBase}${grant.wsPath}?ticket=${encodeURIComponent(grant.ticket)}`;
+    const wsUrl = `${wsBase}${grant.wsPath}`;
+    const protocols = buildLiveWebSocketProtocols(grant.ticket);
+    if (!protocols) {
+      return fail("音声会話の認証チケットを取得できませんでした。");
+    }
     let ws;
     try {
-      ws = new WebSocket(wsUrl);
+      ws = new WebSocket(wsUrl, protocols);
     } catch {
       return fail("音声会話の WebSocket 接続を開始できませんでした。");
     }
@@ -609,6 +621,9 @@ if (typeof window !== "undefined") {
     LIVE_INPUT_SAMPLE_RATE,
     LIVE_OUTPUT_SAMPLE_RATE,
     LIVE_CONSENT_STORAGE_SLOT,
+    LIVE_WS_SUBPROTOCOL,
+    LIVE_WS_TICKET_PREFIX,
+    buildLiveWebSocketProtocols,
     resolveOrbHoldAction,
     encodePcm16Base64,
     decodePcm16ToFloat32,
