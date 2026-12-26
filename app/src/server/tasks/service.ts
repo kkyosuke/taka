@@ -17,7 +17,8 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
-import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
+import { briefSchema, briefText, inheritReportLinks, reportSchema, reportText } from "@taka/mcp/authoring";
+import { isReviewQuestion } from "@taka/mcp/reply-options";
 import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
@@ -37,6 +38,8 @@ import {
   type ProjectMemberRole,
 } from "../../shared/sharing.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
+import { resolveLiveVoicePolicy } from "../plans/policy.ts";
+import { boardPlanQuery } from "../plans/service.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
@@ -1273,6 +1276,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
   const notices = todoNoticeQueries(db, boardId, now, undefined, actor.userId);
   const sharedMemberships = listUserSharedProjectsQuery(db, actor.userId);
+  const boardPlanRowsQuery = boardPlanQuery(db, boardId);
   const [
     taskRows,
     agents,
@@ -1285,6 +1289,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     ownDependencyNotices,
     ownLearningNotices,
     sharedAccessRows,
+    boardPlanRows,
   ] = await db.batch([
     boardTasks,
     boardAgents,
@@ -1297,6 +1302,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     notices.dependencies,
     notices.learning,
     sharedMemberships,
+    boardPlanRowsQuery,
   ]);
   const sharedAccess = hydrateSharedProjects(sharedAccessRows);
   let sharedTaskRows: Awaited<typeof boardTasks> = [];
@@ -1596,6 +1602,9 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       boardId,
       actor.userId,
       knownNames,
+    ),
+    liveVoicePolicy: resolveLiveVoicePolicy(
+      boardPlanRows[0]?.tier ?? boardPlanRows[0]?.planId ?? "free",
     ),
     today: jstDate(now),
   };
@@ -2299,8 +2308,36 @@ export async function recordEvent(
     bad("report を使う場合は成果物を report.links に入れてください。");
   const report = reportSchema.optional().safeParse(input.report);
   if (!report.success) bad("report: " + report.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
+  let structuredReport = report.data;
+  if (
+    kind === "question" &&
+    isReviewQuestion(question?.questionType, question?.reviewRequired) &&
+    structuredReport &&
+    structuredReport.links === undefined
+  ) {
+    const [previousReview] = await db
+      .select({ structuredReport: taskEvent.structuredReport })
+      .from(taskEvent)
+      .where(
+        and(
+          eq(taskEvent.taskId, id),
+          eq(taskEvent.kind, "question"),
+          or(eq(taskEvent.reviewRequired, true), eq(taskEvent.questionType, "review")),
+          lte(taskEvent.sequence, current.version),
+        ),
+      )
+      .orderBy(desc(taskEvent.sequence))
+      .limit(1);
+    const inherited = inheritReportLinks(structuredReport, previousReview?.structuredReport);
+    if (inherited !== structuredReport) {
+      const validated = reportSchema.safeParse(inherited);
+      if (!validated.success)
+        bad("report: " + validated.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
+      structuredReport = validated.data;
+    }
+  }
   const body = kind === "claim" ? null
-    : report.data ? reportText(report.data)
+    : structuredReport ? reportText(structuredReport)
     : value(reply ? reply.message : input.message, 5000);
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
@@ -2372,7 +2409,7 @@ export async function recordEvent(
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
     body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
     structuredReport: reviewed
-      ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : report.data,
+      ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : structuredReport,
     ...question,
     permissionDecision: reply?.permissionDecision,
     reviewDecision: reply?.reviewDecision,

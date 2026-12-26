@@ -93,6 +93,23 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
   }),
 });
 
+export type LiveVoicePlanPolicy = Readonly<{
+  maxDurationSec: number;
+  aiCallCost: number;
+}>;
+
+// Live Voice sessions consume continuous bidirectional audio tokens, so duration
+// scales by plan tier and each session consumes weighted monthly AI quota.
+export const liveVoicePlanPolicy: Readonly<Record<PlanId, LiveVoicePlanPolicy>> = Object.freeze({
+  free: Object.freeze({ maxDurationSec: 60, aiCallCost: 2 }),
+  pro: Object.freeze({ maxDurationSec: 120, aiCallCost: 2 }),
+  premium: Object.freeze({ maxDurationSec: 180, aiCallCost: 2 }),
+});
+
+export function resolveLiveVoicePolicy(planId: unknown = "free"): LiveVoicePlanPolicy {
+  return liveVoicePlanPolicy[resolvePlanId(planId)];
+}
+
 export const planList: readonly PlanDefinition[] = Object.freeze(
   planIds.map((id) => planCatalog[id]),
 );

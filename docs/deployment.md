@@ -231,6 +231,8 @@ Node.js 24、Bun 1.4.5、Pulumi CLI 3.280.0 と Cloudflare provider 6.25.0 を�
 bun install --frozen-lockfile
 bun run lint && bun run typecheck && bun run test && bun run build
 (cd app && node tests/planning-mutations.mjs)
+# 対象スイートだけ素早く検証する場合（各定義は app/tests/mutations/<suite>.mjs に独立配置）
+# (cd app && node tests/planning-mutations.mjs --suite <suite1>,<suite2>)
 bun run --cwd mcp test:mutation && bun run --cwd infra test:mutation
 node_modules/.bin/playwright install chromium
 bun run test:e2e

@@ -71,27 +71,49 @@ export function equal(value: string, expected: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-const fixedRedirects = new Set([
+const openaiFixedRedirects = new Set([
   "https://chatgpt.com/connector_platform_oauth_redirect",
   "https://platform.openai.com/apps-manage/oauth",
 ]);
 const connectorPrefix = "https://chatgpt.com/connector/oauth/";
-function hostedRedirect(value: string) {
+function openaiRedirect(value: string) {
   // Check the raw URL before normalization. A connector ID is one path segment.
   return (
-    fixedRedirects.has(value) ||
+    openaiFixedRedirects.has(value) ||
     (value.startsWith(connectorPrefix) &&
       /^[A-Za-z0-9_-]{12,128}$/.test(value.slice(connectorPrefix.length)))
   );
+}
+const grokHostedRedirects = new Set([
+  "https://www.cursor.com/agents/mcp/oauth/callback",
+  "https://www.cursor.com/bot/mcp/oauth/callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+  "https://console.x.ai/connectors-oauth-exchange-code/",
+]);
+const ignoredLegacyCursorRedirect =
+  "cursor://anysphere.cursor-mcp/oauth/callback";
+const museHostedRedirects = new Set([
+  "https://agent.meta.ai/api/hatch/oauth/callback",
+  "https://muse.ai/api/hatch/oauth/callback",
+  "https://platform.muse.ai/oauth/credential-test/callback",
+]);
+type HostedRedirectKind = "openai" | "grok" | "muse";
+function hostedRedirectKind(value: string): HostedRedirectKind | null {
+  if (openaiRedirect(value)) return "openai";
+  if (grokHostedRedirects.has(value)) return "grok";
+  if (museHostedRedirects.has(value)) return "muse";
+  return null;
+}
+function hostedRedirect(value: string) {
+  return hostedRedirectKind(value) !== null;
 }
 export const clientMethods = [
   "none",
   "client_secret_post",
   "client_secret_basic",
 ];
-function callback(value: unknown): value is string {
+function loopbackCallback(value: unknown): value is string {
   if (typeof value !== "string") return false;
-  if (hostedRedirect(value)) return true;
   if (
     value.length > 256 ||
     !/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}\/[\w./~-]*$/.test(
@@ -104,6 +126,12 @@ function callback(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+function callback(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (hostedRedirect(value) || loopbackCallback(value))
+  );
 }
 
 // Only fixed categories may reach the registration log, never client metadata.
@@ -124,21 +152,48 @@ function rejected(reason: RegistrationRejection) {
 
 // The signed client ID binds the redirect list and authentication method.
 export function register(input: Record<string, unknown>) {
-  const urls = input.redirect_uris;
-  if (!Array.isArray(urls) || !urls.length || urls.length > 4)
+  const rawUrls = input.redirect_uris;
+  if (!Array.isArray(rawUrls) || !rawUrls.length || rawUrls.length > 6)
     return rejected("redirect_count");
+  // Grok Bot / Cursor may send its legacy cursor:// scheme alongside HTTPS and
+  // loopback callbacks. Drop that exact legacy entry without ever issuing codes to it.
+  const hasLegacyCursor = rawUrls.some(
+    (uri) => uri === ignoredLegacyCursorRedirect,
+  );
+  const urls = hasLegacyCursor
+    ? rawUrls.filter((uri) => uri !== ignoredLegacyCursorRedirect)
+    : rawUrls;
+  if (!urls.length) return rejected("redirect_uri");
   if (!urls.every(callback)) {
     const invalidId = urls.some(
       (uri) =>
         typeof uri === "string" &&
         uri.startsWith(connectorPrefix) &&
-        !hostedRedirect(uri),
+        !openaiRedirect(uri),
     );
     return rejected(invalidId ? "redirect_connector_id" : "redirect_uri");
   }
-  // Bind a hosted client to one callback, separate from other hosts and CLI.
-  if (urls.length !== 1 && urls.some(hostedRedirect))
-    return rejected("redirect_combination");
+  const hostedKinds = new Set<HostedRedirectKind>();
+  let loopbackCount = 0;
+  for (const uri of urls) {
+    const kind = hostedRedirectKind(uri);
+    if (kind) hostedKinds.add(kind);
+    else loopbackCount++;
+  }
+  // Keep each hosted provider isolated; only Grok/Cursor combines hosted HTTPS with loopback.
+  if (hostedKinds.size > 1) return rejected("redirect_combination");
+  if (hostedKinds.has("openai")) {
+    if (hasLegacyCursor || urls.length !== 1)
+      return rejected("redirect_combination");
+  } else if (hostedKinds.has("muse")) {
+    if (hasLegacyCursor || loopbackCount > 0)
+      return rejected("redirect_combination");
+    if (urls.length > 3) return rejected("redirect_count");
+  } else if (hostedKinds.has("grok")) {
+    if (loopbackCount > 4) return rejected("redirect_count");
+  } else if (rawUrls.length > 4) {
+    return rejected("redirect_count");
+  }
   const method =
     input.token_endpoint_auth_method === undefined
       ? "none"
@@ -238,7 +293,7 @@ export function authorization(p: URLSearchParams) {
     !/^[\w-]{43}$/.test(challenge) ||
     !callback(redirect) ||
     (hostedRedirect(redirect) && !state) ||
-    (state?.length ?? 0) > 1024
+    (state?.length ?? 0) > 2048
   )
     return null;
   const client = registration(clientId);

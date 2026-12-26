@@ -77,7 +77,7 @@ unset TAKA_API_KEY
 
 ### 承認を必須にする成果確認
 
-担当 AI は `POST /:id/questions` で `questionType: "review"` を指定すると、既定で `reviewRequired: true` が設定されます（完了承認を必須にしない途中共有のみ明示的に `reviewRequired: false` を指定します）。種類を省略する場合は従来どおり `reviewRequired: true` を明示します。MCP では `report_progress` の `question_type: "review"` または `review_required: true` に対応します。作業途中の質問では指定しません。
+担当 AI は `POST /:id/questions` で `questionType: "review"` を指定すると、既定で `reviewRequired: true` が設定されます（完了承認を必須にしない途中共有のみ明示的に `reviewRequired: false` を指定します）。種類を省略する場合は従来どおり `reviewRequired: true` を明示します。MCP では `report_progress` の `question_type: "review"` または `review_required: true` に対応します。作業途中の質問では指定しません。成果確認の `report` で `links` を省略した場合は、同一タスクの直前の成果確認イベントの `report.links` を自動で引き継ぎます（リンクを外す場合は `links: []` を明示します）。
 
 一度でも確認必須にすると、現在の成果に対する所有者の `reviewDecision: "approve"` を得た場合だけ完了できます。承認直後は担当 AI が返信の最新 `version` でそのまま `POST /:id/complete` を呼ぶと、再開（`resume`）と完了（`complete`）を同一トランザクションで原子的に記録します（従来の `resume` → `complete` の2段階も引き続き利用できます）。承認が古い場合や通常返信、修正依頼、引き継ぎ直後の場合は完了時に HTTP 409 を返し、再開イベントを残さず後続の工程を開始しません。再開後に作業を更新したら再度確認を依頼してください。完了には承認された本文と `report.links` が残り、完了時の `artifactUrl` で上書きできません。
 
@@ -233,4 +233,26 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 | POST /api/billing/webhook | Stripe | `Stripe-Signature` ヘッダー（HMAC-SHA256・許容誤差 ±300 秒）を生ボディで検証し、`checkout.session.completed`・`customer.subscription.*`・`invoice.paid`・`invoice.payment_failed` から `board_billing` と `board_plan` を冪等かつ順序保証付きで同期する。署名不正は 400、Stripe 未設定は 503 |
 
 上限超過時は、添付ファイル保存容量が 413、相棒 AI の月間回数・有効な AI エージェント数が 429 を返す。定期タスクの自動作成数が月間上限に達した場合は、その月の未作成の新規実行回だけを見送る。ダウングレードや解約で超過状態になっても既存データの閲覧・削除・停止・編集は継続でき、新規追加・新規生成のみ制限される。
+
+## プロジェクト共有 API
+
+ログイン済みユーザー（同意済み）はプロジェクト単位の共有・招待・通知設定・メンバー担当を以下の `/api/tasks` 配下の API で操作する。書き込みは同一オリジンを要求し、AI の Bearer キーや OAuth からは利用できない。
+
+| メソッドとパス | 利用者 | 引数と結果 |
+| --- | --- | --- |
+| GET /projects/:id/sharing | 共有メンバー・所有者 | `role`、メンバー一覧（`members`）、保留中のメール招待（`invitations`）、有効な招待リンク（`inviteLinks`）、本人の通知・Todo 設定（`preference`）を返す |
+| POST /projects/:id/invitations | 所有者・`admin` | `{ email, role }` でメール招待を作成（7 日間有効）し、招待 URL と送信結果を返す |
+| DELETE /projects/:id/invitations/:invitationId | 所有者・`admin` | 保留中のメール招待を取り消す |
+| POST /projects/:id/invite-links | 所有者・`admin` | `{ role, maxUses?, expiresInDays? }` で再利用可能な招待リンクを発行する（トークンは SHA-256 ハッシュのみ DB 保存） |
+| DELETE /projects/:id/invite-links/:linkId | 所有者・`admin` | 招待リンクを失効させる |
+| PATCH /projects/:id/members/:userId | 所有者・`admin` | `{ role: "viewer" \| "editor" \| "admin" }` でメンバーの役割を変更。`viewer` への降格時は未着手の個人担当を解除し、当該メンバーの AI プロキシを無効化する |
+| DELETE /projects/:id/members/:userId | 所有者・`admin` | メンバーを削除し、未着手の個人担当解除・AI プロキシ無効化を行う |
+| POST /projects/:id/leave | 共有メンバー | 共有プロジェクトから退出する（所有者は退出不可） |
+| PATCH /projects/:id/preferences | 共有メンバー | `{ showInTodo?, emailEnabled?, pushEnabled? }` で共有プロジェクトごとの Todo 表示と通知を切り替える |
+| GET /invitations/preview?token=... | ログイン済み | 招待トークンのプロジェクト名・招待者名・付与役割・有効期限を確認する |
+| POST /invitations/accept | ログイン済み | `{ token }` でメール招待または招待リンクを承諾し参加する（メール招待はログイン中の確認済みメールと一致が必要） |
+
+- **メンバー個人・メンバー AI の担当**: 共有プロジェクト内のタスク・定期予定では、`PATCH /:id/assignment` や作成・更新 API で `assignedUserId`（所有者または `editor` / `admin` メンバー）または共有メンバーの有効な AI（`agentId`）を指定できる。権限失効・退出で無効化されたメンバー AI が担当中のタスクは `assigneeDisabled: true` を返し、詳細画面に引き継ぎ案内を表示する。
+- **メンバー AI の MCP 連携**: 共有メンバーの AI は通常の `/api/tasks` および `/mcp` 経由で参加中の共有プロジェクトにアクセスでき、`viewer` は閲覧専用、`editor` はタスク／共有添付／成果物／提案／定期予定、`admin` は個別フラグ（`manageInstructions` / `manageProjects`）との二重チェックで指示・プロジェクト編集を行える。
+
 

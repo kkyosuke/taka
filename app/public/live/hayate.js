@@ -17,6 +17,11 @@ function canStartOrbVoiceHold(orbHoldAction, hasLive, hasSpeechRecognition) {
   return Boolean(hasSpeechRecognition);
 }
 
+function shouldCancelOrbVoiceHoldOnPointerCancel(holdPointer, hasActiveTouch) {
+  if (holdPointer?.pointerType === "touch" && hasActiveTouch) return false;
+  return true;
+}
+
 if (typeof window !== "undefined") {
   window.takaOrbVoiceHold = {
     ORB_VOICE_HOLD_MS,
@@ -24,6 +29,7 @@ if (typeof window !== "undefined") {
     shouldArmOrbVoiceHold,
     classifyOrbVoiceHoldMove,
     canStartOrbVoiceHold,
+    shouldCancelOrbVoiceHoldOnPointerCancel,
   };
 }
 
@@ -1712,11 +1718,15 @@ function openHayate(orb = null, consultation = null, options = null) {
         let stage = "charging";
         let currentX = hold.x;
         let currentY = hold.y;
+        const trackedTouchId =
+          hold.pointerType === "touch" && Number.isInteger(hold.touchId) ? hold.touchId : null;
+        let hasActiveTouch = trackedTouchId !== null;
         let timer = null;
         const cleanup = (abortActivePtt = false) => {
           if (stage === "done") return;
           const wasPtt = stage === "ptt";
           stage = "done";
+          hasActiveTouch = false;
           clearTimeout(timer);
           timer = null;
           delete dialog.dataset.orbVoiceHold;
@@ -1730,29 +1740,72 @@ function openHayate(orb = null, consultation = null, options = null) {
           if (stage === "ptt") voice?.endPtt(hold.id, true);
           else cleanup();
         };
-        window.addEventListener("touchmove", event => {
-          if (event.cancelable) event.preventDefault();
-        }, { capture: true, passive: false, signal: events.signal });
-        window.addEventListener("pointerdown", event => {
-          if (event.pointerType === "touch" && !event.isPrimary) abortCurrent();
-        }, { capture: true, signal: events.signal });
-        window.addEventListener("pointermove", event => {
-          if (event.pointerId !== hold.id) return;
-          currentX = event.clientX;
-          currentY = event.clientY;
+        const handleMove = (x, y) => {
+          currentX = x;
+          currentY = y;
           if (stage === "charging") {
             if (classifyOrbVoiceHoldMove(currentX - hold.x, currentY - hold.y) === "cancel") cleanup();
           } else if (stage === "ptt") {
             voice?.movePtt(hold.id, currentX, currentY);
           }
+        };
+        const handleRelease = () => {
+          if (stage === "ptt") voice?.endPtt(hold.id, false);
+          else cleanup();
+        };
+        const findTrackedTouch = (list) => {
+          if (trackedTouchId === null || !list) return null;
+          for (const touch of list) {
+            if (touch.identifier === trackedTouchId) return touch;
+          }
+          return null;
+        };
+        window.addEventListener("contextmenu", event => {
+          event.preventDefault();
+        }, { capture: true, signal: events.signal });
+        window.addEventListener("touchstart", event => {
+          if (event.touches.length > 1) {
+            hasActiveTouch = false;
+            abortCurrent();
+          }
+        }, { capture: true, passive: true, signal: events.signal });
+        window.addEventListener("touchmove", event => {
+          if (event.cancelable) event.preventDefault();
+          const touch = findTrackedTouch(event.touches);
+          if (touch) handleMove(touch.clientX, touch.clientY);
+        }, { capture: true, passive: false, signal: events.signal });
+        window.addEventListener("touchend", event => {
+          if (trackedTouchId === null) return;
+          if (findTrackedTouch(event.changedTouches) || event.touches.length === 0) {
+            hasActiveTouch = false;
+            handleRelease();
+          }
+        }, { capture: true, passive: true, signal: events.signal });
+        window.addEventListener("touchcancel", event => {
+          if (trackedTouchId === null) return;
+          if (findTrackedTouch(event.changedTouches) || event.touches.length === 0) {
+            hasActiveTouch = false;
+            abortCurrent();
+          }
+        }, { capture: true, passive: true, signal: events.signal });
+        window.addEventListener("pointerdown", event => {
+          if (event.pointerType === "touch" && !event.isPrimary) {
+            hasActiveTouch = false;
+            abortCurrent();
+          }
+        }, { capture: true, signal: events.signal });
+        window.addEventListener("pointermove", event => {
+          if (event.pointerId !== hold.id) return;
+          handleMove(event.clientX, event.clientY);
         }, { capture: true, signal: events.signal });
         window.addEventListener("pointerup", event => {
           if (event.pointerId !== hold.id) return;
-          if (stage === "ptt") voice?.endPtt(hold.id, false);
-          else cleanup();
+          hasActiveTouch = false;
+          handleRelease();
         }, { capture: true, signal: events.signal });
         window.addEventListener("pointercancel", event => {
           if (event.pointerId !== hold.id) return;
+          if (!shouldCancelOrbVoiceHoldOnPointerCancel(hold, hasActiveTouch)) return;
           abortCurrent();
         }, { capture: true, signal: events.signal });
         document.addEventListener("visibilitychange", () => {

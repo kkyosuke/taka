@@ -166,6 +166,7 @@ Todo カードでは承認・修正依頼・許可・拒否を選ぶと、送信
 38. Codex と Claude Code のプラグインから、API キーを手入力せず OAuth で MCP に接続できる。ログインした人が自分の AI エージェントを選ぶか新規作成し、許可した場合だけ MCP 用のトークンを発行する。他ボード、戻り先の変更、不正な PKCE、期限切れ、コード・更新トークンの再利用を拒否する。OAuth 接続を解除しても既存の API キーを維持する。利用停止では両方を失効させる。
 39. ChatGPT の固定 URL・接続 ID 付き URL と OpenAI 申請用の固定 URL は、[許可する形式](mcp.md#chatgpt)の HTTPS 戻り先を 1 件ずつ登録し、CLI のループバックと混在させない。すべての HTTPS 戻り先に必須の `state` を返す。認可サーバー識別子を許可・拒否の両方で返す。クライアントの認証方式や登録時の戻り先（接続 ID を含む）をすり替えた場合は認可や交換を拒否する。Codex の掲載情報には接続先の環境、閲覧・更新の範囲、利用例を表示する。
    - 動的登録の拒否は固定の理由区分だけを記録し、クライアント名・戻り先・認証情報などの入力値をログやエラー応答に残さない。
+   - Grok（Grok Bot／Cursor 系の固定 HTTPS URL と Grok Web／xAI Console の固定 HTTPS URL）および Meta Muse（`agent.meta.ai`／`muse.ai`／`platform.muse.ai` の固定 HTTPS URL）も、[許可する形式](mcp.md#grokmeta-muse)で動的クライアント登録・認可・コード交換を行える。別プロバイダー同士の混在や、OpenAI・Meta Muse とループバックの混在は拒否する。Grok Bot／Cursor に限り、許可済みの Grok／Cursor 系 HTTPS 戻り先とループバック HTTP 戻り先の同時登録を許可する。旧カスタムスキーム `cursor://anysphere.cursor-mcp/oauth/callback` が他の許可済み Grok／Cursor 系またはループバック URL と同時に含まれる場合のみ登録結果から除外して残りを登録し、単独指定・他プロバイダーとの混在・認可時の使用は拒否する。すべての HTTPS 戻り先では `state` を必須とし、最大 2,048 文字まで受け付ける。
 40. Codex と Claude Code 向けのプラグイン、スキル、マーケットプレイスは [taka-plugin](https://github.com/kkyosuke/taka-plugin) から `taka@taka` として配布する。本体は MCP サーバーと OAuth を引き続き提供し、配布用のリポジトリや認証情報に依存せずにビルドできる。本番プラグインは `https://taka.kyosuke.dev/mcp` を使う。公開トップとログイン後の AI エージェント管理からスマホ・PC で接続ガイドを開ける。Codex・Claude Code の導入コマンドと ChatGPT の OAuth 接続 URL をそれぞれコピーでき、クリップボードが使えない場合も手動でコピーできる。MCP のツール一覧で閲覧・新規作成・既存データの変更を区別し、ChatGPT の戻り先で認可した接続からタスクの登録と再取得ができる。
    - OpenAI のドメイン確認用に、本番の `GET /.well-known/openai-apps-challenge` はログインやリダイレクトなしで HTTP 200 を返す。本文は指定された確認値だけを改行なしの `text/plain` で返し、キャッシュさせない。開発環境では Cloudflare Access で保護する。
    - プラグイン申請用のデモを本番の `/demo` でログインせずに再生でき、`/demo.mp4` でも直接開ける。公開トップの導入デモ動画（`/onboarding-demo.mp4`・`/onboarding-demo.webm`・`/onboarding-demo.webp`）も架空データを使い、PC・スマホの両方で視聴できる。動画の途中に移動できるよう、MP4・WebM の単一バイト範囲の取得に対応する。既存の `/demo/preview.html` を維持し、開発環境ではこれらを Cloudflare Access で保護する。
@@ -517,7 +518,7 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 
 ### 明示した成果の確認と完了
 
-- 成果確認を依頼するときは `report_progress(status: "waiting_for_input", question_type: "review")`（既定で `review_required: true`、種類省略時は `review_required: true` を明示）を使う。作業中の質問・範囲確認にはこの指定を使わない。成果物リンクは確認依頼の `report.links` に含める。
+- 成果確認を依頼するときは `report_progress(status: "waiting_for_input", question_type: "review")`（既定で `review_required: true`、種類省略時は `review_required: true` を明示）を使う。作業中の質問・範囲確認にはこの指定を使わない。成果物リンクは確認依頼の `report.links` に含め、修正依頼後の再確認でも対象リンクを維持する。成果確認の `report` で `links` を省略した場合は同一タスクの直近の成果確認イベントの `report.links` を自動で引き継ぎ（合計文字数上限も再検証する）、リンクを外す場合は `links: []` を明示する。作業中の通常質問・進捗・再開には自動引き継ぎしない。
 - 一度でも成果確認を明示したタスクは、その時点の確認対象に対するボード所有者の構造化された「承認」（`reviewDecision: "approve"`）を得たときだけ完了にできる。承認直後は返信の最新 `version` でそのまま `complete_task`（または `POST /:id/complete`）を呼ぶと、再開（`resume`）と完了（`complete`）を同一トランザクションで原子的に記録する（従来の再開→完了の2段階も維持する）。未完了の子タスクなどの制約に違反した場合は再開を含めてロールバックする。再開後に進捗・引継ぎなどが入る場合は新たに成果確認を依頼する。通常返信・修正依頼・引き継ぎ直後・別の質問への承認は代用できない。
 - 完了には確認時の本文とリンクを保存する。別の成果を完了時に差し替えない。未指定の従来タスクは結果と作業中の質問を区別できないため、保存済みイベントを再分類せず既存の完了経路を維持する。
 
@@ -731,10 +732,10 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 長押し録音中は画面下部にライブ文字起こし HUD（`.voice-ptt-hud`）を表示し、ブラウザ音声認識の使用を明示しつつ認識中のテキストを逐次プレビューする。指を離すと認識テキストを入力欄へ追記して確定し（自動送信はしない）、上方向へ 64px 以上スライドして離すと認識を中断・破棄してキャンセルする。
 - 長押し前の指移動（18px 超）やポインタキャンセル・タブ非表示・画面遷移・フォーム送信時は安全に中断・クリーンアップし、長押し直後の合成クリックによる二重起動を抑止する。文字数上限を超える場合は既存入力を破壊せず通知する。
 
-### 2択・承認系 Todo の左右スワイプ判断
+### 2択・承認系 Todo の左右スワイプ判断と整理されたボタン UI
 
-- スマホ幅（`max-width: 800px`）の Todo カードにおいて、成果確認（`questionType: "review"` → 左：修正依頼／右：承認）、実行許可（`questionType: "permission"` → 左：拒否／右：許可）、または 2 択選択（`questionType: "choice"` かつ `replyOptions` がちょうど 2 件 → 左：第 2 候補／右：第 1 候補）のカードに左右スワイプガイド（`.todo-binary-cue`）を表示する。3 択以上・自由記述・自分担当タスク・一時停止中タスクには適用しない。
-- 対象カード上で横方向に 84px 以上（縦移動の 1.25 倍超）スワイプすると、カードが傾いてスタンプ（`.todo-swipe-stamp`）で判断内容を表示し、指を離すと該当する判断または候補を選択して 3 秒の遅延確定 Undo スナックバー（「〜で送信します…」＋「元に戻す」）を表示する。期限内に「元に戻す」を押せば送信を行わず元の入力へ戻し、期限経過または確定で返信 API へ送信する。
+- スマホ幅（`max-width: 800px`）の Todo カードでは、成果確認（`questionType: "review"` → 左：修正依頼／右：承認）、実行許可（`questionType: "permission"` → 左：拒否／右：許可）、または 2 択選択（`questionType: "choice"` かつ `replyOptions` がちょうど 2 件 → 左：第 2 候補／右：第 1 候補）において、常時表示の左右スワイプガイド（`.todo-binary-cue`）は表示しない。代わりに判断セグメント（`.review-decision__choices`）・音声ボタン・選択肢チップ・スキップ／送信ボタンをライト／ダーク両配色で統一感のあるすっきりしたボタン UI にまとめる。3 択以上・自由記述・自分担当タスク・一時停止中タスクには左右スワイプ判断を適用しない。
+- 対象カード上で横方向に 84px 以上（縦移動の 1.25 倍超）スワイプすると、カードが傾いてドラッグ中のみスタンプ（`.todo-swipe-stamp`）で判断内容を表示し、指を離すと該当する判断または候補を選択して 3 秒の遅延確定 Undo スナックバー（「〜で送信します…」＋「元に戻す」）を表示する。期限内に「元に戻す」を押せば送信を行わず元の入力へ戻し、期限経過または確定で返信 API へ送信する。
 - 対象カード上の横スワイプは全画面タブスワイプ（`board-tab-swipe.js`）と干渉せず、縦スクロールや既存の上方向送信スワイプ（`todo-send-swipe.js`）およびボタン・入力欄タップも従来通り動作する。`prefers-reduced-motion` 環境ではカード傾き・移動を抑制しつつスタンプと判断動作を維持する。
 
 ### ボトムシート統一＋ボタン起点フリック＋利き手モード（右手 / 左手）
@@ -765,15 +766,15 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 
 ### オーブ 2 段階長押しによる音声入力
 
-- スマホ幅（`max-width: 800px`）で Todo オーブを 460ms 長押しして「相棒に聞く」ダイアログが開いた直後、同じ主ポインタを離さず押し続けている間はチャージ表示（`.ask-voice-hold`：「押し続けて音声入力」）を提示し、さらに 420ms（合計約 880ms）押し続けるとトランシーバー式（Push-to-Talk）音声入力へシームレスに遷移する。
-- 1 段階目（460ms）で指を離した場合、または 2 段階目チャージ中に 28px 超の指移動・2 本目タッチ・ポインタキャンセル・タブ非表示が発生した場合は音声入力を起動せず、従来どおりテキスト入力できる相棒相談画面を維持する。
+- スマホ幅（`max-width: 800px`）で Todo オーブを 460ms 長押しして「相棒に聞く」ダイアログが開いた直後、同じ主ポインタを離さず押し続けている間はチャージ表示（`.ask-voice-hold`：「押し続けて音声入力」）を提示し、さらに 420ms（合計約 880ms）押し続けるとトランシーバー式（Push-to-Talk）音声入力へシームレスに遷移する。Todo オーブには `touch-action: none` と長押しメニュー抑止を適用し、モーダル表示時に端末ブラウザが指を離していない状態で `pointercancel` や `contextmenu` を発火しても、同一タッチが継続している間は 2 段階目チャージを維持する。
+- 1 段階目（460ms）で指を離した場合、または 2 段階目チャージ中に 28px 超の指移動・2 本目タッチ・`touchcancel`（およびアクティブなタッチが存在しない `pointercancel`）・タブ非表示が発生した場合は音声入力を起動せず、従来どおりテキスト入力できる相棒相談画面を維持する。
 - 2 段階目から開始した録音は既存の Push-to-Talk HUD（`.voice-ptt-hud`）を共用し、離陸アニメーション中でも指を離すと認識結果を入力欄へ追記して確定し（自動送信はしない）、上方向へ 64px 以上スライドして離すと認識を中断・破棄する。PC 幅やキーボード操作では引き続き既存の音声入力ボタンを利用できる。
 
 ### Gemini Live（Cloudflare AI Gateway Realtime WebSockets）基盤・疎通確認
 
-- リアルタイム双方向音声会話のモデル正本は `gemini-live-1` とし、サーバー側（Cloudflare Worker）からのみ Cloudflare AI Gateway の Realtime WebSockets API（`https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/google` の WebSocket Upgrade）へ接続する。API キー・ゲートウェイトークンは URL クエリに含めずヘッダー（`cf-aig-authorization`・`x-goog-api-key`）で送信し、ブラウザへ露出しない。
+- リアルタイム双方向音声会話のモデル正本は `gemini-live-1` とし、サーバー側（Cloudflare Worker）からのみ Cloudflare AI Gateway の Realtime WebSockets API（`https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/google` の WebSocket Upgrade）へ接続する。Cloudflare AI Gateway Realtime WebSockets の仕様に従い、ゲートウェイトークンは `cf-aig-authorization` ヘッダーで、Google API キーはサーバー間 Upgrade URL の `?api_key=` クエリで送信し、表示・ログ用エンドポイントには認証情報を含めずブラウザへ一切露出しない。Cloudflare Workers 互換日 `2026-03-17` 以降（`websocket_standard_binary_type`）でも `BidiGenerateContent` のバイナリ JSON フレームを欠落させないよう、WebSocket 接続では `binaryType = "arraybuffer"` を明示するとともに `Blob` フレームも上限検証のうえ受信順を保って復元する。
 - AI Gateway でのログ収集・本文保存は無効（`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）を強制する。`dev`・`prd` 以外のステージや、`INTAKE_GATEWAY`・`CLOUDFLARE_ACCOUNT_ID`・`AI_GATEWAY_TOKEN`・`GEMINI_API_KEY` のいずれかが欠落・不正な場合はフェイルクローズ（未設定扱い）とし、既存のテキスト相談・自動振り分けには影響しない。
-- `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、合成 1 メッセージで `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
+- `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、ネイティブ音声対応モデル（`AUDIO`・`outputAudioTranscription`）の設定と合成 1 メッセージ（`realtimeInput.text`）で `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。疎通失敗 `502` 時は秘密情報や上流本文を含まない allowlist 済みの診断ヘッダー（`X-Taka-Live-Stage`・`X-Taka-Live-Code`）のみを付与する。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
 - インフラ構成（`infra/`）では `GEMINI_API_KEY` が設定され手動の `AI_GATEWAY_TOKEN` 上書きが未指定の場合、Pulumi が対象アカウントの権限グループ一覧からアカウントスコープ（`com.cloudflare.api.account`）の `AI Gateway Run` を厳密一致 1 件のみで解決し（0 件・複数件・選択不可・不正 ID は停止）、最小権限の Account API Token（`taka-ai-gateway-run-<stage>`）を自動発行して暗号化シークレットとして Web Worker の `AI_GATEWAY_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` に注入する。`GEMINI_API_KEY` の削除または手動上書き時は管理トークンをクリーンに回収する。
 
 ### 地下鉄・トンネルでも止まらない「オフライン送信キュー（Outbox）」
@@ -785,9 +786,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 ### リアルタイム双方向音声会話と相棒ごとの声
 
 - 相棒カタログ（`app/src/ui/companions.ts`）でキャラクターごとの音声プリセットと話し方を一元管理する（ハヤテ: `Puck`／爽やかでハキハキ、ナギ: `Charon`／穏やかで落ち着いた声、アカネ: `Aoede`／明るく軽やかな声）。「表示と振動」（`#display-settings`）のキャラクター切替に連動して各相棒の声の特徴・プリセット名を表示し、「声を試聴」ボタンからイメージを試聴・停止できる（ユーザー直接操作のネイティブ `<select>` は追加しない）。
-- `GET /api/tasks/board` が `hayateUsesLiveVoice: true` を返すとき、`POST /api/tasks/live/session` で認証・同意・ボード権限・プロジェクト存在・レート制限（`AI_LIMIT`）・月間 AI 上限を検証したうえで、サーバー側で解決した相棒音声プリセットを含む 60 秒有効の HMAC-SHA256 署名付きチケットを発行する（クライアントからの任意プリセット指定は受け付けない）。
-- `GET /api/tasks/live`（Cloudflare Worker の WebSocket Upgrade）は `Upgrade: websocket`・厳密な `Origin` 一致・署名済みチケット・レート制限を検証し、サーバー経由で Cloudflare AI Gateway（Gemini Live API）へ接続して双方向音声（入力 16kHz PCM / 出力 24kHz PCM）と文字起こしを中継する。ツール実行（`search_tasks`・`aggregate_tasks`・`get_task`・`ask_user`・`propose_task`・連携時のみ `list_github_reviews`）はサーバー側 allowlist と権限で再検証し、`propose_task` 等は確認カードとして画面へ返却する（自動登録・自動返信はしない）。1 セッション最大 180 秒・無音 30 秒で自動終了し、割り込み（`interrupted`）時は再生中音声を即座に停止する。
-- スマホで `hayateUsesLiveVoice: true` の場合、Todo オーブの 2 段階長押し（460ms + 420ms）で指を離して話せるリアルタイム音声会話モードへ遷移し、利用不可時は従来どおり Step 1 の Push-to-Talk 音声入力へ自動フォールバックする。PC・スマホとも「相棒に聞く」ダイアログのヘッダーボタンからも音声会話を開始でき、初回開始前の確認（送信データ・上限時間の明示）・ミュート切替・終了・エラー時の文字入力／音声テキスト入力への切替と、終了後の会話履歴保持を保証する。
+- `GET /api/tasks/board` が `hayateUsesLiveVoice: true` を返すとき、ボードの現行プランに応じた音声上限ポリシー `liveVoicePolicy`（無料: 最大 60 秒 / Pro: 最大 120 秒 / Premium: 最大 180 秒、各 1 セッションあたり月間 AI 利用枠を 2 回分消費）も併せて返す。`POST /api/tasks/live/session` は認証・同意・ボード権限・プロジェクト存在・レート制限（`AI_LIMIT`）・同時接続競合（同一利用者のアクティブセッションは 1 件まで・重複時は `409` で月間枠を消費しない）・月間 AI 上限（残り枠が消費コスト 2 回分未満なら `429` で非消費）を検証したうえで、サーバー側で解決した相棒音声プリセットとプラン別上限秒数（`dur`）を含む 20 秒有効の HMAC-SHA256 署名付きワンタイムチケットを `live_session` テーブルへ記録して発行する（クライアントからの任意プリセット・任意上限時間指定は受け付けない）。
+- `GET /api/tasks/live`（Cloudflare Worker の WebSocket Upgrade）は `Upgrade: websocket`・厳密な `Origin` 一致・`Sec-WebSocket-Protocol`（`taka-live.v1` + `taka-ticket.<token>`・URL クエリ `?ticket=` は拒否）・署名済みチケット（`dur` が 1〜180 秒の整数であること）・IP レート制限（`WEB_LIMIT`）およびユーザー単位レート制限（`AI_LIMIT`）・D1 での原子的ワンタイム消費（再使用 `401`・同時接続 `409`・アカウント制限再検証 `403`・プロジェクト有効性再検証 `404`、`lease_until` は `ticket.dur` に連動）を検証し、`101` 応答に `Sec-WebSocket-Protocol: taka-live.v1` を返却したうえでサーバー経由で Cloudflare AI Gateway（Gemini Live API）へ接続して双方向音声（入力 16kHz PCM / 出力 24kHz PCM）と文字起こしを中継する。上流接続失敗またはセッション終了時に `live_session.ended_at` を確実に記録して同時接続リースを解放し、未解放異常終了でも `lease_until` 経過後に再接続可能とする。ツール実行（`search_tasks`・`aggregate_tasks`・`get_task`・`ask_user`・`propose_task`・連携時のみ `list_github_reviews`）はサーバー側 allowlist と権限で再検証し、`propose_task` 等は確認カードとして画面へ返却する（自動登録・自動返信はしない）。1 セッションの上限時間は署名済み `ticket.dur`（無料 60 秒 / Pro 120 秒 / Premium 180 秒）とし、連続送信される無音 PCM フレームでは無音タイマーを延長せず、初回発話・対話がない場合は 20 秒（`initial_idle_timeout`）、対話開始後は発話・応答・ツール活動がない無音 30 秒（`idle_timeout`）で自動終了し、割り込み（`interrupted`）時は再生中音声を即座に停止する。さらにセッション内ハード上限として、ツール呼び出し上限（1 セッション最大 8 回・GitHub ツール最大 2 回・1 バッチ最大 4 件）、クライアント送信帯域（秒間 64KB・累計 10MB・テキスト最大 20 ターン）、非同期 Blob キュー上限（送受信各 8 件）、トークン累計上限（120,000 トークン）を強制し、上流 WebSocket への送信失敗時は無音継続せず即座にセッションを終了する。
+- スマホで `hayateUsesLiveVoice: true` の場合、Todo オーブの 2 段階長押し（460ms + 420ms）で指を離して話せるリアルタイム音声会話モードへ遷移し、利用不可時は従来どおり Step 1 の Push-to-Talk 音声入力へ自動フォールバックする。PC・スマホとも「相棒に聞く」ダイアログのヘッダーボタンからも音声会話を開始でき、初回開始前の確認（送信データ・プラン別上限時間・AI 利用枠の消費回数の明示）・ミュート切替・終了・エラー時の文字入力／音声テキスト入力への切替と、終了後の会話履歴保持を保証する。通話中・接続中にタブが非表示（`visibilitychange`）またはページ離脱（`pagehide`）になった場合は、バックグラウンドでのマイク稼働・トークン消費を防ぐため即座に音声会話を停止しマイクと WebSocket を解放する。
 
 ### ジャイロ連動の「空・風景パララックス」
 
@@ -807,4 +808,10 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 新規 API `GET /api/tasks/schedules/calendar?month=YYYY-MM` は一般ユーザー認証必須（AI キーは 403、不正月・範囲外は 400）で、対象月前後 7 日を含む JST 範囲について、自ボードおよび参加中の共有プロジェクトの定期実行実績（`task` + `task_state`）と将来予定（`clock.ts` の `occurrences` 正本から算出・既存タスクと重複排除）を統合して返す。他ボードおよび未共有プロジェクトの実行実績は一切返さない。
 - カレンダー画面は **月グリッド ⇄ 週ストリップ（件数バー付き）⇄ 日タイムライン（現在時刻ライン付き）** の 3 段階を、スマホの 2 本指ピンチ拡大・縮小（リアルタイムの拡大縮小フィードバック＋切替ピル＋滑らかな遷移アニメーション、タブスワイプと非競合）・PC の `Ctrl+ホイール`・上部の「月 / 週 / 日」ピルボタンで滑らかに切り替えられる。`prefers-reduced-motion: reduce` 時は遷移アニメーションを抑止する。
 - 「毎時をまとめる」トグル（既定オン）で毎時タスクを 1 行のまとめピルへ集約・展開でき、選択日の「＋ この日に予定を追加」から選択日の曜日・日付を初期値にした定期予定作成ダイアログ（`editPlan(null, seedRule)`）を直接開ける。PC 幅（801px 以上）では月／週表示と選択日アジェンダの 2 カラムで表示する。
+
+### 画面全体のブラウザ 2 本指拡大縮小の抑止（カレンダー・画像編集は例外）
+
+- 認証済みボード（`/app`）の `viewport` メタタグに `maximum-scale=1,user-scalable=no` を指定し、スマホ幅の CSS `touch-action` から `pinch-zoom` を外して `pan-x pan-y`（タブスワイプ対象は `pan-y`）とすることで、Android Chrome 等でのブラウザ標準 2 本指ピンチ拡大縮小を抑止する。
+- `user-scalable=no` を無視する iOS Safari / PWA でも確実に抑止するため、`app/public/live/viewport-zoom-lock.js`（`window.takaZoomLock`）で通常画面上の 2 本指 `touchstart` / `touchmove`（`touches.length > 1` または `scale !== 1`）および Safari 独自の `gesturestart` / `gesturechange` を `preventDefault()` する。1 本指のタップ・スクロール・タブスワイプには影響しない。
+- 例外として、定期タブのカレンダー領域（`[data-calendar-stage]`）では 2 本指タッチイベントを通過させて月 ⇄ 週 ⇄ 日タイムラインのピンチ切替を維持しつつ、`gesturestart` / `gesturechange` は抑止して iOS でのページ全体の誤拡大を防ぐ。画像赤入れエディタ（`.image-editor .image-stage`）ではタッチ・ジェスチャの両方を除外し、既存の拡大・移動操作を完全に維持する。
 

@@ -90,6 +90,7 @@ export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
       and(
         eq(agent.id, agentId),
         isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
         isNull(userRestriction.userId),
         readyCandidate(now, scope),
       ),

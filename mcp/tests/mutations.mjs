@@ -89,6 +89,11 @@ const cases = [
   ["返信候補", "validQuestion(x.question_type,", "validQuestion(undefined,"],
   ["返信候補", "resolveReviewRequired(question_type, review_required)", "review_required"],
   ["返信候補", 'return reviewRequired ?? type === "review";', "return reviewRequired ?? false;", "reply-options.ts"],
+  ["返信候補", 'return Boolean(reviewRequired || type === "review");', "return Boolean(reviewRequired);", "reply-options.ts"],
+  ["返信候補", 'return Boolean(reviewRequired || type === "review");', 'return type === "review";', "reply-options.ts"],
+  ["返信候補", "if (report.links !== undefined) return report;", "if (report.links?.length) return report;", "authoring.ts"],
+  ["返信候補", "const previousLinks = linksSchema.safeParse(previous?.links);\n  if (!previousLinks.success || !previousLinks.data.length) return report;\n  return { ...report, links: previousLinks.data };", "if (!previous?.links?.length) return report;\n  return { ...report, links: previous.links };", "authoring.ts"],
+  ["返信候補", "if (!previousLinks.success || !previousLinks.data.length) return report;", "if (!previousLinks.success) return report;", "authoring.ts"],
   ["返信候補", "x.question_type === undefined ||", "true ||"],
   ["返信候補", "replyOptions: reply_options", "replyOptions: []"],
   ["返信候補", "!input.reply_options ||", "true ||"],
@@ -103,6 +108,11 @@ const cases = [
   ["stdio", "url.username ||", "", "stdio.ts"],
   ["stdio", "url.search ||", "", "stdio.ts"],
   ["stdio", "!/^taka_[A-Za-z0-9_-]{43}$/.test(token)", "false", "stdio.ts"],
+  ["MCP", "役割が viewer のプロジェクトは閲覧専用", ""],
+  ["MCP", "update_instructions / update_instructions_batch）には admin 役割と管理権限（manageInstructions）", ""],
+  ["MCP", "所有者のボード全体ルールは参照できません", ""],
+  ["MCP", "共有役割（shared / role）", ""],
+  ["MCP", "参加中の共有プロジェクトも参照可、所有者の全体ルールは非公開", ""],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

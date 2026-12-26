@@ -2,6 +2,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { drizzle } from "drizzle-orm/d1";
 import { catalog, type Companion } from "../../ui/companions.ts";
+import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { sampleServer } from "../metrics.ts";
 import { jstDate } from "../schedules/clock.ts";
@@ -16,16 +17,25 @@ import {
 } from "./gateway.ts";
 import {
   buildLiveAudioChunk,
-  buildLiveClientText,
+  buildLiveRealtimeText,
   buildLiveSetupMessage,
   buildLiveToolResponse,
+  decodeLiveTextFrame,
+  isLiveBlob,
+  LIVE_MAX_MESSAGE_BYTES,
   LIVE_OUTPUT_SAMPLE_RATE,
   parseLiveServerMessage,
+  readLiveMessageData,
 } from "./protocol.ts";
 import {
+  consumeLiveSession,
+  extractLiveTicket,
   LIVE_SESSION_IDLE_TIMEOUT_SEC,
+  LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC,
   LIVE_SESSION_MAX_DURATION_SEC,
+  LIVE_WS_SUBPROTOCOL,
   liveWsPath,
+  releaseLiveSession,
   verifyLiveTicket,
   type LiveTicketPayload,
 } from "./session.ts";
@@ -33,6 +43,19 @@ import {
 export { liveWsPath };
 export const LIVE_CLIENT_MAX_MESSAGE_BYTES = 262_144;
 export const LIVE_SETUP_TIMEOUT_MS = 12_000;
+export const LIVE_MAX_TOOL_CALLS_PER_SESSION = 8;
+export const LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION = 2;
+export const LIVE_MAX_TOOL_CALLS_PER_BATCH = 4;
+export const LIVE_MAX_CLIENT_BYTES_PER_SEC = 65_536;
+export const LIVE_MAX_CLIENT_TOTAL_BYTES = 10 * 1024 * 1024;
+export const LIVE_MAX_CLIENT_TEXT_TURNS = 20;
+export const LIVE_MAX_PENDING_BLOBS = 8;
+export const LIVE_MAX_SESSION_TOTAL_TOKENS = 120_000;
+
+function measureLivePayloadBytes(payload: string | ArrayBuffer | Uint8Array): number {
+  if (typeof payload === "string") return Buffer.byteLength(payload, "utf8");
+  return payload.byteLength;
+}
 
 export type LiveRelayEnv = LiveGatewayEnv & {
   DB?: D1Database;
@@ -49,19 +72,8 @@ export type LiveClientFrame =
 export function parseLiveClientMessage(
   raw: string | ArrayBuffer | Uint8Array,
 ): LiveClientFrame | undefined {
-  let text: string;
-  if (typeof raw === "string") {
-    if (Buffer.byteLength(raw, "utf8") > LIVE_CLIENT_MAX_MESSAGE_BYTES) return undefined;
-    text = raw;
-  } else {
-    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-    if (bytes.byteLength > LIVE_CLIENT_MAX_MESSAGE_BYTES) return undefined;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      return undefined;
-    }
-  }
+  const text = decodeLiveTextFrame(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES);
+  if (!text) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -119,6 +131,32 @@ export type LiveSessionSummary = Readonly<{
 }>;
 
 type ToolExecutor = ReturnType<typeof boardTools>;
+type LiveServerContentMessage = Extract<
+  NonNullable<ReturnType<typeof parseLiveServerMessage>>,
+  { kind: "serverContent" }
+>;
+
+export function hasMeaningfulLiveServerActivity(msg: LiveServerContentMessage): boolean {
+  return Boolean(
+    msg.interrupted ||
+      msg.turnComplete ||
+      msg.audioChunks.length > 0 ||
+      msg.inputTranscript?.trim() ||
+      msg.outputTranscript?.trim() ||
+      msg.text?.trim(),
+  );
+}
+
+export type LiveSessionLimits = {
+  maxToolCallsPerSession?: number;
+  maxGithubToolCallsPerSession?: number;
+  maxToolCallsPerBatch?: number;
+  maxClientBytesPerSec?: number;
+  maxClientTotalBytes?: number;
+  maxClientTextTurns?: number;
+  maxPendingBlobs?: number;
+  maxSessionTotalTokens?: number;
+};
 
 export type BridgeLiveOptions = {
   client: LiveSocket;
@@ -129,8 +167,10 @@ export type BridgeLiveOptions = {
   executeTool: ToolExecutor;
   onFinish?: (summary: LiveSessionSummary) => void | Promise<void>;
   maxDurationMs?: number;
+  initialIdleTimeoutMs?: number;
   idleTimeoutMs?: number;
   setupTimeoutMs?: number;
+  limits?: LiveSessionLimits;
   now?: () => number;
 };
 
@@ -143,6 +183,12 @@ function safeSend(socket: LiveSocket, payload: unknown): boolean {
   }
 }
 
+function formatLiveDurationLabel(seconds: number): string {
+  const safe = Math.max(1, Math.round(seconds));
+  if (safe % 60 === 0) return `${safe / 60}分`;
+  return `${safe}秒`;
+}
+
 export function bridgeLiveSession(options: BridgeLiveOptions) {
   const {
     client,
@@ -152,16 +198,35 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     toolsProfile,
     executeTool,
     onFinish,
-    maxDurationMs = LIVE_SESSION_MAX_DURATION_SEC * 1000,
+    maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000,
     idleTimeoutMs = LIVE_SESSION_IDLE_TIMEOUT_SEC * 1000,
+    initialIdleTimeoutMs = Math.min(idleTimeoutMs, LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC * 1000),
     setupTimeoutMs = LIVE_SETUP_TIMEOUT_MS,
+    limits = {},
     now = () => Date.now(),
   } = options;
+
+  const maxToolCallsPerSession = limits.maxToolCallsPerSession ?? LIVE_MAX_TOOL_CALLS_PER_SESSION;
+  const maxGithubToolCallsPerSession =
+    limits.maxGithubToolCallsPerSession ?? LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION;
+  const maxToolCallsPerBatch = limits.maxToolCallsPerBatch ?? LIVE_MAX_TOOL_CALLS_PER_BATCH;
+  const maxClientBytesPerSec = limits.maxClientBytesPerSec ?? LIVE_MAX_CLIENT_BYTES_PER_SEC;
+  const maxClientTotalBytes = limits.maxClientTotalBytes ?? LIVE_MAX_CLIENT_TOTAL_BYTES;
+  const maxClientTextTurns = limits.maxClientTextTurns ?? LIVE_MAX_CLIENT_TEXT_TURNS;
+  const maxPendingBlobs = limits.maxPendingBlobs ?? LIVE_MAX_PENDING_BLOBS;
+  const maxSessionTotalTokens = limits.maxSessionTotalTokens ?? LIVE_MAX_SESSION_TOTAL_TOKENS;
 
   const companion = catalog.resolve(ticket.cid);
   const startedAt = now();
   let closed = false;
   let setupDone = false;
+  let hasDialogueActivity = false;
+  let toolCallCount = 0;
+  let githubToolCallCount = 0;
+  let clientTextTurns = 0;
+  let clientTotalBytes = 0;
+  let rateWindowStart = startedAt;
+  let rateWindowBytes = 0;
   let latestUsage: { input: number; output: number } | undefined;
   const cancelledToolIds = new Set<string>();
   let toolChain = Promise.resolve();
@@ -198,16 +263,32 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   };
 
-  const armIdleTimer = () => {
+  const failUpstreamSend = () => {
+    closeAll("upstream_send_failed", 1011, {
+      type: "error",
+      code: "LIVE_UPSTREAM_ERROR",
+      message: "音声接続が途切れました。もう一度お試しください。",
+    });
+  };
+
+  const armIdleTimer = (delayMs: number) => {
     clearTimeout(idleTimer);
     if (closed) return;
     idleTimer = setTimeout(() => {
-      closeAll("idle_timeout", 1000, {
+      const reason = hasDialogueActivity ? "idle_timeout" : "initial_idle_timeout";
+      closeAll(reason, 1000, {
         type: "closed",
-        reason: "idle_timeout",
-        message: "しばらく発話がなかったため音声会話を終了しました。",
+        reason,
+        message: hasDialogueActivity
+          ? "しばらく発話がなかったため音声会話を終了しました。"
+          : "発話が確認できなかったため音声会話を終了しました。",
       });
-    }, idleTimeoutMs);
+    }, delayMs);
+  };
+
+  const noteDialogueActivity = () => {
+    hasDialogueActivity = true;
+    armIdleTimer(idleTimeoutMs);
   };
 
   setupTimer = setTimeout(() => {
@@ -222,20 +303,47 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     closeAll("max_duration", 1000, {
       type: "closed",
       reason: "max_duration",
-      message: "音声会話の上限時間（3分）に達したため終了しました。",
+      message: `音声会話の上限時間（${formatLiveDurationLabel(maxDurationMs / 1000)}）に達したため終了しました。`,
     });
   }, maxDurationMs);
 
-  upstream.addEventListener("message", (event) => {
-    if (closed) return;
-    const parsed = parseLiveServerMessage(event.data);
+  let pendingUpstreamBlobs = 0;
+  let upstreamFrameChain: Promise<void> = Promise.resolve();
+  const handleUpstreamPayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
+    if (closed || payload === undefined) return;
+    const parsed = parseLiveServerMessage(payload);
     if (!parsed) return;
+
+    if (parsed.kind === "error") {
+      closeAll(
+        setupDone
+          ? parsed.code
+            ? `upstream_error_${parsed.code}`
+            : "upstream_error"
+          : parsed.code
+            ? `upstream_rejected_${parsed.code}`
+            : "upstream_rejected",
+        1011,
+        setupDone
+          ? {
+              type: "error",
+              code: "LIVE_UPSTREAM_ERROR",
+              message: "音声接続が途切れました。もう一度お試しください。",
+            }
+          : {
+              type: "error",
+              code: "LIVE_UPSTREAM_REJECTED",
+              message: "音声接続の開始に失敗しました。もう一度お試しください。",
+            },
+      );
+      return;
+    }
 
     if (parsed.kind === "setupComplete" && !setupDone) {
       setupDone = true;
       clearTimeout(setupTimer);
       setupTimer = undefined;
-      armIdleTimer();
+      armIdleTimer(initialIdleTimeoutMs);
       safeSend(client, {
         type: "ready",
         sessionId: ticket.sid,
@@ -254,6 +362,13 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
 
     if (parsed.kind === "usage") {
       latestUsage = { input: parsed.input, output: parsed.output };
+      if (parsed.input + parsed.output > maxSessionTotalTokens) {
+        closeAll("token_limit", 1000, {
+          type: "closed",
+          reason: "token_limit",
+          message: "1回の会話の利用上限に達したため音声会話を終了しました。",
+        });
+      }
       return;
     }
 
@@ -272,14 +387,23 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     }
 
     if (parsed.kind === "toolCall") {
-      armIdleTimer();
+      noteDialogueActivity();
       const calls = parsed.calls;
       toolChain = toolChain.then(async () => {
         if (closed) return;
         const responses: { id?: string; name: string; response: unknown }[] = [];
-        for (const call of calls) {
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
           if (closed) return;
           if (call.id && cancelledToolIds.has(call.id)) continue;
+          if (i >= maxToolCallsPerBatch) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
           if (!toolsProfile.allows(call.name)) {
             responses.push({
               ...(call.id ? { id: call.id } : {}),
@@ -288,6 +412,27 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
             });
             continue;
           }
+          if (toolCallCount >= maxToolCallsPerSession) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
+          if (
+            call.name === "list_github_reviews" &&
+            githubToolCallCount >= maxGithubToolCallsPerSession
+          ) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
+          toolCallCount += 1;
+          if (call.name === "list_github_reviews") githubToolCallCount += 1;
           safeSend(client, { type: "toolActivity", tool: call.name });
           try {
             const result = await executeTool(call);
@@ -330,14 +475,18 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
           }
         }
         if (responses.length && !closed) {
-          safeSend(upstream, buildLiveToolResponse(responses));
+          if (!safeSend(upstream, buildLiveToolResponse(responses))) {
+            failUpstreamSend();
+          }
         }
       });
       return;
     }
 
     if (parsed.kind === "serverContent" && setupDone) {
-      armIdleTimer();
+      if (hasMeaningfulLiveServerActivity(parsed)) {
+        noteDialogueActivity();
+      }
       if (parsed.interrupted) safeSend(client, { type: "interrupted" });
       if (parsed.inputTranscript) {
         safeSend(client, { type: "inputTranscript", text: parsed.inputTranscript });
@@ -351,6 +500,32 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       }
       if (parsed.turnComplete) safeSend(client, { type: "turnComplete" });
     }
+  };
+
+  upstream.addEventListener("message", (event) => {
+    if (closed) return;
+    const raw = event.data;
+    if (isLiveBlob(raw) || pendingUpstreamBlobs > 0) {
+      if (pendingUpstreamBlobs >= maxPendingBlobs) {
+        closeAll("upstream_frame_queue_overflow", 1011, {
+          type: "error",
+          code: "LIVE_UPSTREAM_ERROR",
+          message: "音声接続が混雑したため終了しました。もう一度お試しください。",
+        });
+        return;
+      }
+      pendingUpstreamBlobs += 1;
+      upstreamFrameChain = upstreamFrameChain
+        .then(async () => {
+          const payload = await readLiveMessageData(raw, LIVE_MAX_MESSAGE_BYTES);
+          handleUpstreamPayload(payload);
+        })
+        .finally(() => {
+          pendingUpstreamBlobs -= 1;
+        });
+      return;
+    }
+    handleUpstreamPayload(raw);
   });
 
   upstream.addEventListener("error", () => {
@@ -361,17 +536,59 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   });
 
-  upstream.addEventListener("close", () => {
-    closeAll(setupDone ? "upstream_close" : "upstream_closed_before_setup", 1000, {
+  upstream.addEventListener("close", (event) => {
+    const closeCode =
+      typeof event?.code === "number" && Number.isSafeInteger(event.code) ? event.code : undefined;
+    if (!setupDone) {
+      closeAll(
+        closeCode !== undefined ? `upstream_closed_before_setup_${closeCode}` : "upstream_closed_before_setup",
+        1011,
+        {
+          type: "error",
+          code: "LIVE_UPSTREAM_REJECTED",
+          message: "音声接続の開始に失敗しました。もう一度お試しください。",
+        },
+      );
+      return;
+    }
+    closeAll("upstream_close", 1000, {
       type: "closed",
       reason: "upstream_close",
       message: "音声接続が終了しました。",
     });
   });
 
-  client.addEventListener("message", (event) => {
+  let pendingClientBlobs = 0;
+  let clientFrameChain: Promise<void> = Promise.resolve();
+  const handleClientPayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
     if (closed) return;
-    const msg = parseLiveClientMessage(event.data);
+    if (payload !== undefined) {
+      const bytes = measureLivePayloadBytes(payload);
+      clientTotalBytes += bytes;
+      if (clientTotalBytes > maxClientTotalBytes) {
+        closeAll("client_bytes_limit", 1008, {
+          type: "closed",
+          reason: "client_bytes_limit",
+          message: "送信データ量の上限に達したため音声会話を終了しました。",
+        });
+        return;
+      }
+      const ts = now();
+      if (ts - rateWindowStart >= 1000) {
+        rateWindowStart = ts;
+        rateWindowBytes = 0;
+      }
+      rateWindowBytes += bytes;
+      if (rateWindowBytes > maxClientBytesPerSec) {
+        closeAll("client_rate_limit", 1008, {
+          type: "closed",
+          reason: "client_rate_limit",
+          message: "音声データの送信頻度が高すぎるため終了しました。",
+        });
+        return;
+      }
+    }
+    const msg = payload !== undefined ? parseLiveClientMessage(payload) : undefined;
     if (!msg) {
       closeAll("invalid_client_frame", 1008);
       return;
@@ -381,18 +598,61 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       return;
     }
     if (!setupDone) return;
-    armIdleTimer();
     if (msg.type === "audio") {
-      safeSend(upstream, buildLiveAudioChunk(msg.data));
+      // Raw PCM audio frames stream continuously even during silence; do NOT reset idle timeout here.
+      if (!safeSend(upstream, buildLiveAudioChunk(msg.data))) {
+        failUpstreamSend();
+      }
     } else if (msg.type === "text") {
-      safeSend(upstream, buildLiveClientText(msg.text));
+      clientTextTurns += 1;
+      if (clientTextTurns > maxClientTextTurns) {
+        closeAll("client_text_limit", 1008, {
+          type: "closed",
+          reason: "client_text_limit",
+          message: "1回の会話で送信できるメッセージ数の上限に達したため終了しました。",
+        });
+        return;
+      }
+      noteDialogueActivity();
+      if (!safeSend(upstream, buildLiveRealtimeText(msg.text))) {
+        failUpstreamSend();
+      }
     }
+  };
+
+  client.addEventListener("message", (event) => {
+    if (closed) return;
+    const raw = event.data;
+    if (isLiveBlob(raw) || pendingClientBlobs > 0) {
+      if (pendingClientBlobs >= maxPendingBlobs) {
+        closeAll("client_frame_queue_overflow", 1008, {
+          type: "error",
+          code: "LIVE_RATE_LIMITED",
+          message: "送信量が上限を超えたため音声会話を終了しました。",
+        });
+        return;
+      }
+      pendingClientBlobs += 1;
+      clientFrameChain = clientFrameChain
+        .then(async () => {
+          const payload = await readLiveMessageData(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES);
+          handleClientPayload(payload);
+        })
+        .finally(() => {
+          pendingClientBlobs -= 1;
+        });
+      return;
+    }
+    handleClientPayload(raw);
   });
 
   client.addEventListener("error", () => closeAll("client_error", 1000));
   client.addEventListener("close", () => closeAll("client_close", 1000));
 
-  const declarations = toolsProfile.prefix.tools?.[0]?.functionDeclarations;
+  const declarations = toolsProfile.prefix.tools?.[0]?.functionDeclarations?.map((declaration) => ({
+    ...declaration,
+    behavior: "BLOCKING" as const,
+  }));
   const setupPayload = buildLiveSetupMessage({
     model,
     modalities: ["AUDIO"],
@@ -439,7 +699,10 @@ type WebSocketPairLike = {
 export type HandleLiveWebSocketOptions = {
   connect?: LiveSocketConnector;
   createPair?: () => WebSocketPairLike;
-  createUpgradeResponse?: (clientSocket: LiveSocket) => Response;
+  createUpgradeResponse?: (
+    clientSocket: LiveSocket,
+    headers?: Record<string, string>,
+  ) => Response;
   createDb?: (binding: D1Database) => TaskDatabase;
   github?: GithubSource;
   ctx?: { waitUntil(promise: Promise<unknown>): void };
@@ -481,9 +744,10 @@ export async function handleLiveWebSocket(
   }
 
   const secret = env.BETTER_AUTH_SECRET ?? process.env.BETTER_AUTH_SECRET;
-  const ticketToken = new URL(request.url).searchParams.get("ticket");
+  const ticketToken = extractLiveTicket(request);
   const now = options.now ?? (() => Date.now());
-  const ticket = verifyLiveTicket(ticketToken, secret, now());
+  const nowMs = now();
+  const ticket = verifyLiveTicket(ticketToken, secret, nowMs);
   if (!ticket) return jsonError(401, "INVALID_TICKET");
 
   const config = liveGatewayConfig(env);
@@ -491,82 +755,114 @@ export async function handleLiveWebSocket(
     return jsonError(503, "LIVE_NOT_CONFIGURED");
   }
 
+  const aiLimit = await checkAiUserLimit(env, ticket.uid);
+  if (aiLimit === "limited") return jsonError(429, "AI_USER_RATE_LIMITED");
+  if (aiLimit === "unavailable") return jsonError(503, "AI_LIMIT_UNAVAILABLE");
+
   const db = options.createDb
     ? options.createDb(env.DB as D1Database)
     : (drizzle(env.DB!) as unknown as TaskDatabase);
-  const github = options.github ?? githubSource();
-  const baseTools = selectHayateTools();
-  const toolsProfile =
-    (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || baseTools;
 
-  let upstream: LiveSocket;
+  const maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000;
+  const consumed = await consumeLiveSession(db, ticket, maxDurationMs, nowMs);
+  if (!consumed.ok) {
+    if (consumed.reason === "restricted") return jsonError(403, "ACCOUNT_RESTRICTED");
+    if (consumed.reason === "conflict") return jsonError(409, "LIVE_SESSION_CONFLICT");
+    if (consumed.reason === "project_unavailable") return jsonError(404, "PROJECT_NOT_FOUND");
+    return jsonError(401, "INVALID_TICKET");
+  }
+
+  let handedOff = false;
   try {
-    upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
-  } catch {
-    return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
-  }
+    const github = options.github ?? githubSource();
+    const baseTools = selectHayateTools();
+    const toolsProfile =
+      (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || baseTools;
 
-  const PairCtor = (globalThis as unknown as { WebSocketPair?: new () => WebSocketPairLike })
-    .WebSocketPair;
-  const pair = options.createPair
-    ? options.createPair()
-    : PairCtor
-      ? new PairCtor()
-      : undefined;
-  if (!pair) {
+    let upstream: LiveSocket;
     try {
-      upstream.close(1011, "unsupported");
+      upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
     } catch {
-      /* ignore */
+      return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
     }
-    return jsonError(503, "WEBSOCKET_UNSUPPORTED");
-  }
 
-  const clientSocket = pair[0];
-  const serverSocket = pair[1];
-  let response: Response;
-  try {
-    response = options.createUpgradeResponse
-      ? options.createUpgradeResponse(clientSocket)
-      : new Response(null, { status: 101, webSocket: clientSocket } as ResponseInit);
-  } catch {
+    const PairCtor = (globalThis as unknown as { WebSocketPair?: new () => WebSocketPairLike })
+      .WebSocketPair;
+    const pair = options.createPair
+      ? options.createPair()
+      : PairCtor
+        ? new PairCtor()
+        : undefined;
+    if (!pair) {
+      try {
+        upstream.close(1011, "unsupported");
+      } catch {
+        /* ignore */
+      }
+      return jsonError(503, "WEBSOCKET_UNSUPPORTED");
+    }
+
+    const clientSocket = pair[0];
+    const serverSocket = pair[1];
+    const responseHeaders = { "Sec-WebSocket-Protocol": LIVE_WS_SUBPROTOCOL };
+    let response: Response;
     try {
-      upstream.close(1011, "upgrade_response_failed");
+      response = options.createUpgradeResponse
+        ? options.createUpgradeResponse(clientSocket, responseHeaders)
+        : new Response(null, {
+            status: 101,
+            webSocket: clientSocket,
+            headers: responseHeaders,
+          } as ResponseInit);
     } catch {
-      /* ignore */
+      try {
+        upstream.close(1011, "upgrade_response_failed");
+      } catch {
+        /* ignore */
+      }
+      return jsonError(503, "WEBSOCKET_UNSUPPORTED");
     }
-    return jsonError(503, "WEBSOCKET_UNSUPPORTED");
+    serverSocket.binaryType = "arraybuffer";
+    serverSocket.accept();
+
+    const executeTool = boardTools(
+      db,
+      { userId: ticket.uid, boardId: ticket.bid },
+      new Date(now()),
+      ticket.sid,
+      ticket.pid,
+      toolsProfile.allows("list_github_reviews") ? github : undefined,
+    );
+
+    handedOff = true;
+    bridgeLiveSession({
+      client: serverSocket,
+      upstream,
+      ticket,
+      model: config.model,
+      toolsProfile,
+      executeTool,
+      maxDurationMs,
+      now,
+      onFinish: (summary) => {
+        const finish = Promise.allSettled([
+          releaseLiveSession(db, ticket.sid, now()),
+          sampleServer(db, {
+            channel: "live",
+            result: summary.outcome,
+            elapsed: summary.elapsedMs,
+            ...(summary.usage ? { usage: summary.usage } : {}),
+          }),
+        ]);
+        if (options.ctx?.waitUntil) options.ctx.waitUntil(finish);
+        else void finish;
+      },
+    });
+
+    return response;
+  } finally {
+    if (!handedOff) {
+      await releaseLiveSession(db, ticket.sid, now()).catch(() => {});
+    }
   }
-  serverSocket.accept();
-
-  const executeTool = boardTools(
-    db,
-    { userId: ticket.uid, boardId: ticket.bid },
-    new Date(now()),
-    ticket.sid,
-    ticket.pid,
-    toolsProfile.allows("list_github_reviews") ? github : undefined,
-  );
-
-  bridgeLiveSession({
-    client: serverSocket,
-    upstream,
-    ticket,
-    model: config.model,
-    toolsProfile,
-    executeTool,
-    now,
-    onFinish: (summary) => {
-      const write = sampleServer(db, {
-        channel: "live",
-        result: summary.outcome,
-        elapsed: summary.elapsedMs,
-        ...(summary.usage ? { usage: summary.usage } : {}),
-      });
-      if (options.ctx?.waitUntil) options.ctx.waitUntil(write);
-      else void write;
-    },
-  });
-
-  return response;
 }

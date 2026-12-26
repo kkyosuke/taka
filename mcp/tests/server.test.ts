@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { handleMcp, type TaskOperations } from "../src/server.ts";
+import { inheritReportLinks } from "../src/authoring.ts";
+import { isReviewQuestion } from "../src/reply-options.ts";
 
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
@@ -137,9 +139,16 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.match(initialization.instructions, /update_instructions/);
   assert.match(initialization.instructions, /reply_options.*承認として扱わない/);
   assert.match(initialization.instructions, /report_progress を status=waiting_for_input/);
+  assert.match(initialization.instructions, /修正依頼後の再確認でも対象リンクは report\.links/);
+  assert.match(initialization.instructions, /links=\[\]/);
   assert.match(initialization.instructions, /人の返信は get_task で読み/);
   assert.match(initialization.instructions, /明示的な承認があった場合だけ.*complete_task/);
   assert.match(initialization.instructions, /作業範囲への同意を、完成した成果の承認として使わない/);
+  assert.match(initialization.instructions, /参加中の共有プロジェクトも list_projects/);
+  assert.match(initialization.instructions, /役割が viewer のプロジェクトは閲覧専用/);
+  assert.match(initialization.instructions, /update_instructions \/ update_instructions_batch.*admin 役割と管理権限（manageInstructions）/);
+  assert.match(initialization.instructions, /update_project.*admin 役割とプロジェクト管理権限（manageProjects）/);
+  assert.match(initialization.instructions, /所有者のボード全体ルールは参照できません/);
   assert.equal(res.headers.get("mcp-session-id"), null);
   const oversized = await post({
     method: "tools/list", params: { q: "x".repeat(128 * 1024) },
@@ -176,9 +185,19 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "update_schedule",
     "update_task",
   ]);
+  const desc = (name: string) =>
+    result.tools.find((t: { name: string; description: string }) => t.name === name).description;
+  assert.match(desc("list_projects"), /参加中の共有プロジェクト.*共有役割（shared \/ role）/);
+  assert.match(desc("get_instructions"), /参加中の共有プロジェクトも参照可、所有者の全体ルールは非公開/);
+  assert.match(desc("update_instructions"), /共有プロジェクトでは admin 役割と manageInstructions の両方/);
+  assert.match(desc("update_instructions_batch"), /共有プロジェクトでは admin 役割と manageInstructions の両方/);
+  assert.match(desc("update_project"), /共有プロジェクトではさらに admin 役割/);
   const progress = result.tools.find(
     (t: { name: string }) => t.name === "report_progress",
   );
+  assert.match(progress.description, /report\.links/);
+  assert.match(progress.description, /links=\[\]/);
+  assert.match(progress.inputSchema.properties.report.properties.links.description, /引き継ぎ/);
   const filters = result.tools.find((t: { name: string }) => t.name === "list_tasks").inputSchema.properties;
   assert.deepEqual(filters.status.enum, ["pending","in_progress","waiting_for_input","completed","cancelled"]);
   assert.deepEqual(filters.priority.enum, ["urgent","high","normal","low"]);
@@ -640,6 +659,30 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
       })
     ).isError,
     true,
+  );
+  assert.equal(isReviewQuestion("review", false), true);
+  assert.equal(isReviewQuestion(undefined, true), true);
+  assert.equal(isReviewQuestion("text", false), false);
+  assert.equal(isReviewQuestion(undefined, false), false);
+  const prevLinks = [{ label: "PR #407", url: "https://github.com/example/taka/pull/407" }];
+  const prevReport = { summary: "初回確認", links: prevLinks };
+  assert.deepEqual(inheritReportLinks({ summary: "再確認" }, prevReport), {
+    summary: "再確認",
+    links: prevLinks,
+  });
+  assert.deepEqual(inheritReportLinks({ summary: "リンク解除", links: [] }, prevReport), {
+    summary: "リンク解除",
+    links: [],
+  });
+  assert.deepEqual(inheritReportLinks({ summary: "空の前回" }, { summary: "前回", links: [] }), {
+    summary: "空の前回",
+  });
+  assert.deepEqual(
+    inheritReportLinks({ summary: "不正な前回" }, {
+      summary: "前回",
+      links: [{ label: "不許可", url: "http://example.org/x" }],
+    }),
+    { summary: "不正な前回" },
   );
 });
 

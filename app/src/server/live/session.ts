@@ -1,13 +1,15 @@
 // Authenticated short-lived session tickets for bidirectional Gemini Live voice mode.
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { catalog } from "../../ui/companions.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
-import { project } from "../db/schema/board.ts";
+import { board, project } from "../db/schema/board.ts";
+import { liveSession } from "../db/schema/live.ts";
+import { userRestriction } from "../db/schema/operations.ts";
 import { Diagnostic } from "../diagnostics.ts";
-import type { BoardPlan } from "../plans/policy.ts";
-import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
+import { resolveLiveVoicePolicy, type BoardPlan } from "../plans/policy.ts";
+import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import { githubSource } from "../tasks/github-reviews.ts";
 import { linkedChatTools } from "../tasks/hayate-tools.ts";
 import type { Actor } from "../tasks/identity.ts";
@@ -15,8 +17,11 @@ import { bad, fields, forbidden, missing, TaskError, value, type Input } from ".
 import { liveGatewayAvailable, type LiveGatewayEnv } from "./gateway.ts";
 
 export const liveWsPath = "/api/tasks/live";
-export const LIVE_SESSION_TICKET_TTL_MS = 60_000;
+export const LIVE_WS_SUBPROTOCOL = "taka-live.v1";
+export const LIVE_WS_TICKET_PREFIX = "taka-ticket.";
+export const LIVE_SESSION_TICKET_TTL_MS = 20_000;
 export const LIVE_SESSION_MAX_DURATION_SEC = 180;
+export const LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC = 20;
 export const LIVE_SESSION_IDLE_TIMEOUT_SEC = 30;
 export const LIVE_SCREENS = [
   "Todo",
@@ -30,6 +35,8 @@ export const LIVE_SCREENS = [
 ] as const;
 
 const ticketDomain = "taka-live-voice-ticket-v1\n";
+const liveSessionConflictMessage =
+  "すでに別の音声会話が接続中です。終了してからもう一度お試しください。";
 
 export type LiveTicketPayload = Readonly<{
   sid: string;
@@ -40,6 +47,7 @@ export type LiveTicketPayload = Readonly<{
   pid?: string;
   sc?: string;
   gh: boolean;
+  dur: number;
   exp: number;
 }>;
 
@@ -55,10 +63,39 @@ export type LiveSessionGrant = Readonly<{
   };
   maxDurationSec: number;
   idleTimeoutSec: number;
+  aiCallCost: number;
 }>;
+
+export type ConsumeLiveSessionResult =
+  | { ok: true }
+  | { ok: false; reason: "invalid_ticket" | "restricted" | "conflict" | "project_unavailable" };
 
 function signEncoded(encoded: string, secret: string): string {
   return createHmac("sha256", secret).update(ticketDomain).update(encoded).digest("base64url");
+}
+
+export function extractLiveTicket(request: Request): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return undefined;
+  }
+  // Never accept session tickets in URL query parameters (prevents proxy/browser log leakage).
+  if (url.searchParams.has("ticket")) return undefined;
+
+  const header = request.headers.get("sec-websocket-protocol");
+  if (!header) return undefined;
+  const tokens = header
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (tokens.length !== 2) return undefined;
+  if (!tokens.includes(LIVE_WS_SUBPROTOCOL)) return undefined;
+  const ticketEntry = tokens.find((token) => token.startsWith(LIVE_WS_TICKET_PREFIX));
+  if (!ticketEntry) return undefined;
+  const token = ticketEntry.slice(LIVE_WS_TICKET_PREFIX.length);
+  return token || undefined;
 }
 
 export function signLiveTicket(payload: LiveTicketPayload, secret: string): string {
@@ -103,6 +140,7 @@ export function verifyLiveTicket(
     typeof p.cid !== "string" || !catalog.options.some((c) => c.id === p.cid) ||
     typeof p.vp !== "string" ||
     typeof p.gh !== "boolean" ||
+    typeof p.dur !== "number" || !Number.isSafeInteger(p.dur) || p.dur < 1 || p.dur > LIVE_SESSION_MAX_DURATION_SEC ||
     typeof p.exp !== "number" || !Number.isFinite(p.exp)
   ) {
     return undefined;
@@ -131,8 +169,152 @@ export function verifyLiveTicket(
     ...(p.pid ? { pid: p.pid } : {}),
     ...(p.sc ? { sc: p.sc } : {}),
     gh: p.gh,
+    dur: p.dur,
     exp: p.exp,
   });
+}
+
+// Single source of truth for whether a user currently holds an active Live Voice concurrency lease.
+function activeLiveSessionExistsSql(userId: string, nowMs: number, excludeSessionId?: string) {
+  return excludeSessionId
+    ? sql`EXISTS (
+        SELECT 1 FROM live_session AS active
+        WHERE active.user_id = ${userId}
+          AND active.id != ${excludeSessionId}
+          AND active.consumed_at IS NOT NULL
+          AND active.ended_at IS NULL
+          AND active.lease_until > ${nowMs}
+      )`
+    : sql`EXISTS (
+        SELECT 1 FROM live_session AS active
+        WHERE active.user_id = ${userId}
+          AND active.consumed_at IS NOT NULL
+          AND active.ended_at IS NULL
+          AND active.lease_until > ${nowMs}
+      )`;
+}
+
+async function hasActiveLiveSession(
+  db: TaskDatabase,
+  userId: string,
+  nowMs: number,
+  excludeSessionId?: string,
+): Promise<boolean> {
+  const [active] = await db
+    .select({ id: liveSession.id })
+    .from(liveSession)
+    .where(
+      and(
+        eq(liveSession.userId, userId),
+        isNotNull(liveSession.consumedAt),
+        isNull(liveSession.endedAt),
+        gt(liveSession.leaseUntil, nowMs),
+        ...(excludeSessionId ? [ne(liveSession.id, excludeSessionId)] : []),
+      ),
+    )
+    .limit(1);
+  return Boolean(active);
+}
+
+export async function consumeLiveSession(
+  db: TaskDatabase,
+  ticket: LiveTicketPayload,
+  maxDurationMs: number,
+  nowMs = Date.now(),
+): Promise<ConsumeLiveSessionResult> {
+  const safeNow = Math.max(0, Math.floor(nowMs));
+  const leaseUntil = safeNow + Math.max(1, Math.floor(maxDurationMs));
+
+  const [consumed] = await db
+    .update(liveSession)
+    .set({
+      consumedAt: safeNow,
+      leaseUntil,
+    })
+    .where(
+      and(
+        eq(liveSession.id, ticket.sid),
+        eq(liveSession.userId, ticket.uid),
+        eq(liveSession.boardId, ticket.bid),
+        isNull(liveSession.consumedAt),
+        isNull(liveSession.endedAt),
+        gt(liveSession.expiresAt, safeNow),
+        sql`EXISTS (SELECT 1 FROM board AS b WHERE b.id = ${ticket.bid} AND b.owner_id = ${ticket.uid})`,
+        sql`NOT EXISTS (SELECT 1 FROM user_restriction AS r WHERE r.user_id = ${ticket.uid})`,
+        sql`NOT ${activeLiveSessionExistsSql(ticket.uid, safeNow, ticket.sid)}`,
+        ticket.pid
+          ? and(
+              eq(liveSession.projectId, ticket.pid),
+              sql`EXISTS (
+                SELECT 1 FROM project AS p
+                WHERE p.id = ${ticket.pid}
+                  AND p.board_id = ${ticket.bid}
+                  AND p.archived_at IS NULL
+              )`,
+            )
+          : isNull(liveSession.projectId),
+      ),
+    )
+    .returning({ id: liveSession.id });
+  if (consumed) return { ok: true };
+
+  const [restricted] = await db
+    .select({ userId: userRestriction.userId })
+    .from(userRestriction)
+    .where(eq(userRestriction.userId, ticket.uid))
+    .limit(1);
+  if (restricted) return { ok: false, reason: "restricted" };
+
+  const [row] = await db
+    .select({
+      userId: liveSession.userId,
+      boardId: liveSession.boardId,
+      projectId: liveSession.projectId,
+      expiresAt: liveSession.expiresAt,
+      consumedAt: liveSession.consumedAt,
+      endedAt: liveSession.endedAt,
+    })
+    .from(liveSession)
+    .where(eq(liveSession.id, ticket.sid))
+    .limit(1);
+
+  if (
+    row &&
+    row.userId === ticket.uid &&
+    row.boardId === ticket.bid &&
+    (row.projectId ?? undefined) === ticket.pid &&
+    row.consumedAt === null &&
+    row.endedAt === null &&
+    row.expiresAt > safeNow
+  ) {
+    if (await hasActiveLiveSession(db, ticket.uid, safeNow, ticket.sid)) {
+      return { ok: false, reason: "conflict" };
+    }
+    if (ticket.pid) {
+      const [selected] = await db
+        .select({ id: project.id })
+        .from(project)
+        .where(
+          and(eq(project.id, ticket.pid), eq(project.boardId, ticket.bid), isNull(project.archivedAt)),
+        )
+        .limit(1);
+      if (!selected) return { ok: false, reason: "project_unavailable" };
+    }
+  }
+
+  return { ok: false, reason: "invalid_ticket" };
+}
+
+export async function releaseLiveSession(
+  db: TaskDatabase,
+  sessionId: string,
+  nowMs = Date.now(),
+): Promise<void> {
+  const safeNow = Math.max(0, Math.floor(nowMs));
+  await db
+    .update(liveSession)
+    .set({ endedAt: safeNow })
+    .where(and(eq(liveSession.id, sessionId), isNull(liveSession.endedAt)));
 }
 
 export async function createLiveSession(
@@ -198,7 +380,16 @@ export async function createLiveSession(
     );
   }
 
-  const quota = await reserveAiCall(db, actor.boardId, now, plan);
+  const nowMs = now.getTime();
+  if (await hasActiveLiveSession(db, actor.userId, nowMs)) {
+    trace.reason = "LIVE_SESSION_CONFLICT";
+    throw new TaskError(409, liveSessionConflictMessage);
+  }
+
+  const activePlan = plan ?? (await getBoardPlan(db, actor.boardId));
+  const voicePolicy = resolveLiveVoicePolicy(activePlan.id);
+
+  const quota = await reserveAiCall(db, actor.boardId, now, plan, voicePolicy.aiCallCost);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";
     throw new TaskError(
@@ -210,6 +401,7 @@ export async function createLiveSession(
   try {
     const gh = Boolean(await linkedChatTools(db, actor.userId, github));
     const sid = randomUUID();
+    const expiresAt = nowMs + LIVE_SESSION_TICKET_TTL_MS;
     const ticket = signLiveTicket(
       {
         sid,
@@ -220,10 +412,46 @@ export async function createLiveSession(
         ...(projectId ? { pid: projectId } : {}),
         ...(screen ? { sc: screen } : {}),
         gh,
-        exp: now.getTime() + LIVE_SESSION_TICKET_TTL_MS,
+        dur: voicePolicy.maxDurationSec,
+        exp: expiresAt,
       },
       secret,
     );
+
+    const [inserted] = await db
+      .insert(liveSession)
+      .select(
+        db
+          .select({
+            id: sql<string>`${sid}`.as("id"),
+            userId: sql<string>`${actor.userId}`.as("user_id"),
+            boardId: board.id,
+            projectId: sql<string | null>`${projectId ?? null}`.as("project_id"),
+            expiresAt: sql<number>`${expiresAt}`.as("expires_at"),
+            consumedAt: sql<number | null>`NULL`.as("consumed_at"),
+            leaseUntil: sql<number | null>`NULL`.as("lease_until"),
+            endedAt: sql<number | null>`NULL`.as("ended_at"),
+            createdAt: sql<number>`${nowMs}`.as("created_at"),
+          })
+          .from(board)
+          .where(
+            and(
+              eq(board.id, actor.boardId),
+              eq(board.ownerId, actor.userId),
+              sql`NOT EXISTS (SELECT 1 FROM user_restriction AS r WHERE r.user_id = ${actor.userId})`,
+              sql`NOT ${activeLiveSessionExistsSql(actor.userId, nowMs)}`,
+            ),
+          ),
+      )
+      .returning({ id: liveSession.id });
+    if (!inserted) {
+      if (await hasActiveLiveSession(db, actor.userId, nowMs)) {
+        trace.reason = "LIVE_SESSION_CONFLICT";
+        throw new TaskError(409, liveSessionConflictMessage);
+      }
+      forbidden();
+    }
+
     return {
       sessionId: sid,
       ticket,
@@ -234,11 +462,12 @@ export async function createLiveSession(
         voicePreset: companion.voice.preset,
         voiceLabel: companion.voice.label,
       },
-      maxDurationSec: LIVE_SESSION_MAX_DURATION_SEC,
+      maxDurationSec: voicePolicy.maxDurationSec,
       idleTimeoutSec: LIVE_SESSION_IDLE_TIMEOUT_SEC,
+      aiCallCost: voicePolicy.aiCallCost,
     };
   } catch (error) {
-    await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});
+    await releaseAiCall(db, actor.boardId, quota.month, now, voicePolicy.aiCallCost).catch(() => {});
     throw error;
   }
 }

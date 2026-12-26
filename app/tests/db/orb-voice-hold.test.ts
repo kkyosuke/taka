@@ -18,6 +18,10 @@ function loadOrbVoiceHold() {
       hasLive: boolean,
       hasSpeechRecognition: boolean,
     ) => boolean;
+    shouldCancelOrbVoiceHoldOnPointerCancel: (
+      holdPointer: unknown,
+      hasActiveTouch: boolean,
+    ) => boolean;
   };
 }
 
@@ -28,6 +32,7 @@ test("オーブ 2 段階長押し判定は主ポインタ条件・座標検証�
     shouldArmOrbVoiceHold,
     classifyOrbVoiceHoldMove,
     canStartOrbVoiceHold,
+    shouldCancelOrbVoiceHoldOnPointerCancel,
   } = loadOrbVoiceHold();
 
   assert.equal(ORB_VOICE_HOLD_MS, 420);
@@ -83,7 +88,20 @@ test("オーブ 2 段階長押し判定は主ポインタ条件・座標検証�
   assert.equal(canStartOrbVoiceHold("ptt", true, false), false);
   assert.equal(canStartOrbVoiceHold("ptt", false, false), false);
 
-  // Regression guard: if PTT fails mid-flight, form.inert must be restored until flight animations end.
+  // Android Chrome can emit pointercancel when dialog.showModal() makes the orb inert or
+  // at long-press contextmenu while the physical finger is still touching the screen.
+  assert.equal(shouldCancelOrbVoiceHoldOnPointerCancel({ pointerType: "touch" }, true), false);
+  assert.equal(shouldCancelOrbVoiceHoldOnPointerCancel({ pointerType: "touch" }, false), true);
+  assert.equal(shouldCancelOrbVoiceHoldOnPointerCancel({ pointerType: "mouse" }, true), true);
+  assert.equal(shouldCancelOrbVoiceHoldOnPointerCancel({ pointerType: "pen" }, true), true);
+  assert.equal(shouldCancelOrbVoiceHoldOnPointerCancel(null, true), true);
+
+  // Regression guards: form.inert restore, Stage-2 contextmenu suppression, touch-action: none on orb.
   const source = readFileSync("public/live/hayate.js", "utf8");
   assert.match(source, /if \(wasInert && flight\.length && !returning\) form\.inert = true;/);
+  assert.match(source, /window\.addEventListener\("contextmenu"/);
+  assert.match(source, /if \(!shouldCancelOrbVoiceHoldOnPointerCancel\(hold, hasActiveTouch\)\) return;/);
+
+  const hayateCss = readFileSync("public/live/hayate.css", "utf8");
+  assert.match(hayateCss, /nav \.home \.home-icon \{[^}]*?touch-action:none;/);
 });

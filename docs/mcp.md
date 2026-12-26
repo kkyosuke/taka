@@ -7,9 +7,9 @@
 TAKA は人が依頼・回答・確認を行い、AI が仕事を引き受けて進捗と成果を記録する共有タスクボード。MCP に接続しただけで AI が起動するわけではない。Streamable HTTP と stdio の両方で、初期化の `instructions` に以下の使い方を返す。
 
 1. 内容を `get_task` で読み、未着手のタスクは `claim_task` に成功してから着手する。一覧を確認するだけなら引き受けない。
-2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認では `review_required: true` を指定し、実施内容・検証結果・確認してほしい点を `message` または `report` に記載する。成果物のリンクは `report.links` に含める。作業中の質問には `review_required` を付けない。タスクは「確認待ち」に表示される。
+2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認では `question_type: "review"`（既定で `review_required: true`、種類省略時は `review_required: true`）を指定し、実施内容・検証結果・確認してほしい点を `message` または `report` に記載する。成果物のリンクは `report.links` に含め、修正依頼後の再確認でも対象リンクを維持する（`report` で `links` を省略した場合は直前の確認依頼の `report.links` を自動で引き継ぎ、リンクを外す場合だけ `links: []` を明示する）。作業中の質問には `review_required` を付けない。タスクは「確認待ち」に表示される。
 3. 担当 AI は `get_task` で人の返信を読み、最新の版で `report_progress` に `status: "in_progress"` を指定して再開を報告する。修正依頼なら対応後に再度確認待ちにする。
-4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
+4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版（または承認返信直後の最新の版）で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
 
 一度でも `review_required: true` で成果を提出したタスクは、現在の確認依頼に対する所有者の `reviewDecision: "approve"` と同じ担当 AI の再開が続いた場合だけ完了できる。通常返信や修正依頼、別の質問への承認は使えない。再開後に追加の進捗や引き継ぎがあれば、改めて成果確認を依頼する。確認必須の指定がない従来タスクは既存の完了手順を維持する。
 
@@ -75,13 +75,31 @@ ChatGPT でカスタム MCP 接続を作成できるアカウントを使用す�
 
 登録が拒否された場合は、Cloudflare Workers のリアルタイムログを開いた状態で接続を再試行し、`TAKA_OAUTH_REGISTRATION_REJECTED` を確認する。`redirect_count` は戻り先の配列・件数、`redirect_combination` は複数の戻り先の組み合わせ、`redirect_connector_id` は接続 ID 付き URL の形式、`redirect_uri` はその他の許可外 URL、`token_endpoint_auth_method` は認証方式を示す。調査には理由区分だけを使い、リクエスト本文や認証情報は共有しない。
 
+### Grok・Meta Muse
+
+Grok（Grok Bot／Cursor 系・Grok Web）および Meta Muse からカスタムリモート MCP（`https://taka.kyosuke.dev/mcp`）へ OAuth で接続する場合、TAKA は次の固定 HTTPS 戻り先を完全一致で許可する。
+
+- **Grok Bot／Cursor・Grok Web**：
+  - `https://www.cursor.com/agents/mcp/oauth/callback`
+  - `https://www.cursor.com/bot/mcp/oauth/callback`
+  - `https://grok.com/connectors-oauth-exchange-code/`
+  - `https://console.x.ai/connectors-oauth-exchange-code/`
+  - Grok Bot／Cursor 系は上記の HTTPS 戻り先とループバック HTTP（`http://localhost:8787/callback` 等、最大 4 件・合計 6 件まで）の同時登録を許可する。旧カスタムスキーム `cursor://anysphere.cursor-mcp/oauth/callback` が他の許可済み Grok／Cursor 系またはループバック URL と同時に送られた場合のみ登録結果から除外して残りを登録し、単独指定・他プロバイダーとの混在・認可時の使用は拒否する。
+- **Meta Muse**：
+  - `https://agent.meta.ai/api/hatch/oauth/callback`
+  - `https://muse.ai/api/hatch/oauth/callback`
+  - `https://platform.muse.ai/oauth/credential-test/callback`
+  - Meta Muse は上記 3 件のうち 1〜3 件のみを同一クライアントとして登録できる。ループバックや他プロバイダーとの混在は拒否する。
+
+いずれも認可時は PKCE（S256）と HTTPS 戻り先に対する必須の `state`（最大 2,048 文字）を検証し、許可・拒否の両方で `iss` と `state` を返す。別プロバイダー同士の混在登録は拒否する。
+
 ### OAuth の許可と解除
 
 1. 自分で認証を開始したブラウザで鷹にログインする。クライアント名は自己申告なので、起動元と戻り先を確認する。
-2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。ボード全体の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
+2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。自分のボード全体および参加中の共有プロジェクト（役割に応じた範囲）の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
 3. 同じエージェントで再度許可すると、以前の OAuth 連携は置き換わる。「AIエージェント管理」→ 対象の AI →「OAuth 接続を解除」で、更新トークンも含めて失効する。API キーは別に管理する。
 
-CLI のループバック HTTP と OpenAI の HTTPS は別々に登録する。どちらも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
+CLI のループバック HTTP と OpenAI・Meta Muse の HTTPS は別々に登録し、Grok Bot／Cursor 系のみ許可済み HTTPS 戻り先とループバックの併記を許可する。いずれも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
 
 対象は当該ホストの `/mcp`、スコープは `mcp` のみ。認可コードは 5 分、アクセストークンは最長 1 時間、許可は最長 30 日。更新のたびにトークンを交換し、使用済みの更新トークンを再利用するとその接続全体を失効する。署名には既存の `BETTER_AUTH_SECRET` を使う。変更後はクライアントを再登録する。デプロイ前に D1 の `0005_mcp_oauth.sql` を適用する。
 
@@ -156,6 +174,18 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 プロジェクトは同じボード内の分類タグです。ボード所有者が **AI エージェント管理 → 対象の AI → プロジェクトの作成・編集を許可** をオンにした AI だけが、`create_project` と `update_project` を使えます。既存・新規の AI とも既定はオフで、設定はその AI の OAuth と API キーの両方に適用されます。オフにすると次の操作から権限を失い、読み取りやタスクの既存権限は変わりません。タグを削除するツールはありません。
 
+## 共有プロジェクトでの MCP 連携
+
+プロジェクトの共有メンバー（`viewer` / `editor` / `admin`）が自分のボードに接続している AI（OAuth または API キー）は、追加の接続キーを発行せずに参加中の共有プロジェクトも扱えます。公式プラグイン（`taka-plugin` v1.0.6 以降）の共通スキルにも以下の境界を記載しています。
+
+- **一覧と役割の確認** — `list_projects` に参加中の共有プロジェクトが `shared: true` と `role`（`viewer` / `editor` / `admin`）付きで含まれます。`list_tasks`・`list_schedules`・`get_pending_actions` も参加中の共有プロジェクトを対象に含みます（`viewer` は `get_pending_actions` および `claimable_only` の対象外）。
+- **役割別の操作境界**:
+  - `viewer`（閲覧者）: 閲覧専用（`list_tasks`・`get_task`・`list_schedules`・`get_instructions`・`list_instruction_history` のみ）。作成・編集・引き受け・進捗／質問／完了・添付閲覧・成果物提出・提案・予定変更・指示更新・プロジェクト編集は 403 / 対象外。
+  - `editor`（編集者）: 共有プロジェクト内でタスク作成・編集・引き受け・進捗／質問／再開／完了・共有添付閲覧・成果物提出・分解／引き継ぎ／後続タスク提案・定期予定の作成／編集が可能。共有プロジェクト外へのタスク移動や、共有プロジェクトの指示更新・プロジェクト編集は不可。
+  - `admin`（管理者）: `editor` の全操作に加え、所有ボード側で対象 AI に個別権限が付与されている場合のみ、共有プロジェクトの指示更新（`admin` ＋ `manageInstructions`：`update_instructions` / `update_instructions_batch`）とプロジェクト編集（`admin` ＋ `manageProjects`：`update_project`）が可能。
+- **隔離と安全境界** — 共有プロジェクトのタスクでは、プロジェクト所有者のボード全体ルールは参照されず、接続 AI 自身のボード全体ルールと共有プロジェクト固有ルールのみが `appliedInstructions` に適用されます。共有プロジェクト外の非公開タスク・未分類タスクは参照不可で、非公開タスクに依存する場合は `hasPrivateBlocker: true` で秘匿されます。人担当（所有者または共有メンバー個人宛て）のタスクは AI が引き受けられません。
+- **権限失効と引き継ぎ** — 共有メンバーが `viewer` へ降格、削除、または退出した場合、所有ボード上のプロキシエージェントは無効化され、進行中のタスクは即時操作不可となり、所有ボード側の詳細画面に引き継ぎ案内が表示されます。
+
 ## 自分の対応待ちを確認する
 
 MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` がテキストの JSON と `structuredContent` の両方に入ります。`has_pending_actions` が true なら `get_pending_actions` で対象を確認できます。件数が0の項目と、初期版の `instructions_version` は省略します。集計に失敗した場合は `agent_inbox` 全体を省略します。未確認として扱い、成功した操作を繰り返さないでください。
@@ -212,7 +242,7 @@ Web の「依頼する」で登録した通常の単発タスクも `list_tasks`
 ## 短い作業内容と報告を書く
 
 - `create_task` / `update_task` の `brief: {goal, work, done}` は、目的（100文字）、作業（160文字）、完了条件（100文字）を各1行で指定する。従来の `description` と同時に送らない。
-- `report_progress` と `complete_task` の `report` は、短い `summary`（120文字）、任意の `checks`（各80文字・最大3件）、`links`（名前40文字の `label` と HTTPS の `url`・最大3件）、`details`（1500コード単位）に分ける。要約・確認項目・リンク名は1行で、結合文字・絵文字も表示上の文字単位で数える。リンク先URLは書き換えない。
+- `report_progress` と `complete_task` の `report` は、短い `summary`（120文字）、任意の `checks`（各80文字・最大3件）、`links`（名前40文字の `label` と HTTPS の `url`・最大3件）、`details`（1500コード単位）に分ける。要約・確認項目・リンク名は1行で、結合文字・絵文字も表示上の文字単位で数える。リンク先URLは書き換えない。成果確認（`question_type: "review"` または `review_required: true`）の再依頼で `links` を省略した場合は、同一タスクの直前の確認依頼の `links` を自動で引き継ぎ、`links: []` を指定すると引き継がない。
 - 例: `{"summary":"スマホの検索欄を修正しました","checks":["Android でボタンが見切れないこと"],"links":[{"label":"差分","url":"https://example.com/pr"}]}`。詳細は必要な場合だけ開けるので、最初に伝えたいことは要約・確認項目・リンクに置く。
 - `report` と従来の `message` / `summary` は併用しない。既存の文章・履歴・上限・承認手順は変えない。
 

@@ -1,0 +1,26 @@
+export default {
+  files: {
+    "scheduleClock": "src/server/schedules/clock.ts",
+    "schedules": "src/server/schedules/service.ts",
+    "service": "src/server/tasks/service.ts",
+    "weekdayMaskSql": "drizzle/0056_schedule_weekdays.sql",
+  },
+  cases: [
+    ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)"],
+    ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null"],
+    ["schedules", "AND latest.weekday_mask IS ${r.weekdayMask}", "AND 1 = 1"],
+    ["schedules", "if (mask === ALL_WEEKDAYS_MASK)", "if (false)"],
+    ["schedules", "if ((mask & (mask - 1)) === 0)", "if (false)"],
+    ["scheduleClock", "if (r.weekdayMask !== null && (r.weekdayMask & (1 << (date.dayOfWeek - 1))) === 0) continue;", ""],
+    ["scheduleClock", ": last.weekdayMask !== null ? 16 * DAY", ": last.weekdayMask !== null ? 3 * DAY"],
+    ["weekdayMaskSql", "AND (weekday_mask & (weekday_mask - 1)) <> 0", "AND 1 = 1"],
+    ["weekdayMaskSql", "AND month_day IS NULL", "AND 1 = 1"],
+    ["weekdayMaskSql", "BETWEEN 1 AND 126", "BETWEEN 0 AND 127"],
+    ["service", "kind === \"complete\" && current.parentId", "false && current.parentId"],
+    ["schedules", "prior?.assigneeKind === \"owner\"", "false"],
+    ["schedules", "if (assigneeKind === \"owner\" && effectiveWorkflow?.steps.length)", "if (false && effectiveWorkflow?.steps.length)"],
+    ["schedules", "isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),", "isNull(task.cancelledAt), isNull(task.parentId),"],
+    ["schedules", "assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE ${assignedToOwnerExpr} END`,", "assignedToOwner: sql`${assignedToOwnerExpr}`,"],
+    ["schedules", "isNull(task.ownerCompletedAt),\n          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,", "sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,"],
+  ],
+};

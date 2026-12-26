@@ -197,6 +197,116 @@ test("ハヤテのタスク案は概要のスクロールを優先し、上に�
   expect(posts).toBe(1);
 });
 
+test("ハヤテのタスク作成モーダルはTextノード開始・微小移動・非キャンセル境界移動・Todo変換中残留でも上スワイプで作成できる", async ({page})=>{
+  const {ask} = await setup(page,"swipe-proposal-real-" + test.info().repeatEachIndex);
+  await ask("背景のTodo確認");
+  await stubHayate(page);
+  await page.goto("/app?swipe=proposal-real#todo");
+
+  // Simulate an unfinished IME composition left on the background Todo card before opening Hayate.
+  const todoField = page.locator("#cards .deck").getByRole("textbox");
+  await todoField.dispatchEvent("compositionstart");
+
+  const chat = await openHayate(page);
+  await proposeQuick(chat, "来週の案内を準備したい");
+  const modal = chat.locator(".hayate-task-confirm");
+  await modal.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+  const body = modal.locator(".hayate-proposal-body");
+
+  // 1) Small initial upward move (< 8px) must preventDefault immediately so mobile browsers
+  // do not seize native scroll and flip subsequent touchmove events to cancelable=false.
+  // Downward move (scrolling back up) must NOT call preventDefault.
+  const earlyCheck = await page.evaluate(() => {
+    const dialog = document.querySelector(".hayate-task-confirm") as HTMLElement;
+    const dd = dialog.querySelector(".hayate-task-snapshot dd")!;
+    const textNode = dd.firstChild!;
+    const rect = dd.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const mkTouch = (clientY: number) =>
+      new Touch({ identifier: 7, target: textNode, clientX: x, clientY });
+
+    // Upward 3px from Text node -> must start swipe & preventDefault
+    textNode.dispatchEvent(new TouchEvent("touchstart", {
+      bubbles: true, cancelable: true, touches: [mkTouch(y)], targetTouches: [mkTouch(y)], changedTouches: [mkTouch(y)],
+    }));
+    const upSmall = new TouchEvent("touchmove", {
+      bubbles: true, cancelable: true, touches: [mkTouch(y - 3)], targetTouches: [mkTouch(y - 3)], changedTouches: [mkTouch(y - 3)],
+    });
+    textNode.dispatchEvent(upSmall);
+    const upSmallPrevented = upSmall.defaultPrevented;
+    textNode.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true, cancelable: false, touches: [], changedTouches: [mkTouch(y - 3)] }));
+
+    // Downward 3px from Text node -> must NOT preventDefault (allow scrolling up)
+    textNode.dispatchEvent(new TouchEvent("touchstart", {
+      bubbles: true, cancelable: true, touches: [mkTouch(y)], targetTouches: [mkTouch(y)], changedTouches: [mkTouch(y)],
+    }));
+    const downSmall = new TouchEvent("touchmove", {
+      bubbles: true, cancelable: true, touches: [mkTouch(y + 3)], targetTouches: [mkTouch(y + 3)], changedTouches: [mkTouch(y + 3)],
+    });
+    textNode.dispatchEvent(downSmall);
+    const downSmallPrevented = downSmall.defaultPrevented;
+    textNode.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true, cancelable: false, touches: [], changedTouches: [mkTouch(y + 3)] }));
+
+    return { upSmallPrevented, downSmallPrevented };
+  });
+  expect(earlyCheck.upSmallPrevented).toBe(true);
+  expect(earlyCheck.downSmallPrevented).toBe(false);
+
+  // 2) Full swipe starting on a Text node with incremental moves including non-cancelable bottom-edge moves
+  let posts = 0;
+  await page.route("**/api/tasks/requests", async route => {
+    ++posts;
+    await route.continue();
+  });
+
+  const armedState = await page.evaluate(() => {
+    const dialog = document.querySelector(".hayate-task-confirm") as HTMLElement;
+    const dd = dialog.querySelector(".hayate-task-snapshot dd")!;
+    const textNode = dd.firstChild!;
+    const rect = dd.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const mkTouch = (clientY: number) =>
+      new Touch({ identifier: 9, target: textNode, clientX: x, clientY });
+
+    textNode.dispatchEvent(new TouchEvent("touchstart", {
+      bubbles: true, cancelable: true, touches: [mkTouch(y)], targetTouches: [mkTouch(y)], changedTouches: [mkTouch(y)],
+    }));
+    for (const [dy, cancelable] of [[3, true], [6, true], [20, false], [55, false], [92, false], [110, false]] as const) {
+      textNode.dispatchEvent(new TouchEvent("touchmove", {
+        bubbles: true, cancelable, touches: [mkTouch(y - dy)], targetTouches: [mkTouch(y - dy)], changedTouches: [mkTouch(y - dy)],
+      }));
+    }
+    return {
+      sendSwipe: dialog.dataset.sendSwipe ?? null,
+      lift: dialog.style.getPropertyValue("--reply-lift"),
+    };
+  });
+  expect(armedState.sendSwipe).toBe("armed");
+  expect(parseFloat(armedState.lift)).toBeLessThan(-20);
+  await capture(page, "proposal-swipe-fixed-390");
+
+  // Release to submit
+  await page.evaluate(() => {
+    const dialog = document.querySelector(".hayate-task-confirm") as HTMLElement;
+    const dd = dialog.querySelector(".hayate-task-snapshot dd")!;
+    const textNode = dd.firstChild!;
+    const rect = dd.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endTouch = new Touch({ identifier: 9, target: textNode, clientX: x, clientY: y - 110 });
+    textNode.dispatchEvent(new TouchEvent("touchend", {
+      bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [endTouch],
+    }));
+  });
+
+  await expect(chat.getByRole("link", { name: /作成したタスクを見る/ })).toBeVisible();
+  expect(posts).toBe(1);
+  // Keep body reference used
+  await expect(body).toHaveCount(0);
+});
+
 test("見送った画像は別の案で上スワイプしても共有されない", async ({page})=>{
   await page.emulateMedia({reducedMotion:"reduce"});
   await setup(page,"swipe-private");

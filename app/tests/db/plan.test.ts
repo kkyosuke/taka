@@ -20,10 +20,12 @@ import {
   hasPlanDiscount,
   jstMonth,
   jstMonthBounds,
+  liveVoicePlanPolicy,
   nextUpgradePlanId,
   planCatalog,
   planUsageStatus,
   resolveBoardPlan,
+  resolveLiveVoicePolicy,
   supportsInstructionLearning,
 } from "../../src/server/plans/policy.ts";
 import {
@@ -677,4 +679,44 @@ test("DB の CHECK 制約で不正なプラン ID・tier（free/pro/premium 以�
     () => sqlite.prepare("INSERT INTO board_ai_usage(board_id, month, used_count, updated_at) VALUES (?, ?, ?, ?)").run(owner.boardId, "2026-06", -1, Date.now()),
     /CHECK/,
   );
+});
+
+test("プラン別リアルタイム音声上限ポリシーと重み付き AI 利用枠（cost=2）の予約・返還・境界値を検証する", async () => {
+  assert.deepEqual(liveVoicePlanPolicy.free, { maxDurationSec: 60, aiCallCost: 2 });
+  assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 120, aiCallCost: 2 });
+  assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 180, aiCallCost: 2 });
+  assert.deepEqual(resolveLiveVoicePolicy("free"), { maxDurationSec: 60, aiCallCost: 2 });
+  assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 120, aiCallCost: 2 });
+  assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 180, aiCallCost: 2 });
+  assert.deepEqual(resolveLiveVoicePolicy("unknown"), { maxDurationSec: 60, aiCallCost: 2 });
+
+  const { db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const now = new Date("2026-08-10T03:00:00Z");
+
+  // Initial weighted reservation fails when limit < cost (1 < 2) without creating a usage row.
+  const tooSmall = resolveBoardPlan("free", { monthlyAiCallsLimit: 1 });
+  assert.equal((await reserveAiCall(db, owner.boardId, now, tooSmall, 2)).ok, false);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 0);
+
+  // Limit = 3: first cost=2 succeeds (used=2), second cost=2 fails (2+2>3, stays 2), cost=1 still fits (used=3).
+  const limit3 = resolveBoardPlan("free", { monthlyAiCallsLimit: 3 });
+  const first = await reserveAiCall(db, owner.boardId, now, limit3, 2);
+  assert.equal(first.ok, true);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 2);
+  assert.equal((await reserveAiCall(db, owner.boardId, now, limit3, 2)).ok, false);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 2);
+  assert.equal((await reserveAiCall(db, owner.boardId, now, limit3, 1)).ok, true);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 3);
+
+  // Weighted release refunds exact cost and clamps safely at 0.
+  await releaseAiCall(db, owner.boardId, first.month, now, 2);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 1);
+  await releaseAiCall(db, owner.boardId, first.month, now, 2);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 0);
+
+  // Invalid cost bounds fail fast.
+  await assert.rejects(reserveAiCall(db, owner.boardId, now, limit3, 0), RangeError);
+  await assert.rejects(reserveAiCall(db, owner.boardId, now, limit3, 11), RangeError);
+  await assert.rejects(releaseAiCall(db, owner.boardId, first.month, now, 0), RangeError);
 });

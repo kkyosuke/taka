@@ -1594,3 +1594,309 @@ test("成果確認は questionType=review で既定有効になり、承認直�
   );
   assert.equal((await detail(db, b.actor, optOut.id)).version, optOutHandedOff.version);
 });
+
+test("成果確認の再依頼で report.links を省略したとき直前の確認依頼のリンクを引き継ぎ、明示クリア・別タスク・非確認イベント・上限を正しく区別する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const otherHuman = await owner("v");
+  const register = async (actor: Awaited<ReturnType<typeof owner>>, name: string) => {
+    const created = await manage(db, actor, ["agents"], "POST", { name });
+    assert.ok("id" in created);
+    const key = await manage(db, actor, ["agents", created.id, "key"], "POST", {});
+    assert.ok("token" in key && typeof key.token === "string");
+    return { id: created.id, actor: await login(key.token) };
+  };
+  const a = await register(human, "担当A");
+  const b = await register(human, "担当B");
+  const otherAi = await register(otherHuman, "別ボードAI");
+
+  const pr407 = [{ label: "PR #407", url: "https://github.com/example/taka/pull/407" }];
+  const pr408 = [{ label: "PR #408", url: "https://github.com/example/taka/pull/408" }];
+  const pr409 = [{ label: "PR #409", url: "https://github.com/example/taka/pull/409" }];
+  const pr410 = [{ label: "PR #410", url: "https://github.com/example/taka/pull/410" }];
+  const prOther = [{ label: "PR #999", url: "https://github.com/example/taka/pull/999" }];
+
+  // Seed unrelated tasks on both the same board and another board with review links
+  // to verify strict task isolation.
+  const sibling = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "別タスクの成果確認",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, sibling.id, "claim", {});
+  await recordEvent(db, a.actor, sibling.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "別タスク初版", links: prOther },
+  });
+  const foreignTask = await saveRequest(db, otherHuman, {
+    requestId: crypto.randomUUID(),
+    title: "別ボードの成果確認",
+    assignedAgentId: otherAi.id,
+  });
+  await recordEvent(db, otherAi.actor, foreignTask.id, "claim", {});
+  await recordEvent(db, otherAi.actor, foreignTask.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "別ボード初版", links: prOther },
+  });
+
+  // 1. First review without links on a fresh task MUST NOT inherit links from sibling/foreign tasks.
+  const fresh = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "リンクなしの初回確認",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, fresh.id, "claim", {});
+  const freshQ = await recordEvent(db, a.actor, fresh.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "リンクなしで初回確認" },
+  });
+  assert.equal(freshQ.structuredReport?.links, undefined);
+  assert.ok(!freshQ.message?.includes("PR #999"));
+
+  // 2. Main scenario: 1st review with PR #407 -> request_changes -> resume/progress/text question
+  //    (none should inherit) -> 2nd review omitting links -> inherits PR #407 -> approve -> direct complete
+  //    preserves PR #407 in completed summary!
+  const main = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "2回目確認のリンク引き継ぎ",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, main.id, "claim", {});
+  const r1 = await recordEvent(db, a.actor, main.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "初版を実装しました", checks: ["1行表示を確認"], links: pr407 },
+  });
+  assert.deepEqual(r1.structuredReport?.links, pr407);
+  const reqChanges = await recordEvent(db, human, main.id, "replies", {
+    version: r1.version,
+    questionId: r1.latestEventId,
+    reviewDecision: "request_changes",
+    message: "コンフリクト",
+  });
+  const resumed = await recordEvent(db, a.actor, main.id, "resume", {
+    version: reqChanges.version,
+    report: { summary: "コンフリクトを解消します" },
+  });
+  assert.equal(resumed.structuredReport?.links, undefined);
+  const progressed = await recordEvent(db, a.actor, main.id, "progress", {
+    version: resumed.version,
+    report: { summary: "リベース完了、テスト中" },
+  });
+  assert.equal(progressed.structuredReport?.links, undefined);
+  const midQuestion = await recordEvent(db, a.actor, main.id, "questions", {
+    version: progressed.version,
+    questionType: "text",
+    report: { summary: "確認したい仕様があります" },
+  });
+  assert.equal(midQuestion.structuredReport?.links, undefined);
+  const midReply = await recordEvent(db, human, main.id, "replies", {
+    version: midQuestion.version,
+    questionId: midQuestion.latestEventId,
+    message: "そのまま進めてください",
+  });
+  const resumed2 = await recordEvent(db, a.actor, main.id, "resume", {
+    version: midReply.version,
+    message: "回答を確認して再開",
+  });
+  const r2 = await recordEvent(db, a.actor, main.id, "questions", {
+    version: resumed2.version,
+    questionType: "review",
+    report: { summary: "コンフリクトを解消しました", checks: ["マージ可能を確認"] },
+  });
+  assert.deepEqual(r2.structuredReport?.links, pr407);
+  assert.ok(r2.message?.includes(pr407[0].url));
+
+  const approved = await recordEvent(db, human, main.id, "replies", {
+    version: r2.version,
+    questionId: r2.latestEventId,
+    reviewDecision: "approve",
+    message: "承認",
+  });
+  const completed = await recordEvent(db, a.actor, main.id, "complete", {
+    version: approved.version,
+    message: "完了",
+  });
+  assert.equal(completed.status, "completed");
+  assert.deepEqual(completed.structuredReport?.links, pr407);
+  assert.ok(completed.message?.includes(pr407[0].url));
+  assert.equal(completed.artifactUrl, null);
+
+  // 3. Explicit override, explicit clear (links: []), and latest-only ordering (no resurrection).
+  const multi = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "リンク上書きと明示解除",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, multi.id, "claim", {});
+  const m1 = await recordEvent(db, a.actor, multi.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "1回目", links: pr407 },
+  });
+  const mr1 = await recordEvent(db, human, multi.id, "replies", {
+    version: m1.version,
+    questionId: m1.latestEventId,
+    reviewDecision: "request_changes",
+    message: "別PRへ分割",
+  });
+  const mRes1 = await recordEvent(db, a.actor, multi.id, "resume", { version: mr1.version, message: "再開1" });
+  const m2 = await recordEvent(db, a.actor, multi.id, "questions", {
+    version: mRes1.version,
+    questionType: "review",
+    report: { summary: "2回目で差し替え", links: pr408 },
+  });
+  assert.deepEqual(m2.structuredReport?.links, pr408);
+  const mr2 = await recordEvent(db, human, multi.id, "replies", {
+    version: m2.version,
+    questionId: m2.latestEventId,
+    reviewDecision: "request_changes",
+    message: "微調整",
+  });
+  const mRes2 = await recordEvent(db, a.actor, multi.id, "resume", { version: mr2.version, message: "再開2" });
+  const m3 = await recordEvent(db, a.actor, multi.id, "questions", {
+    version: mRes2.version,
+    questionType: "review",
+    report: { summary: "3回目（省略→2回目のPR #408を引き継ぐ）" },
+  });
+  assert.deepEqual(m3.structuredReport?.links, pr408);
+  const mr3 = await recordEvent(db, human, multi.id, "replies", {
+    version: m3.version,
+    questionId: m3.latestEventId,
+    reviewDecision: "request_changes",
+    message: "リンクを外して確認",
+  });
+  const mRes3 = await recordEvent(db, a.actor, multi.id, "resume", { version: mr3.version, message: "再開3" });
+  const m4 = await recordEvent(db, a.actor, multi.id, "questions", {
+    version: mRes3.version,
+    questionType: "review",
+    report: { summary: "4回目（明示的に空配列で外す）", links: [] },
+  });
+  assert.deepEqual(m4.structuredReport?.links, []);
+  assert.ok(!m4.message?.includes("https://"));
+  const mr4 = await recordEvent(db, human, multi.id, "replies", {
+    version: m4.version,
+    questionId: m4.latestEventId,
+    reviewDecision: "request_changes",
+    message: "文言のみ修正",
+  });
+  const mRes4 = await recordEvent(db, a.actor, multi.id, "resume", { version: mr4.version, message: "再開4" });
+  const m5 = await recordEvent(db, a.actor, multi.id, "questions", {
+    version: mRes4.version,
+    questionType: "review",
+    report: { summary: "5回目（直前が空なので復活させない）" },
+  });
+  assert.equal(m5.structuredReport?.links, undefined);
+  assert.ok(!m5.message?.includes("https://"));
+
+  // 4. Intermediate review (questionType="review", reviewRequired=false), legacy review (reviewRequired=true
+  //    without questionType), and handoff to another agent all carry forward links properly.
+  const variants = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "途中確認・旧形式・引き継ぎ時の引き継ぎ",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, variants.id, "claim", {});
+  const v1 = await recordEvent(db, a.actor, variants.id, "questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: false,
+    report: { summary: "途中共有", links: pr409 },
+  });
+  const vr1 = await recordEvent(db, human, variants.id, "replies", {
+    version: v1.version,
+    questionId: v1.latestEventId,
+    reviewDecision: "request_changes",
+    message: "続きをお願いします",
+  });
+  const vRes1 = await recordEvent(db, a.actor, variants.id, "resume", { version: vr1.version, message: "再開" });
+  // Optional review (reviewRequired=false) omitting links also inherits from previous optional review.
+  const v2 = await recordEvent(db, a.actor, variants.id, "questions", {
+    version: vRes1.version,
+    questionType: "review",
+    reviewRequired: false,
+    report: { summary: "途中共有2" },
+  });
+  assert.deepEqual(v2.structuredReport?.links, pr409);
+  const vr2 = await recordEvent(db, human, variants.id, "replies", {
+    version: v2.version,
+    questionId: v2.latestEventId,
+    reviewDecision: "request_changes",
+    message: "最終版へ",
+  });
+  const vRes2 = await recordEvent(db, a.actor, variants.id, "resume", { version: vr2.version, message: "再開2" });
+  // Legacy reviewRequired=true (without questionType) with new link pr410, then handoff to b.
+  const v3 = await recordEvent(db, a.actor, variants.id, "questions", {
+    version: vRes2.version,
+    reviewRequired: true,
+    report: { summary: "旧形式確認", links: pr410 },
+  });
+  const vr3 = await recordEvent(db, human, variants.id, "replies", {
+    version: v3.version,
+    questionId: v3.latestEventId,
+    reviewDecision: "request_changes",
+    message: "担当Bへ引き継ぎます",
+  });
+  const handed = await changeWork(db, human, variants.id, {
+    version: vr3.version,
+    kind: "handoff",
+    targetId: b.id,
+    note: "仕上げをお願いします",
+  });
+  const bResumed = await recordEvent(db, b.actor, variants.id, "resume", {
+    version: handed.version,
+    message: "引き継ぎを受けて再開",
+  });
+  const v4 = await recordEvent(db, b.actor, variants.id, "questions", {
+    version: bResumed.version,
+    questionType: "review",
+    report: { summary: "引き継ぎ後の再確認" },
+  });
+  assert.deepEqual(v4.structuredReport?.links, pr410);
+
+  // 5. Length boundary: inherited links + long details exceeding 5000 chars must fail with 400.
+  const longUrl = "https://example.test/" + "a".repeat(1380);
+  const bigLinks = [
+    { label: "L1", url: longUrl + "1" },
+    { label: "L2", url: longUrl + "2" },
+    { label: "L3", url: longUrl + "3" },
+  ];
+  const boundary = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "文字数上限の境界",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, boundary.id, "claim", {});
+  const b1 = await recordEvent(db, a.actor, boundary.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report: { summary: "長いリンク付き", links: bigLinks },
+  });
+  const br1 = await recordEvent(db, human, boundary.id, "replies", {
+    version: b1.version,
+    questionId: b1.latestEventId,
+    reviewDecision: "request_changes",
+    message: "補足を追加",
+  });
+  const bRes = await recordEvent(db, a.actor, boundary.id, "resume", { version: br1.version, message: "再開" });
+  await assert.rejects(
+    recordEvent(db, a.actor, boundary.id, "questions", {
+      version: bRes.version,
+      questionType: "review",
+      report: { summary: "長文詳細", details: "d".repeat(1200) },
+    }),
+    (error) => taskErrorStatus(error) === 400,
+  );
+  assert.equal((await detail(db, a.actor, boundary.id)).version, bRes.version);
+  // Explicitly clearing links lets the long details pass.
+  const bCleared = await recordEvent(db, a.actor, boundary.id, "questions", {
+    version: bRes.version,
+    questionType: "review",
+    report: { summary: "長文詳細（リンク解除）", links: [], details: "d".repeat(1200) },
+  });
+  assert.deepEqual(bCleared.structuredReport?.links, []);
+});

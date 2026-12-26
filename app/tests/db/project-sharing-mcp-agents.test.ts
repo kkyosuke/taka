@@ -10,6 +10,9 @@ import {
   submitArtifact,
 } from "../../src/server/attachments/service.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { claimableTasks } from "../../src/server/db/queries.ts";
+import { rankHistory } from "../../src/server/intake-runner/history.ts";
+import { runHayate } from "../../src/server/intake-runner/runner.ts";
 import { issueCode } from "../../src/server/oauth/grants.ts";
 import { generateDay, listSchedules, manageSchedule, saveSchedule } from "../../src/server/schedules/service.ts";
 import { ensureProxyAgent, proxyAgentId, resolveAgentOwner } from "../../src/server/tasks/access.ts";
@@ -45,6 +48,7 @@ import {
   removeMember,
   updateMemberRole,
 } from "../../src/server/tasks/sharing.ts";
+import { listTodoNotices } from "../../src/server/tasks/todo-notices.ts";
 import { TaskError } from "../../src/server/tasks/validation.ts";
 
 const ownerA = { boardId: "b1", userId: "u1" };
@@ -239,20 +243,31 @@ test("Step 5: 閲覧者 AI の読取限定・秘密遮断・書込拒否・割�
     title: "共有タスク（未割当）",
     projectId: sharedProj.id,
   });
-  const sharedSched = await saveSchedule(db, aiOwner, {
-    title: "共有の定期確認",
-    project_id: sharedProj.id,
-    time_zone: "Asia/Tokyo",
-    rule: { frequency: "daily", hour: 9, minute: 0 },
-    brief: { goal: "品質", work: "確認", done: "記録" },
-  });
-  await saveSchedule(db, aiOwner, {
-    title: "非公開の定期確認",
-    project_id: privateProj.id,
-    time_zone: "Asia/Tokyo",
-    rule: { frequency: "daily", hour: 10, minute: 0 },
-    brief: { goal: "非公開", work: "確認", done: "記録" },
-  });
+  const scheduleNow = new Date("2026-06-01T23:00:00Z"); // 08:00 JST (before 09:00/10:00 daily slots)
+  const sharedSched = await saveSchedule(
+    db,
+    aiOwner,
+    {
+      title: "共有の定期確認",
+      project_id: sharedProj.id,
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+      brief: { goal: "品質", work: "確認", done: "記録" },
+    },
+    scheduleNow,
+  );
+  await saveSchedule(
+    db,
+    aiOwner,
+    {
+      title: "非公開の定期確認",
+      project_id: privateProj.id,
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 10, minute: 0 },
+      brief: { goal: "非公開", work: "確認", done: "記録" },
+    },
+    scheduleNow,
+  );
 
   // listProjects includes own + shared (with viewer role), excludes private
   const projects = await listProjects(db, aiViewer);
@@ -1286,4 +1301,146 @@ test("Step 5: 降格・削除・退出・ソースAI削除の自動失効と引�
     (err: unknown) => err instanceof TaskError && err.status === 403,
   );
   assert.equal(raceSchedFired, true);
+});
+
+test("Step 5: プロキシ隔離の追加境界（claimableTasks・intake-runner・todo-notices の非漏洩）", async (t) => {
+  const { db, sqlite } = fixture(t);
+  const sharedProj = await saveProject(db, ownerA, { name: "共有隔離検証", color: "#205bda" });
+  const otherSharedProj = await saveProject(db, ownerA, { name: "別共有プロジェクト", color: "#0f766e" });
+  const privateProj = await saveProject(db, ownerA, { name: "非公開プロジェクト", color: "#64748b" });
+  await joinWithRole(db, sharedProj.id, userEditor, "editor");
+  await joinWithRole(db, otherSharedProj.id, userAdmin, "admin");
+
+  // 1. claimableTasks(db, proxyId) must NEVER return tasks directly for a proxy row
+  const readyTask = await saveRequest(db, ownerA, {
+    title: "着手可能な共有タスク",
+    projectId: sharedProj.id,
+    requestId: randomUUID(),
+  });
+  const bobProxyId = await ensureProxyAgent(db, ownerA.boardId, sharedProj.id, aiEditor.agentId, userEditor.userId);
+  assert.ok(bobProxyId);
+  const claimNow = new Date();
+  const nativeClaimable = await claimableTasks(db, "a1", claimNow);
+  assert.equal(nativeClaimable.some((row) => row.taskId === readyTask.id), true);
+  assert.deepEqual(await claimableTasks(db, bobProxyId, claimNow), []);
+
+  // 2. rankHistory ignores completed tasks done by a collaborator's proxy row
+  for (const title of ["画面のボタンを修正", "UI の配置を調整"]) {
+    const doneByBob = await writeTask(db, aiEditor, { title, projectId: sharedProj.id });
+    await recordEvent(db, aiEditor, doneByBob.id, "claim", { assignedOnly: false });
+    await recordEvent(db, aiEditor, doneByBob.id, "complete", { version: 1, message: "完了" });
+  }
+  const historyWithOnlyProxy = await rankHistory(
+    db,
+    ownerA,
+    { projectId: null, quickProjectOpen: true },
+    ["interface"],
+  );
+  assert.equal("ranked" in historyWithOnlyProxy, false);
+
+  // 3. runHayate refuses to assign an agent if it becomes a proxy row before the atomic update
+  for (const title of ["モバイル画面のレイアウト修正", "UI 表示の調整"]) {
+    const doneByNative = await writeTask(db, aiOwner, { title, projectId: privateProj.id });
+    await recordEvent(db, aiOwner, doneByNative.id, "claim", { assignedOnly: false });
+    await recordEvent(db, aiOwner, doneByNative.id, "complete", { version: 1, message: "完了" });
+  }
+  const quickReq = await saveRequest(
+    db,
+    ownerA,
+    {
+      quickText: "画面の不具合を直す",
+      autoAssign: true,
+      requestId: randomUUID(),
+    },
+    undefined,
+    () => {},
+  );
+  const raceHayate = raceDb(
+    sqlite,
+    (sqlText) => sqlText.includes('update "task" set') && sqlText.includes('"intake_routing_reason"'),
+    () =>
+      sqlite.exec(
+        `UPDATE agent SET source_agent_id = 'a_c_basic', proxy_project_id = '${privateProj.id}', proxy_user_id = 'u3' WHERE id = 'a1'`,
+      ),
+  );
+  await runHayate(raceHayate.db, ownerA, quickReq.id);
+  assert.equal(raceHayate.wasFired(), true);
+  const afterHayate = await detail(db, ownerA, quickReq.id);
+  assert.equal(afterHayate.assignedAgentId, null);
+  // Restore a1 as a native agent before next section
+  sqlite.exec(
+    "UPDATE agent SET source_agent_id = NULL, proxy_project_id = NULL, proxy_user_id = NULL WHERE id = 'a1'",
+  );
+
+  // 4. todo-notices hasAgent scoping (own board + shared board):
+  //    a) Owner board with 0 native active agents + Bob's proxy ONLY in sharedProj:
+  //       - dependent task in privateProj -> eligibility "unavailable" (unrelated proxy excluded)
+  //       - dependent task in sharedProj -> eligibility "available" (same-project proxy counted)
+  //    b) Shared board (Bob in sharedProj) with 0 native active agents + Carol's proxy ONLY in otherSharedProj:
+  //       - when Bob's proxy in sharedProj is disabled -> eligibility "unavailable" (other-project proxy excluded)
+  //       - when Bob's proxy in sharedProj is active -> eligibility "available" (same-project proxy counted)
+  const carolProxyId = await ensureProxyAgent(
+    db,
+    ownerA.boardId,
+    otherSharedProj.id,
+    aiAdminBasic.agentId,
+    userAdmin.userId,
+  );
+  assert.ok(carolProxyId);
+
+  const privPre = await saveRequest(db, ownerA, {
+    title: "非公開先行",
+    projectId: privateProj.id,
+    requestId: randomUUID(),
+  });
+  const privDep = await saveRequest(db, ownerA, {
+    title: "非公開後続",
+    projectId: privateProj.id,
+    dependencyIds: [privPre.id],
+    requestId: randomUUID(),
+  });
+  await recordEvent(db, aiOwner, privPre.id, "claim", { assignedOnly: false });
+  await recordEvent(db, aiOwner, privPre.id, "complete", { version: 1, message: "完了" });
+
+  const sharedPre = await saveRequest(db, ownerA, {
+    title: "共有先行",
+    projectId: sharedProj.id,
+    requestId: randomUUID(),
+  });
+  const sharedDep = await saveRequest(db, ownerA, {
+    title: "共有後続",
+    projectId: sharedProj.id,
+    dependencyIds: [sharedPre.id],
+    requestId: randomUUID(),
+  });
+  await recordEvent(db, aiOwner, sharedPre.id, "claim", { assignedOnly: false });
+  await recordEvent(db, aiOwner, sharedPre.id, "complete", { version: 1, message: "完了" });
+
+  // Disable ALL native agents on ownerA's board (a1 and a_triage)
+  sqlite.exec(`UPDATE agent SET disabled_at = ${Date.now()} WHERE board_id = 'b1' AND source_agent_id IS NULL`);
+
+  const now = new Date(Date.now() + 1000);
+  const ownerNotices = await listTodoNotices(db, ownerA, now);
+  const ownerPrivNotice = ownerNotices.find((n) => n.kind === "dependency" && n.taskId === privDep.id);
+  const ownerSharedNotice = ownerNotices.find((n) => n.kind === "dependency" && n.taskId === sharedDep.id);
+  assert.ok(ownerPrivNotice && ownerPrivNotice.kind === "dependency");
+  assert.ok(ownerSharedNotice && ownerSharedNotice.kind === "dependency");
+  assert.equal(ownerPrivNotice.eligibility, "unavailable");
+  assert.equal(ownerSharedNotice.eligibility, "available");
+
+  const bobNoticesWithProxy = await listTodoNotices(db, userEditor, now);
+  const bobSharedNoticeWithProxy = bobNoticesWithProxy.find(
+    (n) => n.kind === "dependency" && n.taskId === sharedDep.id,
+  );
+  assert.ok(bobSharedNoticeWithProxy && bobSharedNoticeWithProxy.kind === "dependency");
+  assert.equal(bobSharedNoticeWithProxy.eligibility, "available");
+
+  // Disable Bob's proxy in sharedProj while Carol's proxy in otherSharedProj remains active!
+  sqlite.exec(`UPDATE agent SET disabled_at = ${Date.now()} WHERE id = '${bobProxyId}'`);
+  const bobNoticesWithoutSharedProxy = await listTodoNotices(db, userEditor, now);
+  const bobSharedNoticeWithoutProxy = bobNoticesWithoutSharedProxy.find(
+    (n) => n.kind === "dependency" && n.taskId === sharedDep.id,
+  );
+  assert.ok(bobSharedNoticeWithoutProxy && bobSharedNoticeWithoutProxy.kind === "dependency");
+  assert.equal(bobSharedNoticeWithoutProxy.eligibility, "unavailable");
 });

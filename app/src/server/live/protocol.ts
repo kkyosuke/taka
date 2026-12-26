@@ -15,6 +15,7 @@ export type LiveModality = "AUDIO" | "TEXT";
 export type LiveToolDeclaration = Readonly<{
   name: string;
   description?: string;
+  behavior?: "BLOCKING" | "NON_BLOCKING";
   parametersJsonSchema?: Record<string, unknown>;
   parameters?: Record<string, unknown>;
 }>;
@@ -85,12 +86,22 @@ export function buildLiveAudioChunk(pcmBase64: string, sampleRate = LIVE_INPUT_S
   }
   return {
     realtimeInput: {
-      mediaChunks: [
-        {
-          mimeType: `audio/pcm;rate=${sampleRate}`,
-          data: pcmBase64,
-        },
-      ],
+      audio: {
+        mimeType: `audio/pcm;rate=${sampleRate}`,
+        data: pcmBase64,
+      },
+    },
+  };
+}
+
+export function buildLiveRealtimeText(text: string) {
+  const clean = text.trim();
+  if (!clean || clean.length > 4000 || clean.includes("\0")) {
+    throw new Error("Invalid live text message");
+  }
+  return {
+    realtimeInput: {
+      text: clean,
     },
   };
 }
@@ -126,6 +137,8 @@ export function buildLiveToolResponse(
 export type LiveAudioPart = Readonly<{ data: string; mimeType: string }>;
 export type LiveFunctionCall = Readonly<{ id?: string; name: string; args: unknown }>;
 
+export type LiveMessageData = string | ArrayBuffer | Uint8Array | Blob;
+
 export type ParsedLiveServerMessage =
   | { kind: "setupComplete" }
   | {
@@ -141,14 +154,62 @@ export type ParsedLiveServerMessage =
   | { kind: "toolCallCancellation"; ids: string[] }
   | { kind: "goAway"; timeLeft?: string }
   | { kind: "usage"; input: number; output: number }
+  | { kind: "error"; code?: string }
   | { kind: "unknown" };
 
-function decodeTextFrame(raw: string | ArrayBuffer | Uint8Array): string | undefined {
-  if (typeof raw === "string") {
-    return Buffer.byteLength(raw, "utf8") <= LIVE_MAX_MESSAGE_BYTES ? raw : undefined;
+const safeErrorCodePattern = /^[A-Za-z0-9_-]{1,32}$/;
+
+function extractSafeErrorCode(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 999_999) {
+    return String(value);
   }
-  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-  if (bytes.byteLength > LIVE_MAX_MESSAGE_BYTES) return undefined;
+  if (typeof value === "string" && safeErrorCodePattern.test(value)) {
+    return value;
+  }
+  return undefined;
+}
+
+export function isLiveBlob(raw: unknown): raw is Blob {
+  return typeof Blob !== "undefined" && raw instanceof Blob;
+}
+
+export async function readLiveMessageData(
+  raw: LiveMessageData,
+  maxBytes = LIVE_MAX_MESSAGE_BYTES,
+): Promise<string | ArrayBuffer | Uint8Array | undefined> {
+  if (typeof raw === "string") return raw;
+  if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+    return raw instanceof ArrayBuffer
+      ? raw
+      : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  if (isLiveBlob(raw)) {
+    if (raw.size > maxBytes) return undefined;
+    try {
+      return await raw.arrayBuffer();
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+export function decodeLiveTextFrame(
+  raw: string | ArrayBuffer | Uint8Array,
+  maxBytes = LIVE_MAX_MESSAGE_BYTES,
+): string | undefined {
+  if (typeof raw === "string") {
+    return Buffer.byteLength(raw, "utf8") <= maxBytes ? raw : undefined;
+  }
+  let bytes: Uint8Array;
+  if (raw instanceof ArrayBuffer) {
+    bytes = new Uint8Array(raw);
+  } else if (ArrayBuffer.isView(raw)) {
+    bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  } else {
+    return undefined;
+  }
+  if (bytes.byteLength > maxBytes) return undefined;
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -159,7 +220,7 @@ function decodeTextFrame(raw: string | ArrayBuffer | Uint8Array): string | undef
 export function parseLiveServerMessage(
   raw: string | ArrayBuffer | Uint8Array,
 ): ParsedLiveServerMessage | undefined {
-  const decoded = decodeTextFrame(raw);
+  const decoded = decodeLiveTextFrame(raw, LIVE_MAX_MESSAGE_BYTES);
   if (!decoded) return undefined;
   let msg: unknown;
   try {
@@ -172,6 +233,21 @@ export function parseLiveServerMessage(
 
   if (record.setupComplete !== undefined) {
     return { kind: "setupComplete" };
+  }
+
+  if (record.error && typeof record.error === "object" && !Array.isArray(record.error)) {
+    const err = record.error as { code?: unknown; status?: unknown };
+    const code = extractSafeErrorCode(err.code) ?? extractSafeErrorCode(err.status);
+    return { kind: "error", ...(code ? { code } : {}) };
+  }
+
+  if (record.success === false && Array.isArray(record.errors) && record.errors.length > 0) {
+    const first = record.errors[0];
+    const code =
+      first && typeof first === "object"
+        ? extractSafeErrorCode((first as { code?: unknown }).code)
+        : undefined;
+    return { kind: "error", ...(code ? { code } : {}) };
   }
 
   if (record.goAway && typeof record.goAway === "object") {

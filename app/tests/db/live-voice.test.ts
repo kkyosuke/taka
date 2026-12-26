@@ -3,31 +3,52 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
+import { eq } from "drizzle-orm";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { liveGatewayModel } from "../../src/server/ai-usage.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { project } from "../../src/server/db/schema/board.ts";
+import { liveSession } from "../../src/server/db/schema/live.ts";
+import { userRestriction } from "../../src/server/db/schema/operations.ts";
+import { boardAiUsage } from "../../src/server/db/schema/plan.ts";
 import { daily } from "../../src/server/db/schema/telemetry.ts";
 import type { LiveGatewayEnv, LiveSocket } from "../../src/server/live/gateway.ts";
 import {
   bridgeLiveSession,
   buildLiveSystemInstruction,
   handleLiveWebSocket,
+  hasMeaningfulLiveServerActivity,
   LIVE_CLIENT_MAX_MESSAGE_BYTES,
+  LIVE_MAX_CLIENT_BYTES_PER_SEC,
+  LIVE_MAX_CLIENT_TEXT_TURNS,
+  LIVE_MAX_CLIENT_TOTAL_BYTES,
+  LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION,
+  LIVE_MAX_PENDING_BLOBS,
+  LIVE_MAX_SESSION_TOTAL_TOKENS,
+  LIVE_MAX_TOOL_CALLS_PER_BATCH,
+  LIVE_MAX_TOOL_CALLS_PER_SESSION,
   liveWsPath,
   parseLiveClientMessage,
   type LiveRelayEnv,
 } from "../../src/server/live/relay.ts";
 import {
   createLiveSession,
+  extractLiveTicket,
+  LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC,
+  LIVE_SESSION_MAX_DURATION_SEC,
   LIVE_SESSION_TICKET_TTL_MS,
+  LIVE_WS_SUBPROTOCOL,
+  LIVE_WS_TICKET_PREFIX,
+  releaseLiveSession,
   signLiveTicket,
   verifyLiveTicket,
 } from "../../src/server/live/session.ts";
 import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
+import { updateBoardPlan } from "../../src/server/plans/service.ts";
 import { boardTools, selectHayateTools } from "../../src/server/tasks/hayate-tools.ts";
 import { resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
-import { saveRequest } from "../../src/server/tasks/service.ts";
+import { boardSnapshot, saveRequest } from "../../src/server/tasks/service.ts";
 import { TaskError } from "../../src/server/tasks/validation.ts";
 import { akane, hayate, nagi } from "../../src/ui/companions.ts";
 
@@ -62,6 +83,8 @@ type FakeSocket = LiveSocket & {
   sent: Record<string, unknown>[];
   closed: boolean;
   closeCode?: number;
+  binaryType?: string;
+  binaryTypeAtAccept?: string;
   emitMessage(data: unknown): void;
   emitClose(code?: number): void;
   emitError(): void;
@@ -71,15 +94,17 @@ type FakeSocket = LiveSocket & {
 
 function makeFakeSocket(): FakeSocket {
   const listeners = {
-    message: [] as ((ev: { data: string | ArrayBuffer | Uint8Array }) => void)[],
+    message: [] as ((ev: { data: string | ArrayBuffer | Uint8Array | Blob }) => void)[],
     close: [] as ((ev: { code?: number; reason?: string }) => void)[],
     error: [] as (() => void)[],
   };
   const socket: FakeSocket = {
+    binaryType: "blob",
     sent: [],
     closed: false,
     accepted: false,
     accept() {
+      socket.binaryTypeAtAccept = socket.binaryType;
       socket.accepted = true;
     },
     send(data: string) {
@@ -93,9 +118,13 @@ function makeFakeSocket(): FakeSocket {
       listeners[type].push(listener as never);
     },
     emitMessage(data: unknown) {
-      const payload = typeof data === "string" || data instanceof Uint8Array || data instanceof ArrayBuffer
-        ? data
-        : JSON.stringify(data);
+      const payload =
+        typeof data === "string" ||
+        data instanceof Uint8Array ||
+        data instanceof ArrayBuffer ||
+        data instanceof Blob
+          ? data
+          : JSON.stringify(data);
       for (const fn of listeners.message) fn({ data: payload });
     },
     emitClose(code = 1000) {
@@ -109,7 +138,8 @@ function makeFakeSocket(): FakeSocket {
   return socket;
 }
 
-test("Live セッションチケットの署名と検証は改ざん・期限切れ・相棒声不一致を拒否する", () => {
+test("Live セッションチケットの署名と検証は改ざん・期限切れ・相棒声不一致・URL クエリ持ち込みを拒否する", () => {
+  assert.equal(LIVE_SESSION_TICKET_TTL_MS, 20_000);
   const now = 1_750_000_000_000;
   for (const companion of [hayate, nagi, akane]) {
     const token = signLiveTicket(
@@ -121,6 +151,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
         vp: companion.voice.preset,
         sc: "Todo",
         gh: false,
+        dur: 60,
         exp: now + LIVE_SESSION_TICKET_TTL_MS,
       },
       fakeSecret,
@@ -129,6 +160,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
     assert.ok(verified);
     assert.equal(verified.cid, companion.id);
     assert.equal(verified.vp, companion.voice.preset);
+    assert.equal(verified.dur, 60);
   }
 
   const valid = signLiveTicket(
@@ -139,18 +171,51 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "nagi",
       vp: "Charon",
       gh: true,
+      dur: 120,
       exp: now + LIVE_SESSION_TICKET_TTL_MS,
     },
     fakeSecret,
   );
-  // Expiry boundary & far-future forgery.
+  // Expiry boundary & far-future forgery (60s old TTL must now be rejected).
   assert.equal(verifyLiveTicket(valid, fakeSecret, now + LIVE_SESSION_TICKET_TTL_MS), undefined);
   assert.equal(verifyLiveTicket(valid, fakeSecret, now - 60_000), undefined);
+  const tooLongTtl = signLiveTicket(
+    {
+      sid: "sid-long",
+      uid: "u",
+      bid: "b-1",
+      cid: "hayate",
+      vp: "Puck",
+      gh: false,
+      dur: 60,
+      exp: now + 60_000,
+    },
+    fakeSecret,
+  );
+  assert.equal(verifyLiveTicket(tooLongTtl, fakeSecret, now), undefined);
   // Wrong secret & tampered signature.
   assert.equal(verifyLiveTicket(valid, "w".repeat(32), now), undefined);
   assert.equal(verifyLiveTicket(valid.slice(0, -2) + "xx", fakeSecret, now), undefined);
   assert.equal(verifyLiveTicket("not-a-ticket", fakeSecret, now), undefined);
   assert.equal(verifyLiveTicket(valid, "short", now), undefined);
+
+  // Out-of-range or non-integer duration in signed ticket is rejected.
+  for (const badDur of [0, -10, LIVE_SESSION_MAX_DURATION_SEC + 1, 60.5]) {
+    const badDurToken = signLiveTicket(
+      {
+        sid: "sid-dur",
+        uid: "u",
+        bid: "b-1",
+        cid: "hayate",
+        vp: "Puck",
+        gh: false,
+        dur: badDur,
+        exp: now + 10_000,
+      },
+      fakeSecret,
+    );
+    assert.equal(verifyLiveTicket(badDurToken, fakeSecret, now), undefined);
+  }
 
   // Voice preset tampered relative to companion catalog is rejected even with valid signature.
   const mismatched = signLiveTicket(
@@ -161,7 +226,8 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "nagi",
       vp: "Puck",
       gh: false,
-      exp: now + 30_000,
+      dur: 60,
+      exp: now + 10_000,
     },
     fakeSecret,
   );
@@ -176,19 +242,89 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       vp: "Puck",
       sc: "UnknownScreen",
       gh: false,
-      exp: now + 30_000,
+      dur: 60,
+      exp: now + 10_000,
     },
     fakeSecret,
   );
   assert.equal(verifyLiveTicket(invalidScreen, fakeSecret, now), undefined);
+
+  // Sec-WebSocket-Protocol extraction: accepts strict protocol pair, rejects URL query & malformed headers.
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    valid,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${valid}, ${LIVE_WS_SUBPROTOCOL}` },
+      }),
+    ),
+    valid,
+  );
+  // Query parameter ?ticket= is strictly rejected even alongside a valid header.
+  assert.equal(
+    extractLiveTicket(new Request(`https://taka.example.test${liveWsPath}?ticket=${valid}`)),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}?ticket=${valid}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  // Malformed subprotocol combinations are rejected.
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `other.v1, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: {
+          "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}, extra`,
+        },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}` },
+      }),
+    ),
+    undefined,
+  );
 });
 
-test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン上限を検証する", async (t) => {
+test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン別上限を検証する", async (t) => {
   const { db, actor, other } = await fixture(t);
   const ownedProject = await saveProject(db, actor, { name: "音声テストPJ", color: "#205bda" });
   const otherProject = await saveProject(db, other, { name: "他人のPJ", color: "#205bda" });
 
-  // Companion voice preset is resolved server-side for every companion.
+  // Free plan board snapshot exposes 60s / cost=2 policy.
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 60, aiCallCost: 2 });
+
+  // Companion voice preset and plan duration (Free = 60s, cost = 2) are resolved server-side.
   const nagiGrant = await createLiveSession(
     db,
     actor,
@@ -199,12 +335,17 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   assert.equal(nagiGrant.wsPath, liveWsPath);
   assert.equal(nagiGrant.companion.id, "nagi");
   assert.equal(nagiGrant.companion.voicePreset, "Charon");
+  assert.equal(nagiGrant.maxDurationSec, 60);
+  assert.equal(nagiGrant.aiCallCost, 2);
   const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret);
   assert.ok(decoded);
   assert.equal(decoded.vp, "Charon");
   assert.equal(decoded.pid, ownedProject.id);
+  assert.equal(decoded.dur, 60);
+  const [usageAfterFirst] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterFirst?.usedCount, 2);
 
-  // Unknown companion falls back safely to default hayate (Puck).
+  // Unknown companion falls back safely to default hayate (Puck); consumes another 2 calls (total 4).
   const fallbackGrant = await createLiveSession(
     db,
     actor,
@@ -214,6 +355,9 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   );
   assert.equal(fallbackGrant.companion.id, "hayate");
   assert.equal(fallbackGrant.companion.voicePreset, "Puck");
+  assert.equal(fallbackGrant.maxDurationSec, 60);
+  const [usageAfterSecond] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterSecond?.usedCount, 4);
 
   // Client cannot inject arbitrary voicePreset field.
   await assert.rejects(
@@ -245,7 +389,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     (err: unknown) => err instanceof TaskError && err.status === 404,
   );
 
-  // Unconfigured gateway / missing secret / rate limited / missing limiter / plan limit.
+  // Unconfigured gateway / missing secret / rate limited / missing limiter / weighted plan limit.
   await assert.rejects(
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_GATEWAY_TOKEN: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
@@ -268,6 +412,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_LIMIT: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
   );
+  // 4 calls already used; with limit=5 only 1 call remains, so cost=2 session MUST be rejected (429) without changing usage.
   await assert.rejects(
     createLiveSession(
       db,
@@ -277,10 +422,25 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
       fakeSecret,
       undefined,
       undefined,
-      resolveBoardPlan("free", { monthlyAiCallsLimit: 2 }),
+      resolveBoardPlan("free", { monthlyAiCallsLimit: 5 }),
     ),
     (err: unknown) => err instanceof TaskError && err.status === 429,
   );
+  const [usageAfterRejected] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterRejected?.usedCount, 4);
+
+  // Pro plan -> 120s max duration & boardSnapshot parity; Premium -> 180s max duration & boardSnapshot parity.
+  await updateBoardPlan(db, actor, { planId: "pro" });
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 120, aiCallCost: 2 });
+  const proGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
+  assert.equal(proGrant.maxDurationSec, 120);
+  assert.equal(verifyLiveTicket(proGrant.ticket, fakeSecret)?.dur, 120);
+
+  await updateBoardPlan(db, actor, { planId: "premium" });
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 180, aiCallCost: 2 });
+  const premiumGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
+  assert.equal(premiumGrant.maxDurationSec, 180);
+  assert.equal(verifyLiveTicket(premiumGrant.ticket, fakeSecret)?.dur, 180);
 });
 
 test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツール実行・割り込み・上限終了を安全に中継する", async (t) => {
@@ -304,19 +464,19 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       vp: "Charon",
       sc: "Todo",
       gh: false,
+      dur: 60,
       exp: Date.now() + 60_000,
     },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
-    maxDurationMs: 60_000,
     idleTimeoutMs: 30_000,
     onFinish(summary) {
       finishedSummary = summary;
     },
   });
 
-  // Setup sent with Nagi's Charon voice and audio modality + transcriptions.
+  // Setup sent with Nagi's Charon voice, audio modality, BLOCKING tools, and transcriptions.
   assert.equal(upstream.sent.length, 1);
   const setup = (upstream.sent[0] as { setup: Record<string, unknown> }).setup;
   assert.equal(setup.model, `models/${liveGatewayModel}`);
@@ -325,6 +485,10 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       .speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
     "Charon",
   );
+  const toolDecls = (setup.tools as Array<{ functionDeclarations: Array<{ behavior?: string }> }>)[0]
+    .functionDeclarations;
+  assert.ok(toolDecls.length > 0);
+  assert.equal(toolDecls.every((d) => d.behavior === "BLOCKING"), true);
   assert.deepEqual(setup.inputAudioTranscription, {});
   assert.deepEqual(setup.outputAudioTranscription, {});
 
@@ -332,17 +496,22 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   client.emitMessage({ type: "audio", data: "AAAA" });
   assert.equal(upstream.sent.length, 1);
 
-  // Complete setup -> client receives ready with companion voice metadata.
+  // Complete setup -> client receives ready with companion voice metadata & ticket's plan duration.
   upstream.emitMessage({ setupComplete: {} });
   assert.equal(client.sent[0].type, "ready");
   assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Charon");
+  assert.equal(client.sent[0].maxDurationSec, 60);
 
-  // Audio chunk after ready is relayed to upstream as 16kHz PCM.
+  // Audio chunk after ready is relayed to upstream as 16kHz PCM via realtimeInput.audio.
   client.emitMessage({ type: "audio", data: "AQIDBA==" });
   assert.equal(upstream.sent.length, 2);
   assert.deepEqual(upstream.sent[1], {
-    realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: "AQIDBA==" }] },
+    realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: "AQIDBA==" } },
   });
+
+  // Text input after ready is relayed via realtimeInput.text.
+  client.emitMessage({ type: "text", text: "今日の予定は？" });
+  assert.deepEqual(upstream.sent[2], { realtimeInput: { text: "今日の予定は？" } });
 
   // Tool calls: allowed search_tasks, allowed propose_task, and disallowed tool.
   upstream.emitMessage({
@@ -399,27 +568,195 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.equal(finishedSummary?.outcome, "client_close");
   assert.deepEqual(finishedSummary?.usage, { input: 80, output: 35 });
 
-  // Idle timeout closes both sockets cleanly.
-  const idleClient = makeFakeSocket();
-  const idleUpstream = makeFakeSocket();
-  let idleOutcome = "";
+  // Upstream close before setupComplete notifies client with LIVE_UPSTREAM_REJECTED error.
+  const rejectedClient = makeFakeSocket();
+  const rejectedUpstream = makeFakeSocket();
+  let rejectedOutcome = "";
   bridgeLiveSession({
-    client: idleClient,
-    upstream: idleUpstream,
-    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
+    client: rejectedClient,
+    upstream: rejectedUpstream,
+    ticket: { sid: "s-rej", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
-    idleTimeoutMs: 40,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      rejectedOutcome = s.outcome;
+    },
+  });
+  rejectedUpstream.emitClose(1007);
+  assert.equal(rejectedOutcome, "upstream_closed_before_setup_1007");
+  assert.ok(rejectedClient.sent.some((f) => f.type === "error" && f.code === "LIVE_UPSTREAM_REJECTED"));
+
+  // Upstream JSON error envelope before setupComplete fails fast with LIVE_UPSTREAM_REJECTED.
+  const errClient = makeFakeSocket();
+  const errUpstream = makeFakeSocket();
+  let errOutcome = "";
+  bridgeLiveSession({
+    client: errClient,
+    upstream: errUpstream,
+    ticket: { sid: "s-err", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      errOutcome = s.outcome;
+    },
+  });
+  errUpstream.emitMessage(new Blob([JSON.stringify({ success: false, errors: [{ code: 2003, message: "secret" }] })]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(errOutcome, "upstream_rejected_2003");
+  assert.ok(errClient.sent.some((f) => f.type === "error" && f.code === "LIVE_UPSTREAM_REJECTED"));
+
+  // Workers compat >= 2026-03-17 Blob frames from upstream and client preserve strict order.
+  const blobClient = makeFakeSocket();
+  const blobUpstream = makeFakeSocket();
+  bridgeLiveSession({
+    client: blobClient,
+    upstream: blobUpstream,
+    ticket: { sid: "s-blob", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+  });
+  blobUpstream.emitMessage(new Blob([JSON.stringify({ setupComplete: {} })]));
+  blobUpstream.emitMessage(
+    new Blob([
+      JSON.stringify({
+        serverContent: {
+          outputTranscription: { text: "はい、確認しました。" },
+          modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AQID" } }] },
+          turnComplete: true,
+        },
+      }),
+    ]),
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(blobClient.sent[0]?.type, "ready");
+  assert.ok(blobClient.sent.some((f) => f.type === "outputTranscript" && f.text === "はい、確認しました。"));
+  assert.ok(blobClient.sent.some((f) => f.type === "audio" && f.data === "AQID"));
+  assert.ok(blobClient.sent.some((f) => f.type === "turnComplete"));
+  blobClient.emitMessage(new Blob([JSON.stringify({ type: "close" })]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(blobUpstream.closed, true);
+
+  // Meaningful activity classifier ignores empty/whitespace serverContent envelopes.
+  assert.equal(LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC, 20);
+  const emptyContent = {
+    kind: "serverContent" as const,
+    audioChunks: [],
+    text: "",
+    turnComplete: false,
+    interrupted: false,
+  };
+  assert.equal(hasMeaningfulLiveServerActivity(emptyContent), false);
+  assert.equal(
+    hasMeaningfulLiveServerActivity({
+      ...emptyContent,
+      inputTranscript: "   ",
+      outputTranscript: "\n",
+      text: " ",
+    }),
+    false,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({ ...emptyContent, inputTranscript: "はい" }),
+    true,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({
+      ...emptyContent,
+      audioChunks: [{ data: "AQID", mimeType: "audio/pcm;rate=24000" }],
+    }),
+    true,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({ ...emptyContent, turnComplete: true }),
+    true,
+  );
+
+  // Initial no-speech timeout fires even when browser streams continuous silent PCM audio & empty serverContent.
+  const initIdleClient = makeFakeSocket();
+  const initIdleUpstream = makeFakeSocket();
+  let initIdleOutcome = "";
+  bridgeLiveSession({
+    client: initIdleClient,
+    upstream: initIdleUpstream,
+    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    initialIdleTimeoutMs: 45,
+    idleTimeoutMs: 300,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      initIdleOutcome = s.outcome;
+    },
+  });
+  initIdleUpstream.emitMessage({ setupComplete: {} });
+  const initAudioPump = setInterval(() => {
+    initIdleClient.emitMessage({ type: "audio", data: "AAAA" });
+    initIdleUpstream.emitMessage({ serverContent: {} });
+  }, 15);
+  await new Promise((r) => setTimeout(r, 110));
+  clearInterval(initAudioPump);
+  assert.equal(initIdleOutcome, "initial_idle_timeout");
+  assert.ok(initIdleClient.sent.some((f) => f.type === "closed" && f.reason === "initial_idle_timeout"));
+
+  // Once meaningful dialogue happens, timer extends to idleTimeoutMs and STILL fires despite continuous PCM audio.
+  const idleClient = makeFakeSocket();
+  const idleUpstream = makeFakeSocket();
+  let idleOutcome = "";
+  const idleSession = bridgeLiveSession({
+    client: idleClient,
+    upstream: idleUpstream,
+    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    initialIdleTimeoutMs: 40,
+    idleTimeoutMs: 120,
     maxDurationMs: 5000,
     onFinish(s) {
       idleOutcome = s.outcome;
     },
   });
   idleUpstream.emitMessage({ setupComplete: {} });
-  await new Promise((r) => setTimeout(r, 80));
+  idleUpstream.emitMessage({ serverContent: { inputTranscription: { text: "こんにちは" } } });
+  const idleAudioPump = setInterval(() => {
+    idleClient.emitMessage({ type: "audio", data: "AAAA" });
+  }, 20);
+  await new Promise((r) => setTimeout(r, 65));
+  assert.equal(idleSession.isClosed(), false, "session should stay open after switching to idleTimeoutMs");
+  await new Promise((r) => setTimeout(r, 110));
+  clearInterval(idleAudioPump);
   assert.equal(idleOutcome, "idle_timeout");
   assert.ok(idleClient.sent.some((f) => f.type === "closed" && f.reason === "idle_timeout"));
+
+  // Client text turn counts as dialogue activity and extends from initialIdleTimeoutMs to idleTimeoutMs.
+  const textClient = makeFakeSocket();
+  const textUpstream = makeFakeSocket();
+  const textSession = bridgeLiveSession({
+    client: textClient,
+    upstream: textUpstream,
+    ticket: { sid: "s-text-idle", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    initialIdleTimeoutMs: 40,
+    idleTimeoutMs: 160,
+    maxDurationMs: 5000,
+  });
+  textUpstream.emitMessage({ setupComplete: {} });
+  textClient.emitMessage({ type: "text", text: "今日の予定は？" });
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(textSession.isClosed(), false);
+  textSession.close();
 
   // Client parser rejects oversized payloads regardless of message type.
   assert.equal(parseLiveClientMessage(JSON.stringify({ type: "close", pad: "a".repeat(LIVE_CLIENT_MAX_MESSAGE_BYTES) })), undefined);
@@ -428,85 +765,370 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.match(buildLiveSystemInstruction(akane, { screen: "Todo", projectScoped: true }), /アカネ/);
 });
 
-test("handleLiveWebSocket は Upgrade・Origin・署名チケット・レート制限を検証し、接続後にメトリクスを記録する", async (t) => {
-  const { db, actor } = await fixture(t);
+test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIMIT・ワンタイム消費・同時1セッション・権限再検証を強制する", async (t) => {
+  const { db, actor, other, sqlite } = await fixture(t);
   const env: LiveRelayEnv = {
     ...liveEnv,
     BETTER_AUTH_SECRET: fakeSecret,
     BETTER_AUTH_URL: "https://taka.example.test",
     WEB_LIMIT: { limit: async () => ({ success: true }) },
   };
-  const ticket = signLiveTicket(
-    {
-      sid: "sid-ws",
-      uid: actor.userId!,
-      bid: actor.boardId,
-      cid: "hayate",
-      vp: "Puck",
-      gh: false,
-      exp: Date.now() + 60_000,
-    },
-    fakeSecret,
-  );
-  const makeReq = (overrides: { method?: string; headers?: Record<string, string>; qs?: string } = {}) =>
-    new Request(`https://taka.example.test${liveWsPath}${overrides.qs ?? `?ticket=${ticket}`}`, {
+  let clock = 1_750_000_000_000;
+  const nowFn = () => clock;
+  const issueTicket = (targetActor = actor, extra: Record<string, unknown> = {}) =>
+    createLiveSession(
+      db,
+      targetActor,
+      { consent: true, ...extra },
+      env,
+      fakeSecret,
+      undefined,
+      undefined,
+      undefined,
+      new Date(clock),
+    );
+  const makeReq = (
+    ticket: string,
+    overrides: { method?: string; headers?: Record<string, string>; qs?: string } = {},
+  ) =>
+    new Request(`https://taka.example.test${liveWsPath}${overrides.qs ?? ""}`, {
       method: overrides.method ?? "GET",
       headers: {
         Upgrade: "websocket",
         Origin: "https://taka.example.test",
         "CF-Connecting-IP": "192.0.2.10",
+        "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${ticket}`,
         ...overrides.headers,
       },
     });
 
-  // Method, Upgrade, Origin, Ticket, Rate-limit, Config guards.
-  assert.equal((await handleLiveWebSocket(makeReq({ method: "POST" }), env)).status, 405);
-  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Upgrade: "h2c" } }), env)).status, 426);
-  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Origin: "https://evil.example" } }), env)).status, 403);
-  assert.equal((await handleLiveWebSocket(makeReq({ qs: "?ticket=invalid" }), env)).status, 401);
+  const baseGrant = await issueTicket();
+
+  // Method, Upgrade, Origin, URL query ticket rejection, Subprotocol, Rate-limit, Config guards.
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { method: "POST" }), env, { now: nowFn })).status, 405);
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { headers: { Upgrade: "h2c" } }), env, { now: nowFn })).status, 426);
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { headers: { Origin: "https://evil.example" } }), env, { now: nowFn })).status, 403);
   assert.equal(
-    (await handleLiveWebSocket(makeReq(), { ...env, WEB_LIMIT: { limit: async () => ({ success: false }) } })).status,
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket, {
+          qs: `?ticket=${baseGrant.ticket}`,
+        }),
+        env,
+        { now: nowFn },
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket, {
+          headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${baseGrant.ticket}` },
+        }),
+        env,
+        { now: nowFn },
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, WEB_LIMIT: { limit: async () => ({ success: false }) } },
+        { now: nowFn },
+      )
+    ).status,
     429,
   );
-  assert.equal((await handleLiveWebSocket(makeReq(), { ...env, AI_GATEWAY_TOKEN: undefined })).status, 503);
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_GATEWAY_TOKEN: undefined },
+        { now: nowFn },
+      )
+    ).status,
+    503,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_LIMIT: { limit: async () => ({ success: false }) } },
+        { createDb: () => db, now: nowFn },
+      )
+    ).status,
+    429,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_LIMIT: undefined },
+        { createDb: () => db, now: nowFn },
+      )
+    ).status,
+    503,
+  );
 
-  // Upstream failure returns generic 502 without leaking secrets.
-  const failed = await handleLiveWebSocket(makeReq(), env, {
+  // Signed ticket without a DB row (unissued / forged) is rejected.
+  const orphanToken = signLiveTicket(
+    {
+      sid: "sid-orphan",
+      uid: actor.userId!,
+      bid: actor.boardId,
+      cid: "hayate",
+      vp: "Puck",
+      gh: false,
+      dur: 60,
+      exp: clock + LIVE_SESSION_TICKET_TTL_MS,
+    },
+    fakeSecret,
+  );
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(orphanToken), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Upstream failure returns generic 502 without leaking secrets, keeps ticket non-replayable,
+  // and releases the concurrency lease so a new ticket succeeds immediately.
+  const failed = await handleLiveWebSocket(makeReq(baseGrant.ticket), env, {
     createDb: () => db,
+    now: nowFn,
     connect: async () => {
       throw new Error(fakeKey);
     },
   });
   assert.equal(failed.status, 502);
   assert.equal((await failed.text()).includes(fakeKey), false);
+  const [failedRow] = await db.select().from(liveSession).where(eq(liveSession.id, baseGrant.sessionId));
+  assert.ok(failedRow?.consumedAt !== null);
+  assert.ok(failedRow?.endedAt !== null);
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(baseGrant.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
 
-  // Happy path upgrades, relays, and persists aggregate live telemetry on close.
-  const pairClient = makeFakeSocket();
-  const pairServer = makeFakeSocket();
-  const upstream = makeFakeSocket();
-  let pendingMetric: Promise<unknown> | undefined;
-  const upgraded = await handleLiveWebSocket(makeReq(), env, {
+  // Pre-issue two tickets before either connects to verify atomic concurrency serialization.
+  const grant1 = await issueTicket();
+  const grant2 = await issueTicket();
+  const pairClient1 = makeFakeSocket();
+  const pairServer1 = makeFakeSocket();
+  const upstream1 = makeFakeSocket();
+  let negotiatedHeaders: Record<string, string> | undefined;
+  let pendingFinish1: Promise<unknown> | undefined;
+
+  const upgraded1 = await handleLiveWebSocket(makeReq(grant1.ticket), env, {
     createDb: () => db,
-    connect: async () => upstream,
-    createPair: () => ({ 0: pairClient, 1: pairServer }),
-    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
-    ctx: { waitUntil(p) { pendingMetric = p; } },
+    now: nowFn,
+    connect: async () => upstream1,
+    createPair: () => ({ 0: pairClient1, 1: pairServer1 }),
+    createUpgradeResponse: (ws, headers) => {
+      negotiatedHeaders = headers;
+      return { status: 101, webSocket: ws } as unknown as Response;
+    },
+    ctx: { waitUntil(p) { pendingFinish1 = p; } },
   });
-  assert.equal(upgraded.status, 101);
-  assert.equal(pairServer.accepted, true);
-  upstream.emitMessage({ setupComplete: {} });
-  pairServer.emitMessage({ type: "close" });
-  await pendingMetric;
+  assert.equal(upgraded1.status, 101);
+  assert.equal(negotiatedHeaders?.["Sec-WebSocket-Protocol"], LIVE_WS_SUBPROTOCOL);
+  assert.equal(pairServer1.accepted, true);
+  assert.equal(pairServer1.binaryTypeAtAccept, "arraybuffer");
+  // Lease duration in D1 matches the Free plan's 60s signed ticket duration (not 180s).
+  const [activeRow1] = await db.select().from(liveSession).where(eq(liveSession.id, grant1.sessionId));
+  assert.equal(activeRow1!.leaseUntil! - activeRow1!.consumedAt!, 60_000);
+
+  // Replaying grant1 while active is rejected with 401.
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(grant1.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Connecting pre-issued grant2 while grant1 is active is rejected with 409 conflict.
+  const conflictWs = await handleLiveWebSocket(makeReq(grant2.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(conflictWs.status, 409);
+
+  // Calling createLiveSession while active fails with 409 (even if monthly quota is 0) and does NOT burn quota.
+  const [usageBefore] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  await assert.rejects(
+    createLiveSession(
+      db,
+      actor,
+      { consent: true },
+      env,
+      fakeSecret,
+      undefined,
+      undefined,
+      resolveBoardPlan("free", { monthlyAiCallsLimit: 0 }),
+      new Date(clock),
+    ),
+    (err: unknown) => err instanceof TaskError && err.status === 409,
+  );
+  const [usageAfter] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfter?.usedCount, usageBefore?.usedCount);
+
+  // Different user can still connect concurrently (isolation per user).
+  const otherGrant = await issueTicket(other);
+  const otherUp = makeFakeSocket();
+  const otherServer = makeFakeSocket();
+  let pendingOther: Promise<unknown> | undefined;
+  const otherRes = await handleLiveWebSocket(makeReq(otherGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => otherUp,
+    createPair: () => ({ 0: makeFakeSocket(), 1: otherServer }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingOther = p; } },
+  });
+  assert.equal(otherRes.status, 101);
+  otherUp.emitMessage({ setupComplete: {} });
+  otherServer.emitMessage({ type: "close" });
+  await pendingOther;
+
+  // Closing session 1 persists telemetry and releases concurrency lease; replaying grant1 still fails 401.
+  upstream1.emitMessage({ setupComplete: {} });
+  pairServer1.emitMessage({ type: "close" });
+  await pendingFinish1;
   const rows = await db.select().from(daily);
   assert.ok(rows.some((r) => r.channel === "live" && r.result === "client_close"));
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(grant1.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Now previously conflicting grant2 can connect cleanly!
+  const pairServer2 = makeFakeSocket();
+  const upstream2 = makeFakeSocket();
+  let pendingFinish2: Promise<unknown> | undefined;
+  const upgraded2 = await handleLiveWebSocket(makeReq(grant2.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => upstream2,
+    createPair: () => ({ 0: makeFakeSocket(), 1: pairServer2 }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingFinish2 = p; } },
+  });
+  assert.equal(upgraded2.status, 101);
+
+  // Crash recovery: even if session 2 never wrote ended_at, once clock passes its 60s lease_until, a new session succeeds.
+  clock += grant2.maxDurationSec * 1000 + 1;
+  const afterLeaseGrant = await issueTicket();
+  const afterLeaseServer = makeFakeSocket();
+  const afterLeaseUpstream = makeFakeSocket();
+  let pendingAfterLease: Promise<unknown> | undefined;
+  const afterLeaseRes = await handleLiveWebSocket(makeReq(afterLeaseGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => afterLeaseUpstream,
+    createPair: () => ({ 0: makeFakeSocket(), 1: afterLeaseServer }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingAfterLease = p; } },
+  });
+  assert.equal(afterLeaseRes.status, 101);
+  pairServer2.emitMessage({ type: "close" });
+  afterLeaseServer.emitMessage({ type: "close" });
+  await Promise.all([pendingFinish2, pendingAfterLease]);
+  await releaseLiveSession(db, afterLeaseGrant.sessionId, clock);
+
+  // Re-validation at WS upgrade: project archived after ticket issuance -> 404 PROJECT_NOT_FOUND.
+  const proj = await saveProject(db, actor, { name: "アーカイブ検証PJ", color: "#205bda" });
+  const projGrant = await issueTicket(actor, { projectId: proj.id });
+  await db.update(project).set({ archivedAt: new Date(clock) }).where(eq(project.id, proj.id));
+  const archivedRes = await handleLiveWebSocket(makeReq(projGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(archivedRes.status, 404);
+
+  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403 (and refunds full 2-call cost).
+  const restrictGrant = await issueTicket();
+  await db.insert(userRestriction).values({
+    userId: actor.userId!,
+    kind: "suspended",
+    reason: "abuse",
+    since: new Date(clock),
+  });
+  const restrictedWs = await handleLiveWebSocket(makeReq(restrictGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(restrictedWs.status, 403);
+  const [usageBeforeRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  await assert.rejects(
+    issueTicket(),
+    (err: unknown) => err instanceof TaskError && err.status === 403,
+  );
+  const [usageAfterRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterRestrict?.usedCount, usageBeforeRestrict?.usedCount);
+
+  // DB CHECK constraints on live_session guard invariants at the schema level.
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, created_at) VALUES ('bad-exp', '${actor.userId}', '${actor.boardId}', 100, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, consumed_at, lease_until, created_at) VALUES ('bad-lease', '${actor.userId}', '${actor.boardId}', 200, 150, NULL, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, consumed_at, lease_until, created_at) VALUES ('bad-lease-ord', '${actor.userId}', '${actor.boardId}', 200, 150, 150, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, ended_at, created_at) VALUES ('bad-end', '${actor.userId}', '${actor.boardId}', 200, -1, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
 });
 
-test("hayate-live.js のオーブ判定・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
+test("hayate-live.js のオーブ判定・サブプロトコル生成・背景自動停止・確認文言・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
   const source = readFileSync("public/live/hayate-live.js", "utf8");
+  assert.equal(source.includes("?ticket="), false, "ticket must never be passed in URL query string");
+  assert.ok(source.includes('document.addEventListener("visibilitychange", onVisibilityChange)'));
+  assert.ok(source.includes('window.addEventListener("pagehide", onPageHide)'));
   const mod = runInNewContext(
-    `${source}\n({ resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
+    `${source}\n({ buildLiveWebSocketProtocols, shouldAutoStopLiveOnHidden, formatLiveDurationJp, formatLiveConfirmDisclosure, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
     { Buffer, Float32Array, Uint8Array, DataView },
   );
+
+  assert.deepEqual([...mod.buildLiveWebSocketProtocols("abc.def")], [
+    LIVE_WS_SUBPROTOCOL,
+    `${LIVE_WS_TICKET_PREFIX}abc.def`,
+  ]);
+  assert.equal(mod.buildLiveWebSocketProtocols(""), null);
+  assert.equal(mod.buildLiveWebSocketProtocols("   "), null);
+  assert.equal(mod.buildLiveWebSocketProtocols(null), null);
+
+  for (const activeState of ["connecting", "listening", "thinking", "speaking", "muted"]) {
+    assert.equal(mod.shouldAutoStopLiveOnHidden(activeState, true), true);
+    assert.equal(mod.shouldAutoStopLiveOnHidden(activeState, false), false);
+  }
+  for (const inactiveState of ["idle", "confirm", "error", "ended"]) {
+    assert.equal(mod.shouldAutoStopLiveOnHidden(inactiveState, true), false);
+  }
+
+  assert.equal(mod.formatLiveDurationJp(60), "1分");
+  assert.equal(mod.formatLiveDurationJp(120), "2分");
+  assert.equal(mod.formatLiveDurationJp(180), "3分");
+  assert.equal(mod.formatLiveDurationJp(45), "45秒");
+  assert.match(mod.formatLiveConfirmDisclosure(null), /最大1分（AI利用枠 2回分消費）/);
+  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 120, aiCallCost: 2 }), /最大2分（AI利用枠 2回分消費）/);
+  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, aiCallCost: 2 }), /最大3分（AI利用枠 2回分消費）/);
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");
@@ -535,4 +1157,293 @@ test("hayate-live.js のオーブ判定・PCM16変換・状態ラベルが境界
   assert.equal(mod.liveStateLabel("muted", "ナギ"), "マイクをミュート中");
   assert.equal(mod.formatLiveElapsed(0), "00:00");
   assert.equal(mod.formatLiveElapsed(185), "03:05");
+});
+
+test("bridgeLiveSession はツール回数・送信帯域・テキストターン・Blobキュー・トークン上限・上流送信失敗を強制遮断する", async () => {
+  // Default hard-limit constants match the specification.
+  assert.equal(LIVE_MAX_TOOL_CALLS_PER_SESSION, 8);
+  assert.equal(LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION, 2);
+  assert.equal(LIVE_MAX_TOOL_CALLS_PER_BATCH, 4);
+  assert.equal(LIVE_MAX_CLIENT_BYTES_PER_SEC, 65_536);
+  assert.equal(LIVE_MAX_CLIENT_TOTAL_BYTES, 10 * 1024 * 1024);
+  assert.equal(LIVE_MAX_CLIENT_TEXT_TURNS, 20);
+  assert.equal(LIVE_MAX_PENDING_BLOBS, 8);
+  assert.equal(LIVE_MAX_SESSION_TOTAL_TOKENS, 120_000);
+
+  const baseTicket = {
+    sid: "sid-hard",
+    uid: "u",
+    bid: "b-1",
+    cid: "hayate",
+    vp: "Puck",
+    gh: true,
+    dur: 60,
+    exp: Date.now() + 60_000,
+  };
+  const allToolsProfile = { ...selectHayateTools(), allows: () => true };
+  type ToolResult = Awaited<ReturnType<ReturnType<typeof boardTools>>>;
+  const fakeToolOk = { data: { ok: true } } as unknown as ToolResult;
+
+  // 1) Batch cap, per-session tool cap, and per-session GitHub tool cap.
+  const toolClient = makeFakeSocket();
+  const toolUpstream = makeFakeSocket();
+  const executed: string[] = [];
+  const toolSession = bridgeLiveSession({
+    client: toolClient,
+    upstream: toolUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: allToolsProfile,
+    executeTool: async (call) => {
+      executed.push(call.name ?? "");
+      return fakeToolOk;
+    },
+    limits: {
+      maxToolCallsPerBatch: 2,
+      maxToolCallsPerSession: 3,
+      maxGithubToolCallsPerSession: 1,
+    },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+  });
+  toolUpstream.emitMessage({ setupComplete: {} });
+  // Batch of 3 calls -> only first 2 execute, 3rd returns tool_limit_exceeded.
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [
+        { id: "b1", name: "list_github_reviews", args: {} },
+        { id: "b2", name: "list_github_reviews", args: {} },
+        { id: "b3", name: "search_tasks", args: {} },
+      ],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const batchResp1 = toolUpstream.sent.filter((f) => "toolResponse" in f).at(-1) as {
+    toolResponse: { functionResponses: { id: string; response: Record<string, unknown> }[] };
+  };
+  assert.deepEqual(executed, ["list_github_reviews"]);
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[0].response, { ok: true });
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[1].response, { error: "tool_limit_exceeded" });
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[2].response, { error: "tool_limit_exceeded" });
+
+  // Next 2 batches reach session cap = 3 (total executed: 1 github + 2 search_tasks, 4th rejected).
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [
+        { id: "s1", name: "search_tasks", args: {} },
+        { id: "s2", name: "search_tasks", args: {} },
+      ],
+    },
+  });
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [{ id: "s3", name: "search_tasks", args: {} }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(executed.length, 3);
+  const batchRespLast = toolUpstream.sent.filter((f) => "toolResponse" in f).at(-1) as {
+    toolResponse: { functionResponses: { id: string; response: Record<string, unknown> }[] };
+  };
+  assert.deepEqual(batchRespLast.toolResponse.functionResponses[0].response, { error: "tool_limit_exceeded" });
+  toolSession.close();
+
+  // 2) Token ceiling: exact boundary stays open, +1 triggers token_limit close.
+  const tokClient = makeFakeSocket();
+  const tokUpstream = makeFakeSocket();
+  let tokOutcome = "";
+  const tokSession = bridgeLiveSession({
+    client: tokClient,
+    upstream: tokUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxSessionTotalTokens: 1000 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      tokOutcome = s.outcome;
+    },
+  });
+  tokUpstream.emitMessage({ setupComplete: {} });
+  tokUpstream.emitMessage({ usageMetadata: { promptTokenCount: 600, responseTokenCount: 400 } });
+  assert.equal(tokSession.isClosed(), false);
+  tokUpstream.emitMessage({ usageMetadata: { promptTokenCount: 601, responseTokenCount: 400 } });
+  assert.equal(tokSession.isClosed(), true);
+  assert.equal(tokOutcome, "token_limit");
+  assert.ok(tokClient.sent.some((f) => f.type === "closed" && f.reason === "token_limit"));
+
+  // 3) Client per-second byte rate limit + rolling window reset + total bytes cap.
+  let rateClock = 10_000;
+  const rateClient = makeFakeSocket();
+  const rateUpstream = makeFakeSocket();
+  let rateOutcome = "";
+  bridgeLiveSession({
+    client: rateClient,
+    upstream: rateUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientBytesPerSec: 100, maxClientTotalBytes: 10_000 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    now: () => rateClock,
+    onFinish(s) {
+      rateOutcome = s.outcome;
+    },
+  });
+  rateUpstream.emitMessage({ setupComplete: {} });
+  const chunk60 = JSON.stringify({ type: "audio", data: "A".repeat(32) }); // ~57 bytes
+  rateClient.emitMessage(chunk60);
+  rateClock += 1000; // Window resets -> second frame succeeds.
+  rateClient.emitMessage(chunk60);
+  assert.equal(rateOutcome, "");
+  rateClient.emitMessage(chunk60); // Same second -> 114 > 100 bytes -> closed!
+  assert.equal(rateOutcome, "client_rate_limit");
+  assert.equal(rateClient.closeCode, 1008);
+
+  let totalClock = 20_000;
+  const totalClient = makeFakeSocket();
+  const totalUpstream = makeFakeSocket();
+  let totalOutcome = "";
+  bridgeLiveSession({
+    client: totalClient,
+    upstream: totalUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientBytesPerSec: 10_000, maxClientTotalBytes: 100 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    now: () => totalClock,
+    onFinish(s) {
+      totalOutcome = s.outcome;
+    },
+  });
+  totalUpstream.emitMessage({ setupComplete: {} });
+  totalClient.emitMessage(chunk60);
+  totalClock += 1000;
+  totalClient.emitMessage(chunk60); // 114 > 100 total bytes -> closed!
+  assert.equal(totalOutcome, "client_bytes_limit");
+  assert.equal(totalClient.closeCode, 1008);
+
+  // 4) Client text turn limit.
+  const txtClient = makeFakeSocket();
+  const txtUpstream = makeFakeSocket();
+  let txtOutcome = "";
+  bridgeLiveSession({
+    client: txtClient,
+    upstream: txtUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientTextTurns: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      txtOutcome = s.outcome;
+    },
+  });
+  txtUpstream.emitMessage({ setupComplete: {} });
+  txtClient.emitMessage({ type: "text", text: "1回目" });
+  txtClient.emitMessage({ type: "text", text: "2回目" });
+  assert.equal(txtOutcome, "");
+  txtClient.emitMessage({ type: "text", text: "3回目" });
+  assert.equal(txtOutcome, "client_text_limit");
+  assert.equal(txtClient.closeCode, 1008);
+
+  // 5) Blob queue backpressure on both client and upstream sides.
+  const cbClient = makeFakeSocket();
+  const cbUpstream = makeFakeSocket();
+  let cbOutcome = "";
+  bridgeLiveSession({
+    client: cbClient,
+    upstream: cbUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxPendingBlobs: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      cbOutcome = s.outcome;
+    },
+  });
+  cbUpstream.emitMessage({ setupComplete: {} });
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  assert.equal(cbOutcome, "client_frame_queue_overflow");
+  assert.equal(cbClient.closeCode, 1008);
+
+  const ubClient = makeFakeSocket();
+  const ubUpstream = makeFakeSocket();
+  let ubOutcome = "";
+  bridgeLiveSession({
+    client: ubClient,
+    upstream: ubUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxPendingBlobs: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      ubOutcome = s.outcome;
+    },
+  });
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ setupComplete: {} })]));
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ serverContent: {} })]));
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ serverContent: {} })]));
+  assert.equal(ubOutcome, "upstream_frame_queue_overflow");
+  assert.equal(ubClient.closeCode, 1011);
+
+  // 6) Immediate teardown when upstream.send throws during audio, text, or toolResponse relay.
+  for (const mode of ["audio", "text", "tool"] as const) {
+    const fClient = makeFakeSocket();
+    const fUpstream = makeFakeSocket();
+    let fOutcome = "";
+    let allowFirstSend = true;
+    const origSend = fUpstream.send.bind(fUpstream);
+    fUpstream.send = (data: string) => {
+      if (allowFirstSend) {
+        allowFirstSend = false;
+        origSend(data);
+        return;
+      }
+      throw new Error("socket closed");
+    };
+    bridgeLiveSession({
+      client: fClient,
+      upstream: fUpstream,
+      ticket: baseTicket,
+      model: liveGatewayModel,
+      toolsProfile: selectHayateTools(),
+      executeTool: async () => fakeToolOk,
+      idleTimeoutMs: 5000,
+      maxDurationMs: 5000,
+      onFinish(s) {
+        fOutcome = s.outcome;
+      },
+    });
+    fUpstream.emitMessage({ setupComplete: {} });
+    if (mode === "audio") {
+      fClient.emitMessage({ type: "audio", data: "AAAA" });
+    } else if (mode === "text") {
+      fClient.emitMessage({ type: "text", text: "テスト" });
+    } else {
+      fUpstream.emitMessage({
+        toolCall: { functionCalls: [{ id: "t1", name: "search_tasks", args: {} }] },
+      });
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(fOutcome, "upstream_send_failed", `mode=${mode}`);
+    assert.equal(fClient.closed, true, `mode=${mode}`);
+  }
 });

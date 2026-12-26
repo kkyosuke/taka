@@ -162,7 +162,7 @@ export async function runHayate(db: TaskDatabase, actor: Actor, id: string, advi
     if (!unchanged(match, await rankHistory(db, actor, source, scope))) return;
     const [target, count] = match.ranked[0];
     const eligible = db.select({ id: agent.id }).from(agent)
-      .where(and(eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt)));
+      .where(and(eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId)));
     const tag = source.quickProjectOpen && match.projectId;
     const evidence = alias(task, "hayate_evidence");
     const example = db.select({ id: evidence.id }).from(evidence)

@@ -297,7 +297,8 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
     const emailInviteUrl = (await issuedCode.textContent())!.trim();
     expect(emailInviteUrl).toContain("/invite/inv_");
 
-    // Also create a viewer invite link using combobox click
+    // Switch to invite link tab and create a viewer invite link using combobox click
+    await dialogA.getByRole("tab", { name: "招待リンクを発行" }).click();
     const linkLimitCombo = dialogA.getByRole("combobox", {
       name: "利用回数上限",
     });
@@ -440,3 +441,139 @@ test.describe("タッチ操作の共有ダイアログ", () => {
     await expect(combo).toHaveAttribute("data-value", "viewer");
   });
 });
+
+test("共有モーダルはローディング前後・タブ切替でサイズが変わらず、上部余白がコンパクトで招待UIをタブ切替できる", async ({
+  page,
+}) => {
+  await loginByAPI(page.request, "share-modal-ui@example.test");
+  const origin = localOrigin();
+  const headers = { origin };
+  const proj = (await (
+    await page.request.post("/api/tasks/projects", {
+      headers,
+      data: { name: "UI改善テスト", color: "#205bda" },
+    })
+  ).json()) as { id: string };
+
+  // PC (1280x820) でローディング時と表示後のサイズ・上部余白・タブ切替を検証
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto("/app#projects");
+
+  const gate = Promise.withResolvers<void>();
+  await page.route(`**/api/tasks/projects/${proj.id}/sharing`, async (route) => {
+    await gate.promise;
+    await route.continue();
+  });
+
+  await page
+    .locator(".s-project-row", { hasText: "UI改善テスト" })
+    .getByRole("button", { name: /^共有/ })
+    .click();
+
+  const dialog = page.getByRole("dialog", { name: "UI改善テスト の共有" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("共有設定を読み込んでいます…")).toBeVisible();
+  const loadingBox = await dialog.boundingBox();
+  expect(loadingBox).not.toBeNull();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-loading-desktop-1280.png` });
+  }
+
+  gate.resolve();
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(dialog.getByText("あなたの権限")).toBeVisible();
+  const loadedBox = await dialog.boundingBox();
+  expect(loadedBox).not.toBeNull();
+
+  // 3. ローディング時と読み込み後でモーダルの幅・高さが変わらないこと
+  expect(Math.abs(loadedBox!.width - loadingBox!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(loadedBox!.height - loadingBox!.height)).toBeLessThanOrEqual(1);
+
+  // 1. タイトルと「あなたの権限」の間の縦余白が過大でないこと（20px以下）
+  const headerGap = await dialog.evaluate((el) => {
+    const title = el.querySelector("#edit-title");
+    const role = el.querySelector(".s-share-role-line") || el.querySelector(".s-note");
+    if (!title || !role) return 999;
+    return role.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
+  });
+  expect(headerGap).toBeGreaterThanOrEqual(0);
+  expect(headerGap).toBeLessThanOrEqual(20);
+
+  // 2. 「メールで招待」と「招待リンクを発行」がタブで切り替わり、サイズ変動しないこと
+  const emailTab = dialog.getByRole("tab", { name: "メールで招待" });
+  const linkTab = dialog.getByRole("tab", { name: "招待リンクを発行" });
+  const emailPanel = dialog.locator("#share-panel-email");
+  const linkPanel = dialog.locator("#share-panel-link");
+  await expect(emailTab).toHaveAttribute("aria-selected", "true");
+  await expect(linkTab).toHaveAttribute("aria-selected", "false");
+  await expect(emailPanel).toBeVisible();
+  await expect(linkPanel).toBeHidden();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-email-desktop-1280.png` });
+  }
+
+  // キーボード ArrowRight で招待リンクタブへ切替
+  await emailTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(linkTab).toBeFocused();
+  await expect(linkTab).toHaveAttribute("aria-selected", "true");
+  await expect(emailPanel).toBeHidden();
+  await expect(linkPanel).toBeVisible();
+
+  const linkTabBox = await dialog.boundingBox();
+  expect(Math.abs(linkTabBox!.width - loadedBox!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(linkTabBox!.height - loadedBox!.height)).toBeLessThanOrEqual(1);
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-link-desktop-1280.png` });
+  }
+
+  // 招待リンク発行後も招待リンクタブが維持されること
+  await dialog.getByRole("button", { name: "招待リンクを発行" }).click();
+  await expect(dialog.getByText("有効な招待リンク")).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "招待リンクを発行" })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+
+  // モバイル (390x844 ライト & ダーク) でもローディング前後でサイズ変動しないことを検証
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light", sky: "off" }));
+  });
+  await page.reload();
+  const mobileGate = Promise.withResolvers<void>();
+  await page.route(`**/api/tasks/projects/${proj.id}/sharing`, async (route) => {
+    await mobileGate.promise;
+    await route.continue();
+  });
+  await page
+    .locator(".s-project-row", { hasText: "UI改善テスト" })
+    .getByRole("button", { name: /^共有/ })
+    .click();
+  await expect(dialog).toBeVisible();
+  const mobileLoadingBox = await dialog.boundingBox();
+  mobileGate.resolve();
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(dialog.getByText("あなたの権限")).toBeVisible();
+  const mobileLoadedBox = await dialog.boundingBox();
+  expect(Math.abs(mobileLoadedBox!.width - mobileLoadingBox!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mobileLoadedBox!.height - mobileLoadingBox!.height)).toBeLessThanOrEqual(1);
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-mobile-light-390.png` });
+  }
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
+  });
+  await page.reload();
+  await page
+    .locator(".s-project-row", { hasText: "UI改善テスト" })
+    .getByRole("button", { name: /^共有/ })
+    .click();
+  await expect(dialog.getByText("あなたの権限")).toBeVisible();
+  await dialog.getByRole("tab", { name: "招待リンクを発行" }).click();
+  await expect(dialog.locator("#share-panel-link")).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-mobile-dark-390.png` });
+  }
+});
+

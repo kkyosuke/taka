@@ -42,8 +42,13 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
   const activeDeck = () => page.locator("#cards .deck:not(.outgoing)");
   await expect(activeDeck().locator("h1")).toHaveText("リリースノートの成果確認");
   await expect(activeDeck()).toHaveAttribute("data-binary-swipe", "review");
-  await expect(activeDeck().locator(".todo-binary-cue")).toContainText("修正依頼");
-  await expect(activeDeck().locator(".todo-binary-cue")).toContainText("承認");
+  await expect(activeDeck().locator(".todo-binary-cue")).toHaveCount(0);
+  const skipBox = (await activeDeck().locator(".reply .skip").boundingBox())!;
+  const sendBox = (await activeDeck().locator('.reply button[type="submit"]').boundingBox())!;
+  expect(skipBox.height).toBeGreaterThanOrEqual(44);
+  expect(sendBox.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(skipBox.y - sendBox.y)).toBeLessThanOrEqual(2);
+  await capture(page, "todo-card-clean-light-390");
 
   // Drag right past threshold -> stamp shows "承認", does NOT trigger tab swipe.
   const card = activeDeck().locator("article.card");
@@ -154,6 +159,10 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
   await page.goto("/app?dark#todo");
   await expect(activeDeck().locator("h1")).toHaveText("本番デプロイの実行許可");
   await expect(activeDeck()).toHaveAttribute("data-binary-swipe", "permission");
+  await expect(activeDeck().locator(".todo-binary-cue")).toHaveCount(0);
+  const darkSkipBg = await activeDeck().locator(".reply .skip").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(darkSkipBg).toBe("rgb(27, 49, 85)");
+  await capture(page, "todo-card-clean-dark-390");
   const darkCard = activeDeck().locator("article.card");
   const dbox = (await darkCard.boundingBox())!;
   const dx0 = dbox.x + dbox.width * 0.6;
