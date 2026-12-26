@@ -2297,9 +2297,16 @@ test("Webhook 未着でも有料契約の二重申込や初回割引の取り直
   };
   const checkout = () => createBoardCheckout(db, owner, { email: "owner@example.test", name: "Owner" },
     { planId: "pro" }, env, "https://taka.example", new Date(), stripe);
+  const paths: string[] = [];
   await assert.rejects(createBoardCheckout(db, owner, { email: "owner@example.test", name: "Owner" },
-    { planId: "pro" }, env, "https://taka.example", new Date(), async () => Response.json({})),
-    { status: 502 });
+    { planId: "pro" }, env, "https://taka.example", new Date(), async (input) => {
+      const path = new URL(String(input)).pathname;
+      paths.push(path);
+      return path === "/v1/subscriptions"
+        ? Response.json({})
+        : Response.json({ url: "https://checkout.stripe.com/c/pay/cs_unexpected" });
+    }), { status: 502 });
+  assert.deepEqual(paths, ["/v1/subscriptions"]);
   await assert.rejects(checkout(), { status: 409 });
   assert.equal((await syncBoardBilling(db, owner, {}, env, new Date(), stripe)).billing.offer, "regular");
   prior.status = "active";
