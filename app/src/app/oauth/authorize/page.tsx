@@ -12,6 +12,7 @@ import {
   resolveAgentIcon,
 } from "@/shared/agent-icons";
 import { getBoardPlan } from "@/server/plans/service";
+import { TaskError } from "@/server/tasks/validation";
 import { resolveActor } from "@/server/tasks/identity";
 import { approval, authorization, authorizationQuery } from "@/server/oauth/protocol";
 import { loginId } from "@/lib/login-id";
@@ -52,7 +53,19 @@ export default async function Authorize({
         subject={session.user.id}
       />
     );
-  const owner = await resolveActor(db, null, async () => session.user.id);
+  let owner;
+  try {
+    owner = await resolveActor(db, null, async () => session.user.id);
+  } catch (error) {
+    if (error instanceof TaskError && error.status === 403) {
+      return (
+        <p role="alert">
+          このアカウントでは現在 MCP 接続を利用できません。
+        </p>
+      );
+    }
+    throw error;
+  }
   const [choices, plan] = await Promise.all([
     db
       .select({

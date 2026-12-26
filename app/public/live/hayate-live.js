@@ -556,7 +556,7 @@ function createHayateLiveController({
     if (!navigator.mediaDevices?.getUserMedia) {
       throw Object.assign(new Error("mic unavailable"), { code: "MIC_UNAVAILABLE" });
     }
-    stream = await navigator.mediaDevices.getUserMedia({
+    const captured = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -564,40 +564,45 @@ function createHayateLiveController({
         channelCount: 1,
       },
     });
-    if (myGen !== generation || !dialog.open) {
-      for (const track of stream.getTracks()) track.stop();
-      stream = null;
+    if (myGen !== generation || !dialog.open || document.hidden) {
+      for (const track of captured.getTracks()) track.stop();
       return;
     }
+    stream = captured;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    if (!outputCtx) {
-      try {
-        outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
-        if (outputCtx.state === "suspended") void outputCtx.resume?.();
-      } catch {
-        outputCtx = null;
+    try {
+      if (!outputCtx) {
+        try {
+          outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
+          if (outputCtx.state === "suspended") void outputCtx.resume?.();
+        } catch {
+          outputCtx = null;
+        }
       }
-    }
-    inputCtx = new AudioCtx();
-    if (inputCtx.state === "suspended") void inputCtx.resume?.();
-    inputSource = inputCtx.createMediaStreamSource(stream);
-    if (typeof inputCtx.createScriptProcessor === "function") {
-      inputNode = inputCtx.createScriptProcessor(4096, 1, 1);
-      inputNode.onaudioprocess = (event) => {
-        if (myGen !== generation || muted || !isReady || !socket || socket.readyState !== WebSocket.OPEN) {
-          return;
-        }
-        const channel = event.inputBuffer.getChannelData(0);
-        const encoded = encodePcm16Base64(channel, inputCtx.sampleRate || LIVE_INPUT_SAMPLE_RATE);
-        if (encoded) {
-          try {
-            socket.send(JSON.stringify({ type: "audio", data: encoded }));
-          } catch { /* ignore transient send error */ }
-        }
-      };
-      inputSource.connect(inputNode);
-      inputNode.connect(inputCtx.destination);
+      inputCtx = new AudioCtx();
+      if (inputCtx.state === "suspended") void inputCtx.resume?.();
+      inputSource = inputCtx.createMediaStreamSource(stream);
+      if (typeof inputCtx.createScriptProcessor === "function") {
+        inputNode = inputCtx.createScriptProcessor(4096, 1, 1);
+        inputNode.onaudioprocess = (event) => {
+          if (myGen !== generation || muted || !isReady || !socket || socket.readyState !== WebSocket.OPEN) {
+            return;
+          }
+          const channel = event.inputBuffer.getChannelData(0);
+          const encoded = encodePcm16Base64(channel, inputCtx.sampleRate || LIVE_INPUT_SAMPLE_RATE);
+          if (encoded) {
+            try {
+              socket.send(JSON.stringify({ type: "audio", data: encoded }));
+            } catch { /* ignore transient send error */ }
+          }
+        };
+        inputSource.connect(inputNode);
+        inputNode.connect(inputCtx.destination);
+      }
+    } catch (err) {
+      releaseMediaAndSocket(false);
+      throw err;
     }
   }
 

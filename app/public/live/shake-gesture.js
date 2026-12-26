@@ -108,14 +108,11 @@
 
   function onDeviceMotion(event) {
     if (currentAction === "off" || !canTriggerNow()) return;
+    const g = event.accelerationIncludingGravity;
     const accel = event.acceleration?.x != null
       ? event.acceleration
-      : event.accelerationIncludingGravity
-        ? {
-            x: (event.accelerationIncludingGravity.x || 0),
-            y: (event.accelerationIncludingGravity.y || 0) - 9.81,
-            z: (event.accelerationIncludingGravity.z || 0),
-          }
+      : g && (g.x != null || g.y != null || g.z != null)
+        ? { x: Math.abs(accelMagnitude(g) - 9.81), y: 0, z: 0 }
         : null;
     if (!accel) return;
     if (detector.feed(accel, Date.now())) {

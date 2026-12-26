@@ -102,11 +102,17 @@ const adminLive = (() => {
           }
         : {}),
     });
-    if (response.status === 401) location.replace("/login");
-    if (response.status === 403) location.reload();
-    const json = await response.json();
-    if (!response.ok)
-      throw Error(json.error || "管理情報を取得できませんでした。");
+    if (response.status === 401) {
+      location.replace("/login");
+      return new Promise(() => {});
+    }
+    if (response.status === 403) {
+      location.reload();
+      return new Promise(() => {});
+    }
+    const json = await response.json().catch(() => null);
+    if (!response.ok || !json || typeof json !== "object")
+      throw Error(json?.error || "管理情報を取得できませんでした。");
     return json;
   }
   const state = {
