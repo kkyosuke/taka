@@ -564,6 +564,7 @@ test("Step 2: 作業操作・提案承認・フォローアップ・重複まと
 
 test("Step 2: メンバー独立スヌーズ・共有 Todo 通知既読・管理者のプロジェクト/AI指示/自動学習承認", async (t) => {
   const { db, sqlite } = fixture(t);
+  sqlite.exec("INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES ('b1', 'pro', 'pro', 'pro', 1000)");
   const sharedProj = await saveProject(db, ownerA, { name: "管理プロジェクト", color: "#205bda" });
   await joinWithRole(db, sharedProj.id, userEditor, "bob@example.test", "editor");
   await joinWithRole(db, sharedProj.id, userAdmin, "carol@example.test", "admin");

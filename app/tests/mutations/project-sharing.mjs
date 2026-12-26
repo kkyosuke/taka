@@ -25,5 +25,11 @@ export default {
     ["service", "const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));", "const dependencyIds = item.dependencyIds as string[];"],
     ["instructions", "        can_update: canManageProject(projectAccess.role),\n        project_id,\n        board_instructions: \"\",", "        can_update: true,\n        project_id,\n        board_instructions: \"\","],
     ["service", "canEdit: canEditProjectTasks(sharedRole),", "canEdit: true,"],
+    ["sharingService", "if (plan.projectMembersLimit !== null && projectMembers >= plan.projectMembersLimit) {\n    throw new TaskError(\n      429,\n      isOwner", "if (false) {\n    throw new TaskError(\n      429,\n      isOwner"],
+    ["sharingService", "if (\n    projectMembers === 0 &&\n    plan.sharedProjectsLimit !== null &&\n    sharedProjects >= plan.sharedProjectsLimit\n  ) {\n    throw new TaskError(\n      429,\n      isOwner", "if (false) {\n    throw new TaskError(\n      429,\n      isOwner"],
+    ["sharingService", "if (plan.projectMembersLimit !== null && projectMembers >= plan.projectMembersLimit) {\n    throw new TaskError(\n      429,\n      `プロジェクト所有者のプランの共有メンバー上限", "if (false) {\n    throw new TaskError(\n      429,\n      `プロジェクト所有者のプランの共有メンバー上限"],
+    ["sharingService", "if (\n    projectMembers === 0 &&\n    plan.sharedProjectsLimit !== null &&\n    sharedProjects >= plan.sharedProjectsLimit\n  ) {\n    throw new TaskError(\n      429,\n      `プロジェクト所有者のプランの共有プロジェクト上限", "if (false) {\n    throw new TaskError(\n      429,\n      `プロジェクト所有者のプランの共有プロジェクト上限"],
+    ["sharingService", "projectSharingPlanGuardSql(inv.boardId, inv.projectId),", "sql`1 = 1`,"],
+    ["sharingService", "projectSharingPlanGuardSql(link.boardId, link.projectId),", "sql`1 = 1`,"],
   ],
 };

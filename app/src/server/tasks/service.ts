@@ -39,7 +39,7 @@ import {
 } from "../../shared/sharing.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
 import { resolveLiveVoicePolicy } from "../plans/policy.ts";
-import { boardPlanQuery, planIdFromRow } from "../plans/service.ts";
+import { boardPlanLiveUsageQuery, planIdFromRow } from "../plans/service.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
@@ -1196,7 +1196,7 @@ export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Inpu
   return { questionId, until };
 }
 
-export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
+export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Date()) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const question = alias(taskEvent, "question");
@@ -1204,7 +1204,6 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   // statements in one Worker→D1 round-trip without caching authenticated data.
   // D1 batch rows are keyed by SQL column names, so joined/computed columns
   // carry distinct aliases and preserve their decoders.
-  const now = new Date();
   const boardTasks = listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now);
   const boardAgents = db
     .select({
@@ -1277,7 +1276,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
   const notices = todoNoticeQueries(db, boardId, now, undefined, actor.userId);
   const sharedMemberships = listUserSharedProjectsQuery(db, actor.userId);
-  const boardPlanRowsQuery = boardPlanQuery(db, boardId);
+  const boardPlanRowsQuery = boardPlanLiveUsageQuery(db, boardId, now);
   const [
     taskRows,
     agents,
@@ -1604,7 +1603,21 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       actor.userId,
       knownNames,
     ),
-    liveVoicePolicy: resolveLiveVoicePolicy(planIdFromRow(boardPlanRows[0])),
+    liveVoicePolicy: (() => {
+      const planRow = boardPlanRows[0];
+      const policy = resolveLiveVoicePolicy(planIdFromRow(planRow));
+      const usedSec = Number(planRow?.monthlyLiveSeconds ?? 0);
+      const remainingSec =
+        policy.monthlySecondsLimit === null
+          ? null
+          : Math.max(0, policy.monthlySecondsLimit - usedSec);
+      return {
+        maxDurationSec: policy.maxDurationSec,
+        monthlyLimitSec: policy.monthlySecondsLimit,
+        usedSec,
+        remainingSec,
+      };
+    })(),
     today: jstDate(now),
   };
 }

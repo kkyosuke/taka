@@ -319,27 +319,34 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
   );
   await expect(page.locator("#client-panel-apikey")).toBeVisible();
 
-  // 5. Pricing plans show リリース記念特典 30% OFF matching plans.ts SSOT.
+  // 5. Pricing plans show all 4 tiers (Free / Pro / Premium / Apex) with リリース記念特典 30% OFF matching plans.ts SSOT.
   const plans = page.locator("#plans");
   await plans.scrollIntoViewIfNeeded();
   await expect(plans.getByText("リリース記念特典 · 初回6か月 30% OFF")).toBeVisible();
   await expect(plans.locator('[data-plan-card="free"]')).toContainText("¥0");
+  await expect(plans.locator('[data-plan-card="free"]')).toContainText("3 分／月");
   await expect(plans.locator('[data-plan-card="pro"]')).toContainText("通常 ¥600／月");
   await expect(plans.locator('[data-plan-card="pro"]')).toContainText("30% OFF");
   await expect(plans.locator('[data-plan-card="pro"]')).toContainText("¥420");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("15 分／月");
   await expect(plans.locator('[data-plan-card="premium"]')).toContainText("通常 ¥2,000／月");
   await expect(plans.locator('[data-plan-card="premium"]')).toContainText("30% OFF");
   await expect(plans.locator('[data-plan-card="premium"]')).toContainText("¥1,400");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("45 分／月");
   await expect(plans.locator('[data-plan-card="premium"]')).toContainText("無制限");
   const apexCard = plans.locator('[data-plan-card="apex"]');
   await expect(apexCard).toContainText("通常 ¥6,000／月");
   await expect(apexCard).toContainText("30% OFF");
   await expect(apexCard).toContainText("¥4,200");
   await expect(apexCard).toContainText("3,000 回／月");
+  await expect(apexCard).toContainText("120 分／月");
+  await expect(apexCard).toContainText("50 名");
+  await expect(apexCard).toContainText("20 GB");
   await expect(plans.locator("[data-plan-card]")).toHaveCount(4);
   await expect(plans).not.toContainText("半額");
   await expect(plans).toContainText("7か月目から通常料金で自動更新");
   await expect(plans).toContainText("割引終了の30日前にメール");
+  await expect(plans).toContainText("1 回あたり無料・Pro 最大 3 分／Premium 最大 5 分／Apex 最大 10 分");
   await expect(plans.getByRole("link", { name: "特定商取引法に基づく表記" })).toHaveAttribute(
     "href",
     "/tokushoho",
@@ -373,6 +380,8 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
     plans.locator('[data-plan-card="pro"] .discount-pill'),
     plans.locator('[data-plan-card="pro"] .plan-cta'),
     plans.locator('[data-plan-card="premium"] .plan-cta'),
+    plans.locator('[data-plan-card="apex"] .discount-pill'),
+    plans.locator('[data-plan-card="apex"] .plan-cta'),
     refundBox.locator("#refund-policy-title"),
     refundBox.locator(".refund-policy-tag"),
     refundBox.locator(".refund-policy-links a").first(),

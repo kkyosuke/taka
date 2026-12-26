@@ -69,6 +69,7 @@ test("メンバー担当の作成・割当変更・完了・定期予定・降�
     expect(projRes.status()).toBe(200);
     const proj = (await projRes.json()) as { id: string };
 
+    expect((await ctxOwner.request.patch("/api/account/plan", { headers, data: { planId: "pro" } })).status()).toBe(200);
     await joinViaLink(ctxOwner.request, ctxEditor.request, proj.id, "editor", headers);
     await joinViaLink(ctxOwner.request, ctxAdmin.request, proj.id, "admin", headers);
     await joinViaLink(ctxOwner.request, ctxViewer.request, proj.id, "viewer", headers);

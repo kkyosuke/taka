@@ -1732,8 +1732,26 @@ const preferences = (() => {
         .join("")}
     </div>`;
 
+    const limits = sharing.limits || null;
+    const quotaHtml = limits
+      ? `<p class="s-share-quota" data-share-quota>共有メンバー ${limits.projectMembers} / ${
+          limits.projectMembersLimit === null ? "無制限" : `${limits.projectMembersLimit}名`
+        } ・ 共有プロジェクト ${limits.sharedProjects} / ${
+          limits.sharedProjectsLimit === null ? "無制限" : `${limits.sharedProjectsLimit}件`
+        }（${escape(limits.planName)}プラン）</p>`
+      : "";
+    const limitBannerHtml =
+      sharing.canManage && limits && limits.canInvite === false
+        ? `<p class="s-share-limit-banner" role="status">${
+            sharing.myRole === "owner"
+              ? `プランの共有上限に達しているため、新しい招待を作成できません。不要なメンバーを整理するか、<a href="#plan" data-share-plan-link>プランを変更</a>してください。`
+              : `プロジェクト所有者のプランの共有上限に達しているため、新しい招待を作成できません。`
+          }</p>`
+        : "";
+
     const inviteSections = sharing.canManage
       ? `<section class="s-share-block s-share-invite-section" aria-label="メンバーを招待">
+          ${limitBannerHtml}
           <div class="s-share-tabs" role="tablist" aria-label="招待方法">
             <button type="button" role="tab" id="share-tab-email" aria-controls="share-panel-email"
               aria-selected="${currentTab === "email" ? "true" : "false"}"
@@ -1812,6 +1830,7 @@ const preferences = (() => {
       <p id="share-error" role="alert" class="s-danger"></p>
       <section class="s-share-block" aria-labelledby="share-members-heading">
         <h3 id="share-members-heading">メンバー（${memberTotal}人）</h3>
+        ${quotaHtml}
         ${memberListHtml}
       </section>
       ${inviteSections}

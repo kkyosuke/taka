@@ -10,8 +10,12 @@ export type PaidPlanId = (typeof paidPlanIds)[number];
 export type PlanLimits = Readonly<{
   attachmentStorageLimitBytes: number | null;
   monthlyAiCallsLimit: number | null;
+  monthlyLiveSecondsLimit: number | null;
+  liveSessionMaxSeconds: number | null;
   monthlyScheduledTasksLimit: number | null;
   activeAgentLimit: number | null;
+  sharedProjectsLimit: number | null;
+  projectMembersLimit: number | null;
 }>;
 
 export type PlanDiscount = Readonly<{
@@ -82,8 +86,12 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     limits: Object.freeze({
       attachmentStorageLimitBytes: 50 * MiB,
       monthlyAiCallsLimit: 30,
+      monthlyLiveSecondsLimit: 180,
+      liveSessionMaxSeconds: 180,
       monthlyScheduledTasksLimit: 10,
       activeAgentLimit: 2,
+      sharedProjectsLimit: 1,
+      projectMembersLimit: 2,
     }),
   }),
   pro: Object.freeze({
@@ -94,8 +102,12 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     limits: Object.freeze({
       attachmentStorageLimitBytes: 1 * GiB,
       monthlyAiCallsLimit: 300,
+      monthlyLiveSecondsLimit: 900,
+      liveSessionMaxSeconds: 180,
       monthlyScheduledTasksLimit: 30,
       activeAgentLimit: 5,
+      sharedProjectsLimit: 5,
+      projectMembersLimit: 5,
     }),
   }),
   premium: Object.freeze({
@@ -106,8 +118,12 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
       monthlyAiCallsLimit: 1000,
+      monthlyLiveSecondsLimit: 2700,
+      liveSessionMaxSeconds: 300,
       monthlyScheduledTasksLimit: null,
       activeAgentLimit: 10,
+      sharedProjectsLimit: 15,
+      projectMembersLimit: 15,
     }),
   }),
   apex: Object.freeze({
@@ -118,24 +134,40 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     limits: Object.freeze({
       attachmentStorageLimitBytes: 20 * GiB,
       monthlyAiCallsLimit: 3000,
+      monthlyLiveSecondsLimit: 7200,
+      liveSessionMaxSeconds: 600,
       monthlyScheduledTasksLimit: null,
       activeAgentLimit: 25,
+      sharedProjectsLimit: null,
+      projectMembersLimit: 50,
     }),
   }),
 });
 
 export type LiveVoicePlanPolicy = Readonly<{
   maxDurationSec: number;
-  aiCallCost: number;
+  monthlySecondsLimit: number | null;
 }>;
 
-// Live Voice sessions consume continuous bidirectional audio tokens, so duration
-// scales by plan tier and each session consumes weighted monthly AI quota.
+// Live Voice sessions are metered by elapsed conversation seconds against each plan's
+// dedicated monthly allowance and per-session duration cap (separate from chat AI calls).
 export const liveVoicePlanPolicy: Readonly<Record<PlanId, LiveVoicePlanPolicy>> = Object.freeze({
-  free: Object.freeze({ maxDurationSec: 60, aiCallCost: 2 }),
-  pro: Object.freeze({ maxDurationSec: 120, aiCallCost: 2 }),
-  premium: Object.freeze({ maxDurationSec: 180, aiCallCost: 2 }),
-  apex: Object.freeze({ maxDurationSec: 180, aiCallCost: 2 }),
+  free: Object.freeze({
+    maxDurationSec: planCatalog.free.limits.liveSessionMaxSeconds!,
+    monthlySecondsLimit: planCatalog.free.limits.monthlyLiveSecondsLimit,
+  }),
+  pro: Object.freeze({
+    maxDurationSec: planCatalog.pro.limits.liveSessionMaxSeconds!,
+    monthlySecondsLimit: planCatalog.pro.limits.monthlyLiveSecondsLimit,
+  }),
+  premium: Object.freeze({
+    maxDurationSec: planCatalog.premium.limits.liveSessionMaxSeconds!,
+    monthlySecondsLimit: planCatalog.premium.limits.monthlyLiveSecondsLimit,
+  }),
+  apex: Object.freeze({
+    maxDurationSec: planCatalog.apex.limits.liveSessionMaxSeconds!,
+    monthlySecondsLimit: planCatalog.apex.limits.monthlyLiveSecondsLimit,
+  }),
 });
 
 export function resolveLiveVoicePolicy(planId: unknown = "free"): LiveVoicePlanPolicy {
@@ -203,6 +235,31 @@ export function nextUpgradePlanId(planId: PlanId): PlanId | null {
 
 export function supportsInstructionLearning(planId: PlanId): boolean {
   return planId === "premium" || planId === "apex";
+}
+
+export function planVisualSpec(planId: PlanId): string {
+  switch (planId) {
+    case "pro":
+      return "星バッジ・オーロラ演出";
+    case "premium":
+      return "王冠バッジ・豪華オーロラ演出";
+    case "apex":
+      return "頂点クレスト・プリズム最上位演出";
+    default:
+      return "標準";
+  }
+}
+
+export function formatDurationSeconds(seconds: number | null): string {
+  if (seconds === null) return "無制限";
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0 分";
+  const safe = Math.floor(seconds);
+  if (safe === 0) return "0 分";
+  const minutes = Math.floor(safe / 60);
+  const rem = safe % 60;
+  if (rem === 0) return `${minutes.toLocaleString("ja-JP")} 分`;
+  if (minutes === 0) return `${rem} 秒`;
+  return `${minutes.toLocaleString("ja-JP")} 分 ${rem} 秒`;
 }
 
 export function formatStorageBytes(bytes: number | null): string {

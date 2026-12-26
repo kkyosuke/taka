@@ -23,6 +23,12 @@ import {
 } from "../db/schema/sharing.ts";
 import { task } from "../db/schema/task.ts";
 import type { Mail } from "../notifications/delivery.ts";
+import { isPlanId, resolveBoardPlan } from "../plans/policy.ts";
+import {
+  ownedSharedProjectsCountSql,
+  projectMembersCountSql,
+  projectSharingPlanGuardSql,
+} from "../plans/service.ts";
 import { DAY } from "../schedules/clock.ts";
 import { projectAccessExistsSql, projectManageGuardSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
@@ -37,6 +43,89 @@ import {
 
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+
+async function readOwnerSharingQuota(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+) {
+  const [row] = await db
+    .select({
+      planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      projectMembers: projectMembersCountSql(boardId, projectId),
+      sharedProjects: ownedSharedProjectsCountSql(boardId),
+    })
+    .from(board)
+    .where(eq(board.id, boardId))
+    .limit(1);
+  const plan = resolveBoardPlan(row && isPlanId(row.planId) ? row.planId : "free");
+  return {
+    plan,
+    projectMembers: Number(row?.projectMembers ?? 0),
+    sharedProjects: Number(row?.sharedProjects ?? 0),
+  };
+}
+
+async function assertSharingQuotaForInvite(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+  isOwner: boolean,
+): Promise<void> {
+  const { plan, projectMembers, sharedProjects } = await readOwnerSharingQuota(
+    db,
+    boardId,
+    projectId,
+  );
+  if (plan.projectMembersLimit !== null && projectMembers >= plan.projectMembersLimit) {
+    throw new TaskError(
+      429,
+      isOwner
+        ? `このプロジェクトの共有メンバー数がプランの上限（${plan.projectMembersLimit}名）に達しています。プラン画面からプランを変更すると上限を増やせます。`
+        : `プロジェクト所有者のプランの共有メンバー上限（${plan.projectMembersLimit}名）に達しているため招待できません。`,
+    );
+  }
+  if (
+    projectMembers === 0 &&
+    plan.sharedProjectsLimit !== null &&
+    sharedProjects >= plan.sharedProjectsLimit
+  ) {
+    throw new TaskError(
+      429,
+      isOwner
+        ? `共有中のプロジェクト数がプランの上限（${plan.sharedProjectsLimit}件）に達しています。プラン画面からプランを変更すると上限を増やせます。`
+        : `プロジェクト所有者のプランの共有プロジェクト上限（${plan.sharedProjectsLimit}件）に達しているため招待できません。`,
+    );
+  }
+}
+
+async function assertSharingQuotaForAccept(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+): Promise<void> {
+  const { plan, projectMembers, sharedProjects } = await readOwnerSharingQuota(
+    db,
+    boardId,
+    projectId,
+  );
+  if (plan.projectMembersLimit !== null && projectMembers >= plan.projectMembersLimit) {
+    throw new TaskError(
+      429,
+      `プロジェクト所有者のプランの共有メンバー上限（${plan.projectMembersLimit}名）に達しているため参加できません。`,
+    );
+  }
+  if (
+    projectMembers === 0 &&
+    plan.sharedProjectsLimit !== null &&
+    sharedProjects >= plan.sharedProjectsLimit
+  ) {
+    throw new TaskError(
+      429,
+      `プロジェクト所有者のプランの共有プロジェクト上限（${plan.sharedProjectsLimit}件）に達しているため参加できません。`,
+    );
+  }
+}
 
 export type InviteMailSender = (mail: Mail) => Promise<void>;
 
@@ -105,7 +194,7 @@ export async function getProjectSharing(
   if (!access) missing();
   const canManage = canManageProject(access.role);
 
-  const [ownerRows, memberRows, invRows, linkRows] = await db.batch([
+  const [ownerRows, memberRows, invRows, linkRows, quotaRows] = await db.batch([
     db
       .select({
         userId: user.id,
@@ -193,10 +282,24 @@ export async function getProjectSharing(
           })
           .from(projectInviteLink)
           .where(sql`0`),
+    db
+      .select({
+        planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${access.boardId}), 'free')`,
+        sharedProjects: ownedSharedProjectsCountSql(access.boardId),
+      })
+      .from(board)
+      .where(eq(board.id, access.boardId))
+      .limit(1),
   ]);
 
   const owner = ownerRows[0];
   if (!owner) missing();
+  const quotaRow = quotaRows[0];
+  const ownerPlan = resolveBoardPlan(
+    quotaRow && isPlanId(quotaRow.planId) ? quotaRow.planId : "free",
+  );
+  const ownedSharedProjects = Number(quotaRow?.sharedProjects ?? 0);
+  const memberCount = memberRows.length;
 
   return {
     projectId: access.projectId,
@@ -222,6 +325,20 @@ export async function getProjectSharing(
     inviteLinks: linkRows.filter(
       (link) => link.maxUses === null || link.useCount < link.maxUses,
     ),
+    limits: {
+      planId: ownerPlan.id,
+      planName: ownerPlan.name,
+      projectMembers: memberCount,
+      projectMembersLimit: ownerPlan.projectMembersLimit,
+      sharedProjects: ownedSharedProjects,
+      sharedProjectsLimit: ownerPlan.sharedProjectsLimit,
+      canInvite:
+        (ownerPlan.projectMembersLimit === null ||
+          memberCount < ownerPlan.projectMembersLimit) &&
+        (ownerPlan.sharedProjectsLimit === null ||
+          memberCount > 0 ||
+          ownedSharedProjects < ownerPlan.sharedProjectsLimit),
+    },
   };
 }
 
@@ -301,6 +418,13 @@ export async function createEmailInvitation(
     throw new TaskError(409, "このメールアドレスの利用者はすでに参加しています。");
   }
 
+  await assertSharingQuotaForInvite(
+    db,
+    access.boardId,
+    access.projectId,
+    access.role === "owner",
+  );
+
   // Expire any stale unaccepted invitation for the same email before inserting a fresh one.
   if (activeInvite) {
     if (activeInvite.expiresAt > now) {
@@ -360,6 +484,7 @@ export async function createEmailInvitation(
               eq(project.id, access.projectId),
               eq(project.boardId, access.boardId),
               projectManageGuardSql(actor.userId),
+              projectSharingPlanGuardSql(access.boardId, access.projectId),
             ),
           ),
       )
@@ -380,7 +505,15 @@ export async function createEmailInvitation(
     throw error;
   }
 
-  if (!created) forbidden();
+  if (!created) {
+    await assertSharingQuotaForInvite(
+      db,
+      access.boardId,
+      access.projectId,
+      access.role === "owner",
+    );
+    forbidden();
+  }
 
   const inviteUrl = `${new URL(options.origin).origin}/invite/${token}`;
   let mailSent = false;
@@ -469,6 +602,13 @@ export async function createInviteLink(
   if (!access) missing();
   if (!canManageProject(access.role)) forbidden();
 
+  await assertSharingQuotaForInvite(
+    db,
+    access.boardId,
+    access.projectId,
+    access.role === "owner",
+  );
+
   const id = randomUUID();
   const token = "lnk_" + randomBytes(32).toString("base64url");
   const tokenHash = digest(token);
@@ -497,6 +637,7 @@ export async function createInviteLink(
             eq(project.id, access.projectId),
             eq(project.boardId, access.boardId),
             projectManageGuardSql(actor.userId),
+            projectSharingPlanGuardSql(access.boardId, access.projectId),
           ),
         ),
     )
@@ -509,7 +650,15 @@ export async function createInviteLink(
       useCount: projectInviteLink.useCount,
     });
 
-  if (!created) forbidden();
+  if (!created) {
+    await assertSharingQuotaForInvite(
+      db,
+      access.boardId,
+      access.projectId,
+      access.role === "owner",
+    );
+    forbidden();
+  }
 
   return {
     ...created,
@@ -820,6 +969,8 @@ export async function acceptInviteToken(
       throw new TaskError(409, "すでにこのプロジェクトに参加しています。");
     }
 
+    await assertSharingQuotaForAccept(db, inv.boardId, inv.projectId);
+
     const [[consumed], [joined]] = await db.batch([
       db
         .update(projectInvitation)
@@ -830,6 +981,7 @@ export async function acceptInviteToken(
             isNull(projectInvitation.acceptedAt),
             isNull(projectInvitation.revokedAt),
             gt(projectInvitation.expiresAt, now),
+            projectSharingPlanGuardSql(inv.boardId, inv.projectId),
             sql`EXISTS (
               SELECT 1 FROM project p JOIN board b ON b.id = p.board_id
               WHERE p.id = ${inv.projectId} AND p.board_id = ${inv.boardId}
@@ -895,6 +1047,7 @@ export async function acceptInviteToken(
     ]);
 
     if (!consumed || !joined) {
+      await assertSharingQuotaForAccept(db, inv.boardId, inv.projectId);
       throw new TaskError(409, "招待の承諾が競合したか、すでに無効になっています。");
     }
     return {
@@ -958,6 +1111,8 @@ export async function acceptInviteToken(
     throw new TaskError(409, "すでにこのプロジェクトに参加しています。");
   }
 
+  await assertSharingQuotaForAccept(db, link.boardId, link.projectId);
+
   const [[consumed], [joined]] = await db.batch([
     db
       .update(projectInviteLink)
@@ -968,6 +1123,7 @@ export async function acceptInviteToken(
           isNull(projectInviteLink.revokedAt),
           gt(projectInviteLink.expiresAt, now),
           sql`(${projectInviteLink.maxUses} IS NULL OR ${projectInviteLink.useCount} < ${projectInviteLink.maxUses})`,
+          projectSharingPlanGuardSql(link.boardId, link.projectId),
           sql`EXISTS (
             SELECT 1 FROM project p JOIN board b ON b.id = p.board_id
             WHERE p.id = ${link.projectId} AND p.board_id = ${link.boardId}
@@ -1033,6 +1189,7 @@ export async function acceptInviteToken(
   ]);
 
   if (!consumed || !joined) {
+    await assertSharingQuotaForAccept(db, link.boardId, link.projectId);
     throw new TaskError(409, "招待リンクの上限に達したか、すでに無効になっています。");
   }
   return {

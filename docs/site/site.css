@@ -1214,6 +1214,9 @@ h2 {
   font-weight: 800;
   box-shadow: 0 3px 10px rgba(10, 49, 121, 0.12);
 }
+.plans-wrap {
+  max-width: 1240px;
+}
 .plans-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1230,7 +1233,7 @@ h2 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 22px;
+  gap: 20px;
   min-width: 0;
 }
 .plan-card.featured {
@@ -1240,27 +1243,40 @@ h2 {
 .plan-card.premium {
   border-color: #c8b6f8;
 }
+.plan-card.apex {
+  border: 2px solid #d97706;
+  background-color: #ffffff;
+  background-image: linear-gradient(180deg, #fffdf7 0%, #ffffff 36%);
+  box-shadow: 0 14px 34px rgba(180, 83, 9, 0.13);
+}
 .plan-ribbon {
   position: absolute;
   top: -13px;
-  right: 20px;
-  padding: 4px 12px;
+  right: 16px;
+  padding: 4px 11px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.4;
+  white-space: nowrap;
 }
 .plan-ribbon.gold {
   background: var(--sun);
   color: #0a3179;
   box-shadow: 0 3px 8px rgba(10, 49, 121, 0.15);
 }
+.plan-ribbon.apex {
+  background-color: #9a3412;
+  background-image: linear-gradient(135deg, #b45309, #be185d, #6d28d9);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(124, 45, 18, 0.24);
+}
 .plan-card-body {
   display: grid;
   gap: 10px;
 }
 .plan-card h3 {
-  font-size: 23px;
+  font-size: 22px;
   line-height: 1.3;
 }
 .plan-summary {
@@ -1307,24 +1323,27 @@ h2 {
   margin-top: 2px;
 }
 .plan-amount strong {
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 850;
   letter-spacing: -0.02em;
 }
 .plan-amount.accent strong {
   color: var(--blue);
 }
+.plan-amount.apex-amount strong {
+  color: #9a3412;
+}
 .plan-amount span {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--muted);
 }
 .plan-specs {
   display: grid;
-  gap: 10px;
+  gap: 9px;
   padding-top: 14px;
   border-top: 1px solid #edf3fc;
-  font-size: 14px;
+  font-size: 13px;
 }
 .plan-specs > div {
   display: flex;
@@ -1351,12 +1370,15 @@ h2 {
 .plan-specs dd.highlight-purple {
   color: var(--purple);
 }
+.plan-specs dd.highlight-apex {
+  color: #9a3412;
+}
 .plan-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 46px;
-  padding: 11px 18px;
+  padding: 11px 16px;
   border-radius: 999px;
   font-size: 14px;
   font-weight: 800;
@@ -1372,6 +1394,12 @@ h2 {
   background: var(--blue);
   color: #fff;
   box-shadow: 0 5px 14px #0b54c424;
+}
+.plan-cta.apex-solid {
+  background-color: #9a3412;
+  background-image: linear-gradient(135deg, #b45309, #9d174d);
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(157, 23, 77, 0.24);
 }
 .plan-cta.outline {
   border: 2px solid var(--blue);

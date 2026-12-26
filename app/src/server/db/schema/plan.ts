@@ -68,6 +68,30 @@ export const boardAiUsage = sqliteTable(
   ],
 );
 
+// Per-board monthly Live Voice duration usage in seconds keyed by JST calendar month (YYYY-MM).
+export const boardLiveUsage = sqliteTable(
+  "board_live_usage",
+  {
+    boardId: text("board_id")
+      .notNull()
+      .references(() => board.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    usedSeconds: integer("used_seconds").notNull().default(0),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.boardId, t.month] }),
+    check(
+      "board_live_usage_month",
+      sql`length(${t.month}) = 7 AND ${t.month} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND CAST(substr(${t.month}, 6, 2) AS INTEGER) BETWEEN 1 AND 12`,
+    ),
+    check(
+      "board_live_usage_seconds",
+      sql`typeof(${t.usedSeconds}) = 'integer' AND ${t.usedSeconds} >= 0`,
+    ),
+  ],
+);
+
 // Per-board Stripe customer and subscription state synced exclusively via verified webhooks and Checkout/Portal APIs.
 export const boardBilling = sqliteTable(
   "board_billing",

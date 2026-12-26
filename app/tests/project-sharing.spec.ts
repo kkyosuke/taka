@@ -5,6 +5,7 @@ import {
   loginByAPI,
   submitEmailCode,
 } from "./task-client";
+import { readable } from "./contrast";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" } });
@@ -585,3 +586,93 @@ test("プロジェクト詳細の共有タブは共通スケルトンで CLS を
   }
 });
 
+test("プロジェクト詳細の共有タブにプラン利用枠が表示され、無料上限（2名・1件）到達時に上限案内バナーとプラン画面導線が動く", async ({
+  playwright,
+  browser,
+}) => {
+  const origin = localOrigin();
+  const headers = { origin };
+  const apiOpts = {
+    baseURL: origin,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.79" },
+  };
+  const ownerCtx = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.79" },
+  });
+  const m1Req = await playwright.request.newContext(apiOpts);
+  const m2Req = await playwright.request.newContext(apiOpts);
+  try {
+    const page = await ownerCtx.newPage();
+    await loginByAPI(page.request, "share-quota-owner@example.test");
+    await loginByAPI(m1Req, "share-quota-m1@example.test");
+    await loginByAPI(m2Req, "share-quota-m2@example.test");
+
+    const proj1 = (await (
+      await page.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "上限確認PJ1", color: "#205bda" },
+      })
+    ).json()) as { id: string };
+    const proj2 = (await (
+      await page.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "上限確認PJ2", color: "#0f766e" },
+      })
+    ).json()) as { id: string };
+
+    // Add 2 members to proj1 to reach Free limit (2/2 members, 1/1 shared project).
+    const link = (await (
+      await page.request.post(`/api/tasks/projects/${proj1.id}/invite-links`, {
+        headers,
+        data: { role: "editor", maxUses: 5 },
+      })
+    ).json()) as { url: string };
+    const tok = link.url.split("/invite/")[1]!;
+    expect((await m1Req.post("/api/tasks/invitations/accept", { headers, data: { token: tok } })).status()).toBe(200);
+    expect((await m2Req.post("/api/tasks/invitations/accept", { headers, data: { token: tok } })).status()).toBe(200);
+
+    // 3rd invite on proj1 and 1st invite on proj2 return 429.
+    expect(
+      (
+        await page.request.post(`/api/tasks/projects/${proj1.id}/invitations`, {
+          headers,
+          data: { email: "share-quota-m3@example.test", role: "viewer" },
+        })
+      ).status(),
+    ).toBe(429);
+    expect(
+      (
+        await page.request.post(`/api/tasks/projects/${proj2.id}/invite-links`, {
+          headers,
+          data: { role: "viewer" },
+        })
+      ).status(),
+    ).toBe(429);
+
+    // UI shows quota readout & limit banner with #plan link inside #project-panel-share on both desktop & mobile.
+    await page.goto(`/app#project/${proj1.id}/share`);
+    const sharePanel = page.locator("#project-panel-share");
+    await expect(sharePanel).toBeVisible();
+    await expect(sharePanel.locator("[data-share-quota]")).toContainText("共有メンバー 2 / 2名");
+    await expect(sharePanel.locator("[data-share-quota]")).toContainText("共有プロジェクト 1 / 1件");
+    const banner = sharePanel.locator(".s-share-limit-banner");
+    await expect(banner).toBeVisible();
+    await banner.scrollIntoViewIfNeeded();
+    await readable(banner);
+    if (process.env.TAKA_EVIDENCE_DIR) {
+      await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-quota-limit-desktop-1280.png` });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await banner.scrollIntoViewIfNeeded();
+    if (process.env.TAKA_EVIDENCE_DIR) {
+      await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-quota-limit-mobile-390.png` });
+    }
+    await banner.getByRole("link", { name: "プランを変更" }).click();
+    await expect(page).toHaveURL(/#plan$/);
+  } finally {
+    await ownerCtx.close();
+    await m1Req.dispose();
+    await m2Req.dispose();
+  }
+});

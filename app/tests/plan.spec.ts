@@ -37,6 +37,10 @@ test(
       expect(initialBody.plan.activeAgentLimit).toBe(2);
       expect(initialBody.plan.monthlyScheduledTasksLimit).toBe(10);
       expect(initialBody.plan.monthlyAiCallsLimit).toBe(30);
+      expect(initialBody.plan.monthlyLiveSecondsLimit).toBe(180);
+      expect(initialBody.plan.liveSessionMaxSeconds).toBe(180);
+      expect(initialBody.plan.sharedProjectsLimit).toBe(1);
+      expect(initialBody.plan.projectMembersLimit).toBe(2);
       expect(initialBody.plan.attachmentStorageLimitBytes).toBe(50 * 1024 * 1024);
 
       // Cross-origin PATCH is forbidden.
@@ -110,6 +114,10 @@ test(
       expect(proBody.plan.activeAgentLimit).toBe(5);
       expect(proBody.plan.monthlyScheduledTasksLimit).toBe(30);
       expect(proBody.plan.monthlyAiCallsLimit).toBe(300);
+      expect(proBody.plan.monthlyLiveSecondsLimit).toBe(900);
+      expect(proBody.plan.liveSessionMaxSeconds).toBe(180);
+      expect(proBody.plan.sharedProjectsLimit).toBe(5);
+      expect(proBody.plan.projectMembersLimit).toBe(5);
       expect(proBody.plan.attachmentStorageLimitBytes).toBe(1 * 1024 * 1024 * 1024);
 
       const premiumRes = await request.patch("/api/account/plan", {
@@ -122,6 +130,10 @@ test(
       expect(premiumBody.plan.activeAgentLimit).toBe(10);
       expect(premiumBody.plan.monthlyScheduledTasksLimit).toBeNull();
       expect(premiumBody.plan.monthlyAiCallsLimit).toBe(1000);
+      expect(premiumBody.plan.monthlyLiveSecondsLimit).toBe(2700);
+      expect(premiumBody.plan.liveSessionMaxSeconds).toBe(300);
+      expect(premiumBody.plan.sharedProjectsLimit).toBe(15);
+      expect(premiumBody.plan.projectMembersLimit).toBe(15);
       expect(premiumBody.plan.attachmentStorageLimitBytes).toBe(5 * 1024 * 1024 * 1024);
 
       const apexRes = await request.patch("/api/account/plan", {
@@ -134,6 +146,10 @@ test(
       expect(apexBody.plan.activeAgentLimit).toBe(25);
       expect(apexBody.plan.monthlyScheduledTasksLimit).toBeNull();
       expect(apexBody.plan.monthlyAiCallsLimit).toBe(3000);
+      expect(apexBody.plan.monthlyLiveSecondsLimit).toBe(7200);
+      expect(apexBody.plan.liveSessionMaxSeconds).toBe(600);
+      expect(apexBody.plan.sharedProjectsLimit).toBeNull();
+      expect(apexBody.plan.projectMembersLimit).toBe(50);
       expect(apexBody.plan.attachmentStorageLimitBytes).toBe(20 * 1024 * 1024 * 1024);
 
       expect((await (await otherContext.get("/api/account/plan")).json()).plan.id).toBe("free");
@@ -151,7 +167,7 @@ test(
   },
 );
 
-test("未ログイン時は表示せず、アカウントアイコンの「プラン」で4項目の実カウント・上限残り・Pro/Premiumアップグレードを確認できる（PC）", async ({
+test("未ログイン時は表示せず、アカウントアイコンの「プラン」で6項目の実カウント・上限残り・Pro/Premium/Apexアップグレードを確認できる（PC）", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -164,11 +180,13 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(heading).toHaveCount(0);
   await confirmPolicies(page);
 
-  // Standalone /account shows Free limits and remaining counts with no upgrade callout yet.
+  // Standalone /account shows Free limits and remaining counts for all 6 metrics with no upgrade callout yet.
   const accountPlan = page.getByRole("region", { name: "ボードのプラン" });
   await expect(accountPlan.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 30 回")).toBeVisible();
+  await expect(accountPlan.getByText("上限まで残り 3 分")).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 2 体")).toBeVisible();
+  await expect(accountPlan.getByText("上限まであと 1 件")).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 10 件")).toBeVisible();
   await expect(accountPlan.getByText("上限まで残り 50 MB")).toBeVisible();
   const entry = accountPlan.getByRole("button", {name:"プランを選択"});

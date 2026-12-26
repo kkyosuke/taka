@@ -9,8 +9,8 @@ import { boardTools, selectHayateTools, withLiveWorkspace } from "../src/server/
 import { capture, setup } from "./workflow";
 import { openHayate, openProposal } from "./hayate-quick";
 
-const evidenceDir = "../docs/pr-evidence/live-voice";
-const captureEvidence = process.env.CAPTURE_PR_EVIDENCE === "1";
+const evidenceDir = process.env.TAKA_EVIDENCE_DIR || "../docs/pr-evidence/live-voice";
+const captureEvidence = process.env.CAPTURE_PR_EVIDENCE === "1" || Boolean(process.env.TAKA_EVIDENCE_DIR);
 
 async function installLiveVoiceMocks(page: Page) {
   await page.addInitScript(() => {
@@ -160,7 +160,12 @@ async function installLiveVoiceMocks(page: Page) {
 async function enableLiveVoiceRoutes(
   page: Page,
   options: {
-    liveVoicePolicy?: { maxDurationSec: number; aiCallCost: number };
+    liveVoicePolicy?: {
+      maxDurationSec: number;
+      monthlyLimitSec: number | null;
+      usedSec: number;
+      remainingSec: number | null;
+    };
     sessionHandler?: (body: Record<string, unknown>) => { status: number; json: Record<string, unknown> };
   } = {},
 ) {
@@ -201,8 +206,11 @@ async function enableLiveVoiceRoutes(
     };
     const cid = String(body.companion ?? "hayate");
     const chosen = presets[cid] ?? presets.hayate;
-    const maxDurationSec = options.liveVoicePolicy?.maxDurationSec ?? 60;
-    const aiCallCost = options.liveVoicePolicy?.aiCallCost ?? 2;
+    const maxDurationSec = options.liveVoicePolicy?.maxDurationSec ?? 180;
+    const monthlyLimitSec =
+      options.liveVoicePolicy !== undefined ? options.liveVoicePolicy.monthlyLimitSec : 180;
+    const remainingSec =
+      options.liveVoicePolicy !== undefined ? options.liveVoicePolicy.remainingSec : 180;
     await route.fulfill({
       status: 200,
       contentType: "application/json; charset=utf-8",
@@ -213,7 +221,8 @@ async function enableLiveVoiceRoutes(
         companion: { id: cid, ...chosen },
         maxDurationSec,
         idleTimeoutSec: 30,
-        aiCallCost,
+        monthlyLimitSec,
+        remainingSec,
       }),
     });
   });
@@ -286,10 +295,10 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   await expect(stage).toBeVisible({ timeout: 3000 });
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
   await page.clock.resume();
-  await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大1分（AI利用枠 2回分消費）");
+  await expect(stage.locator(".hayate-live-disclosure")).toContainText("1回あたり最大3分（今月の残り 3分 / 3分）");
   await expect(stage.locator(".hayate-live-disclosure")).not.toContainText(/Gemini|Cloudflare/i);
   if (captureEvidence) {
-    await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-free-mobile-390.png" });
+    await page.screenshot({ path: `${evidenceDir}/live-confirm-free-mobile-390.png` });
   }
 
   // Finger can now be lifted hands-free!
@@ -399,14 +408,14 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   let failMode: "none" | "plan_limit" | "conflict" = "none";
   await enableLiveVoiceRoutes(page, {
-    liveVoicePolicy: { maxDurationSec: 120, aiCallCost: 2 },
+    liveVoicePolicy: { maxDurationSec: 180, monthlyLimitSec: 900, usedSec: 180, remainingSec: 720 },
     sessionHandler: (body) => {
       if (failMode === "plan_limit") {
         return {
           status: 429,
           json: {
-            error: "今月の相棒 AI の利用上限に達しました。",
-            code: "AI_PLAN_LIMIT",
+            error: "今月のリアルタイム音声会話の利用上限に達しました。プラン画面からプランを変更すると利用時間を増やせます。",
+            code: "LIVE_PLAN_LIMIT",
           },
         };
       }
@@ -431,9 +440,10 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
           ticket: "e2e-pc-ticket",
           wsPath: "/api/tasks/live",
           companion: { id: cid, ...meta },
-          maxDurationSec: 120,
+          maxDurationSec: 180,
           idleTimeoutSec: 30,
-          aiCallCost: 2,
+          monthlyLimitSec: 900,
+          remainingSec: 720,
         },
       };
     },
@@ -454,10 +464,10 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
-  await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大2分（AI利用枠 2回分消費）");
+  await expect(stage.locator(".hayate-live-disclosure")).toContainText("1回あたり最大3分（今月の残り 12分 / 15分）");
   await expect(stage.locator(".hayate-live-disclosure")).not.toContainText(/Gemini|Cloudflare/i);
   if (captureEvidence) {
-    await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-pro-desktop-1280.png" });
+    await page.screenshot({ path: `${evidenceDir}/live-confirm-pro-desktop-1280.png` });
   }
   await stage.getByRole("button", { name: "音声会話を開始" }).click();
   await page.waitForFunction(() => {
@@ -878,7 +888,7 @@ test("チャット起動・送信データ案内・音声会話確認から Gemi
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
   const disclosure = stage.locator(".hayate-live-disclosure");
   await expect(disclosure).toContainText("相棒 AI とのリアルタイム音声会話のために送信します");
-  await expect(disclosure).toContainText("最大1分（AI利用枠 2回分消費）");
+  await expect(disclosure).toContainText("1回あたり最大3分（今月の残り 3分 / 3分）");
   await expect(disclosure).not.toContainText(/Gemini|Cloudflare/i);
   await capture(page, "live-confirm-no-gemini-390");
 

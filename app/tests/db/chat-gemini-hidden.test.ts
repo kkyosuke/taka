@@ -59,10 +59,15 @@ test("チャット画面（hayate.js / hayate-live.js）の利用者向け文言
   assert.match(hayateLiveJs, /\blocalStorage\b/);
 
   const mod = loadLiveConsentModule();
-  for (const policy of [null, { maxDurationSec: 60, aiCallCost: 2 }, { maxDurationSec: 120, aiCallCost: 2 }, { maxDurationSec: 180, aiCallCost: 2 }]) {
+  for (const policy of [
+    null,
+    { maxDurationSec: 180, monthlyLimitSec: 180, remainingSec: 180 },
+    { maxDurationSec: 180, monthlyLimitSec: 900, remainingSec: 720 },
+    { maxDurationSec: 600, monthlyLimitSec: 7200, remainingSec: 7200 },
+  ]) {
     const text = mod.formatLiveConfirmDisclosure(policy);
     assert.match(text, /相棒 AI とのリアルタイム音声会話のために送信します/);
-    assert.match(text, /AI利用枠 2回分消費/);
+    assert.match(text, /今月の残り/);
     assert.doesNotMatch(text, /Gemini|Google|Cloudflare/i);
   }
 });

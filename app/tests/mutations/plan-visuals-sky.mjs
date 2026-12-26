@@ -32,5 +32,8 @@ export default {
     ["companionEffects", "for (const delay of [0, 150, 310]) {", "for (const delay of [0]) {"],
     ["companionEffects", "animations.push(spawnRing(burst, \"react-aurora-ring\", 0, 640, 2.4));", ""],
     ["companionEffects", "{ translate: \"0 -30px\", scale: \"1.07\", offset: .48, easing: \"ease-in\" },", "{ translate: \"0 -30px\", rotate: \"180deg\", scale: \"1.07\", offset: .48, easing: \"ease-in-out\" },"],
+    ["companionEffects", "for (const delay of [0, 120, 250, 390]) {", "for (const delay of [0]) {"],
+    ["companionEffects", "animations.push(spawnRing(burst, \"react-apex-ring\", 0, 700, 2.7));", ""],
+    ["companionEffects", "{ translate: \"0 -36px\", scale: \"1.1\", offset: .46, easing: \"ease-in\" },", "{ translate: \"0 -36px\", rotate: \"360deg\", scale: \"1.1\", offset: .46, easing: \"ease-in-out\" },"],
   ],
 };

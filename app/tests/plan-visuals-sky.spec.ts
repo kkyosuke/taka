@@ -6,7 +6,7 @@ import { setup, capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.226" } });
 
-async function setPlan(page: Page, planId: "free" | "pro" | "premium", origin: string) {
+async function setPlan(page: Page, planId: "free" | "pro" | "premium" | "apex", origin: string) {
   const response = await page.request.patch("/api/account/plan", {
     headers: { origin },
     data: { planId },
@@ -20,7 +20,7 @@ async function evidenceShot(page: Page, name: string) {
   }
 }
 
-test("オーロラバッジリングは無料では非表示で、Pro・Premium でヘッダーとメニューに即時反映され PC/スマホ・写真・更新ドットと両立する", async ({ page }) => {
+test("オーロラバッジリングは無料では非表示で、Pro・Premium・Apex でヘッダーとメニューに即時反映され PC/スマホ・写真・更新ドットと両立する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { origin } = await setup(page, "plan-aurora-badge");
   await seedDisplay(page, { companion: "hayate", theme: "light", sky: "off" });
@@ -85,7 +85,25 @@ test("オーロラバッジリングは無料では非表示で、Pro・Premium 
   await evidenceShot(page, "premium-badge-menu-desktop-1280");
   await page.keyboard.press("Escape");
 
-  // Coexistence with photo profile icon and top-right release update dot.
+  // 3b. Upgrade to Apex via API and reload -> SSR /app injects data-plan="apex" with gold-prism aurora ring & crest.
+  await setPlan(page, "apex", origin);
+  await page.reload();
+  await expect(body).toHaveAttribute("data-plan", "apex");
+  await expect(badge).toBeVisible();
+  const apexRing = await profile.evaluate((el) => {
+    const style = getComputedStyle(el, "::before");
+    return { bg: style.backgroundImage, anim: style.animationName };
+  });
+  expect(apexRing.bg).toContain("conic-gradient");
+  expect(apexRing.bg).toContain("rgb(253, 224, 71)");
+  expect(apexRing.anim).toBe("profile-aurora-spin");
+  await profile.click();
+  await expect(menu.locator(".profile-avatar-frame .profile-plan-badge")).toBeVisible();
+  await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await evidenceShot(page, "apex-badge-menu-desktop-1280");
+  await page.keyboard.press("Escape");
+
+  // Coexistence with photo profile icon and top-right release update dot on Apex (mobile 390px).
   const png = new PNG({ width: 128, height: 128 });
   for (let i = 0; i < png.data.length; i += 4) {
     png.data[i] = 44;
@@ -109,7 +127,7 @@ test("オーロラバッジリングは無料では非表示で、Pro・Premium 
   expect(await profile.evaluate((el) => getComputedStyle(el, "::after").content)).not.toBe("none");
   expect(await profile.evaluate((el) => getComputedStyle(el, "::after").zIndex)).toBe("3");
   await expect(badge).toBeVisible();
-  await evidenceShot(page, "premium-badge-photo-390");
+  await evidenceShot(page, "apex-badge-photo-390");
 
   // Reduced motion keeps aurora ring visible without spinning animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -328,6 +346,85 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
     }
   });
   await expect(tapBurst).toHaveCount(0);
+
+  // --- Apex: celebration (4 apex rings + 14 apex-star + 1080deg spin) & smooth 720deg double spin-hop ---
+  await setPlan(page, "apex", origin);
+  await ask("Apexプランの確認事項");
+  await page.goto("/app?motion-apex#todo");
+  await expect(page.locator(".todo-perched-bird")).toBeVisible();
+
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-confetti");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of burst.parentElement!.getAnimations({ subtree: true })) {
+        if (anim instanceof CSSAnimation || anim instanceof CSSTransition) continue;
+        anim.pause();
+        anim.currentTime = 520;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const apexDeck = page.locator("#cards .deck:not(.outgoing)");
+  await apexDeck.locator("textarea").fill("Apexで承認します");
+  await apexDeck.locator("button[type=submit]").click();
+  const apexConfetti = page.locator(".todo-confetti[data-plan='apex']");
+  await expect(apexConfetti).toBeVisible();
+  await expect(apexConfetti.locator("i.celebrate-apex-ring")).toHaveCount(4);
+  await expect(apexConfetti.locator("i.apex-star")).toHaveCount(14);
+  await expect(apexConfetti.locator("i.apex-feather")).toHaveCount(13);
+  const apexSpin1080 = await page.locator("#todo-greeting-replay svg").evaluate((el) => {
+    const anim = el.getAnimations().find((a) => a.id === "todo-celebrate");
+    return (anim?.effect as KeyframeEffect)?.getKeyframes().some((k) => String(k.transform).includes("1080deg"));
+  });
+  expect(apexSpin1080).toBe(true);
+  await evidenceShot(page, "apex-celebrate-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(apexConfetti).toHaveCount(0);
+
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-react-burst");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of burst.parentElement!.getAnimations({ subtree: true })) {
+        if (anim instanceof CSSAnimation || anim instanceof CSSTransition) continue;
+        anim.pause();
+        anim.currentTime = 300;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator("#todo-greeting-replay").click();
+  const apexTapBurst = page.locator("#todo-greeting-replay .todo-react-burst[data-plan='apex']");
+  await expect(apexTapBurst).toBeVisible();
+  await expect(apexTapBurst.locator("i.react-apex-ring")).toHaveCount(2);
+  await expect(apexTapBurst.locator("i.apex-star")).toHaveCount(6);
+  const apexSpinSamples = await page.locator("#todo-greeting-replay .hayate-lift").evaluate((el) => {
+    const hop = el.getAnimations().find((a) => a.id === "todo-companion-hop")!;
+    const savedTime = hop.currentTime;
+    const samples: { t: number; deg: number }[] = [];
+    for (let t = 110; t <= 670; t += 20) {
+      hop.currentTime = t;
+      samples.push({ t, deg: Number.parseFloat(getComputedStyle(el).rotate) || 0 });
+    }
+    hop.currentTime = savedTime;
+    return samples;
+  });
+  expect(Math.max(...apexSpinSamples.map((s) => s.deg))).toBeGreaterThanOrEqual(710);
+  for (let i = 1; i < apexSpinSamples.length; i++) {
+    expect(apexSpinSamples[i].deg).toBeGreaterThanOrEqual(apexSpinSamples[i - 1].deg);
+  }
+  await evidenceShot(page, "apex-tap-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(apexTapBurst).toHaveCount(0);
 
   // Reduced motion: tapping creates zero burst particles and zero WAAPI animations.
   await page.emulateMedia({ reducedMotion: "reduce" });
