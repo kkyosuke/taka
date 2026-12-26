@@ -38,6 +38,8 @@ import {
   type ProjectMemberRole,
 } from "../../shared/sharing.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
+import { resolveLiveVoicePolicy } from "../plans/policy.ts";
+import { boardPlanQuery } from "../plans/service.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
@@ -1274,6 +1276,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
   const notices = todoNoticeQueries(db, boardId, now, undefined, actor.userId);
   const sharedMemberships = listUserSharedProjectsQuery(db, actor.userId);
+  const boardPlanRowsQuery = boardPlanQuery(db, boardId);
   const [
     taskRows,
     agents,
@@ -1286,6 +1289,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     ownDependencyNotices,
     ownLearningNotices,
     sharedAccessRows,
+    boardPlanRows,
   ] = await db.batch([
     boardTasks,
     boardAgents,
@@ -1298,6 +1302,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     notices.dependencies,
     notices.learning,
     sharedMemberships,
+    boardPlanRowsQuery,
   ]);
   const sharedAccess = hydrateSharedProjects(sharedAccessRows);
   let sharedTaskRows: Awaited<typeof boardTasks> = [];
@@ -1597,6 +1602,9 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       boardId,
       actor.userId,
       knownNames,
+    ),
+    liveVoicePolicy: resolveLiveVoicePolicy(
+      boardPlanRows[0]?.tier ?? boardPlanRows[0]?.planId ?? "free",
     ),
     today: jstDate(now),
   };

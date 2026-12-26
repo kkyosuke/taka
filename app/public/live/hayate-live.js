@@ -16,6 +16,18 @@ function shouldAutoStopLiveOnHidden(state, hidden) {
   return state !== "idle" && state !== "confirm" && state !== "error" && state !== "ended";
 }
 
+function formatLiveDurationJp(seconds) {
+  const safe = Math.max(1, Math.round(Number(seconds) || 60));
+  if (safe % 60 === 0) return `${safe / 60}分`;
+  return `${safe}秒`;
+}
+
+function formatLiveConfirmDisclosure(policy) {
+  const maxSec = Number(policy?.maxDurationSec) || 60;
+  const cost = Number(policy?.aiCallCost) || 2;
+  return `マイク音声と必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）にリアルタイム送信します。1回あたり最大${formatLiveDurationJp(maxSec)}（AI利用枠 ${cost}回分消費）・無音30秒で自動終了します。`;
+}
+
 function resolveOrbHoldAction(options) {
   const liveAvailable = Boolean(options?.liveAvailable);
   const preferredMode = options?.preferredMode;
@@ -139,7 +151,8 @@ function createHayateLiveController({
   let muted = false;
   let isReady = false;
   let sessionId = "";
-  let maxDurationSec = 180;
+  let voicePolicy = { maxDurationSec: 60, aiCallCost: 2 };
+  let maxDurationSec = voicePolicy.maxDurationSec;
   let elapsedSec = 0;
   let clockTimer = null;
   let currentVoiceLabel = companion.voice?.label ?? "";
@@ -276,7 +289,7 @@ function createHayateLiveController({
           <span class="hayate-live-voice-pill"></span>
         </div>
         <h3>${escapeHtml(companion.name)}とリアルタイム音声会話</h3>
-        <p class="hayate-live-disclosure">マイク音声と必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）にリアルタイム送信します。1回あたり最大3分・無音30秒で自動終了します。</p>
+        <p class="hayate-live-disclosure"></p>
         <div class="hayate-live-actions">
           <button type="button" class="hayate-live-primary" data-live-start>音声会話を開始</button>
           <button type="button" class="hayate-live-secondary" data-live-cancel>文字入力に戻る</button>
@@ -284,6 +297,7 @@ function createHayateLiveController({
         ${onFallbackPtt ? '<button type="button" class="hayate-live-link" data-live-ptt>音声テキスト入力を使う</button>' : ""}
       </div>`;
       stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+      stage.querySelector(".hayate-live-disclosure").textContent = formatLiveConfirmDisclosure(voicePolicy);
       stage.querySelector("[data-live-start]").onclick = () => void start();
       stage.querySelector("[data-live-cancel]").onclick = () => stop();
       const pttBtn = stage.querySelector("[data-live-ptt]");
@@ -633,6 +647,14 @@ function createHayateLiveController({
 
   function open({ skipConfirm = false } = {}) {
     if (state !== "idle") return;
+    const overviewPolicy = typeof liveBoard !== "undefined" ? liveBoard.overview?.()?.liveVoicePolicy : null;
+    if (overviewPolicy?.maxDurationSec) {
+      voicePolicy = {
+        maxDurationSec: Number(overviewPolicy.maxDurationSec) || 60,
+        aiCallCost: Number(overviewPolicy.aiCallCost) || 2,
+      };
+      maxDurationSec = voicePolicy.maxDurationSec;
+    }
     if (skipConfirm || hasLiveVoiceConsent()) {
       void start();
       return;
@@ -640,6 +662,20 @@ function createHayateLiveController({
     setState("confirm");
     render();
     stage.querySelector("[data-live-start]")?.focus();
+    if (!overviewPolicy) {
+      void Promise.resolve(getBoard?.())
+        .then((boardData) => {
+          if (state !== "confirm" || !boardData?.liveVoicePolicy?.maxDurationSec) return;
+          voicePolicy = {
+            maxDurationSec: Number(boardData.liveVoicePolicy.maxDurationSec) || 60,
+            aiCallCost: Number(boardData.liveVoicePolicy.aiCallCost) || 2,
+          };
+          maxDurationSec = voicePolicy.maxDurationSec;
+          const disclosure = stage.querySelector(".hayate-live-disclosure");
+          if (disclosure) disclosure.textContent = formatLiveConfirmDisclosure(voicePolicy);
+        })
+        .catch(() => {});
+    }
   }
 
   function stop({ silent = false } = {}) {
@@ -674,6 +710,8 @@ if (typeof window !== "undefined") {
     LIVE_WS_TICKET_PREFIX,
     buildLiveWebSocketProtocols,
     shouldAutoStopLiveOnHidden,
+    formatLiveDurationJp,
+    formatLiveConfirmDisclosure,
     resolveOrbHoldAction,
     encodePcm16Base64,
     decodePcm16ToFloat32,

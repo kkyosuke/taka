@@ -183,6 +183,12 @@ function safeSend(socket: LiveSocket, payload: unknown): boolean {
   }
 }
 
+function formatLiveDurationLabel(seconds: number): string {
+  const safe = Math.max(1, Math.round(seconds));
+  if (safe % 60 === 0) return `${safe / 60}分`;
+  return `${safe}秒`;
+}
+
 export function bridgeLiveSession(options: BridgeLiveOptions) {
   const {
     client,
@@ -192,7 +198,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     toolsProfile,
     executeTool,
     onFinish,
-    maxDurationMs = LIVE_SESSION_MAX_DURATION_SEC * 1000,
+    maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000,
     idleTimeoutMs = LIVE_SESSION_IDLE_TIMEOUT_SEC * 1000,
     initialIdleTimeoutMs = Math.min(idleTimeoutMs, LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC * 1000),
     setupTimeoutMs = LIVE_SETUP_TIMEOUT_MS,
@@ -297,7 +303,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     closeAll("max_duration", 1000, {
       type: "closed",
       reason: "max_duration",
-      message: "音声会話の上限時間（3分）に達したため終了しました。",
+      message: `音声会話の上限時間（${formatLiveDurationLabel(maxDurationMs / 1000)}）に達したため終了しました。`,
     });
   }, maxDurationMs);
 
@@ -757,7 +763,7 @@ export async function handleLiveWebSocket(
     ? options.createDb(env.DB as D1Database)
     : (drizzle(env.DB!) as unknown as TaskDatabase);
 
-  const maxDurationMs = LIVE_SESSION_MAX_DURATION_SEC * 1000;
+  const maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000;
   const consumed = await consumeLiveSession(db, ticket, maxDurationMs, nowMs);
   if (!consumed.ok) {
     if (consumed.reason === "restricted") return jsonError(403, "ACCOUNT_RESTRICTED");

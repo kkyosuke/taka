@@ -44,10 +44,11 @@ import {
   verifyLiveTicket,
 } from "../../src/server/live/session.ts";
 import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
+import { updateBoardPlan } from "../../src/server/plans/service.ts";
 import { boardTools, selectHayateTools } from "../../src/server/tasks/hayate-tools.ts";
 import { resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
-import { saveRequest } from "../../src/server/tasks/service.ts";
+import { boardSnapshot, saveRequest } from "../../src/server/tasks/service.ts";
 import { TaskError } from "../../src/server/tasks/validation.ts";
 import { akane, hayate, nagi } from "../../src/ui/companions.ts";
 
@@ -150,6 +151,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
         vp: companion.voice.preset,
         sc: "Todo",
         gh: false,
+        dur: 60,
         exp: now + LIVE_SESSION_TICKET_TTL_MS,
       },
       fakeSecret,
@@ -158,6 +160,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
     assert.ok(verified);
     assert.equal(verified.cid, companion.id);
     assert.equal(verified.vp, companion.voice.preset);
+    assert.equal(verified.dur, 60);
   }
 
   const valid = signLiveTicket(
@@ -168,6 +171,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "nagi",
       vp: "Charon",
       gh: true,
+      dur: 120,
       exp: now + LIVE_SESSION_TICKET_TTL_MS,
     },
     fakeSecret,
@@ -183,6 +187,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "hayate",
       vp: "Puck",
       gh: false,
+      dur: 60,
       exp: now + 60_000,
     },
     fakeSecret,
@@ -194,6 +199,24 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
   assert.equal(verifyLiveTicket("not-a-ticket", fakeSecret, now), undefined);
   assert.equal(verifyLiveTicket(valid, "short", now), undefined);
 
+  // Out-of-range or non-integer duration in signed ticket is rejected.
+  for (const badDur of [0, -10, LIVE_SESSION_MAX_DURATION_SEC + 1, 60.5]) {
+    const badDurToken = signLiveTicket(
+      {
+        sid: "sid-dur",
+        uid: "u",
+        bid: "b-1",
+        cid: "hayate",
+        vp: "Puck",
+        gh: false,
+        dur: badDur,
+        exp: now + 10_000,
+      },
+      fakeSecret,
+    );
+    assert.equal(verifyLiveTicket(badDurToken, fakeSecret, now), undefined);
+  }
+
   // Voice preset tampered relative to companion catalog is rejected even with valid signature.
   const mismatched = signLiveTicket(
     {
@@ -203,6 +226,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "nagi",
       vp: "Puck",
       gh: false,
+      dur: 60,
       exp: now + 10_000,
     },
     fakeSecret,
@@ -218,6 +242,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       vp: "Puck",
       sc: "UnknownScreen",
       gh: false,
+      dur: 60,
       exp: now + 10_000,
     },
     fakeSecret,
@@ -291,12 +316,15 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
   );
 });
 
-test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン上限を検証する", async (t) => {
+test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン別上限を検証する", async (t) => {
   const { db, actor, other } = await fixture(t);
   const ownedProject = await saveProject(db, actor, { name: "音声テストPJ", color: "#205bda" });
   const otherProject = await saveProject(db, other, { name: "他人のPJ", color: "#205bda" });
 
-  // Companion voice preset is resolved server-side for every companion.
+  // Free plan board snapshot exposes 60s / cost=2 policy.
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 60, aiCallCost: 2 });
+
+  // Companion voice preset and plan duration (Free = 60s, cost = 2) are resolved server-side.
   const nagiGrant = await createLiveSession(
     db,
     actor,
@@ -307,12 +335,17 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   assert.equal(nagiGrant.wsPath, liveWsPath);
   assert.equal(nagiGrant.companion.id, "nagi");
   assert.equal(nagiGrant.companion.voicePreset, "Charon");
+  assert.equal(nagiGrant.maxDurationSec, 60);
+  assert.equal(nagiGrant.aiCallCost, 2);
   const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret);
   assert.ok(decoded);
   assert.equal(decoded.vp, "Charon");
   assert.equal(decoded.pid, ownedProject.id);
+  assert.equal(decoded.dur, 60);
+  const [usageAfterFirst] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterFirst?.usedCount, 2);
 
-  // Unknown companion falls back safely to default hayate (Puck).
+  // Unknown companion falls back safely to default hayate (Puck); consumes another 2 calls (total 4).
   const fallbackGrant = await createLiveSession(
     db,
     actor,
@@ -322,6 +355,9 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   );
   assert.equal(fallbackGrant.companion.id, "hayate");
   assert.equal(fallbackGrant.companion.voicePreset, "Puck");
+  assert.equal(fallbackGrant.maxDurationSec, 60);
+  const [usageAfterSecond] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterSecond?.usedCount, 4);
 
   // Client cannot inject arbitrary voicePreset field.
   await assert.rejects(
@@ -353,7 +389,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     (err: unknown) => err instanceof TaskError && err.status === 404,
   );
 
-  // Unconfigured gateway / missing secret / rate limited / missing limiter / plan limit.
+  // Unconfigured gateway / missing secret / rate limited / missing limiter / weighted plan limit.
   await assert.rejects(
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_GATEWAY_TOKEN: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
@@ -376,6 +412,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_LIMIT: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
   );
+  // 4 calls already used; with limit=5 only 1 call remains, so cost=2 session MUST be rejected (429) without changing usage.
   await assert.rejects(
     createLiveSession(
       db,
@@ -385,10 +422,25 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
       fakeSecret,
       undefined,
       undefined,
-      resolveBoardPlan("free", { monthlyAiCallsLimit: 2 }),
+      resolveBoardPlan("free", { monthlyAiCallsLimit: 5 }),
     ),
     (err: unknown) => err instanceof TaskError && err.status === 429,
   );
+  const [usageAfterRejected] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterRejected?.usedCount, 4);
+
+  // Pro plan -> 120s max duration & boardSnapshot parity; Premium -> 180s max duration & boardSnapshot parity.
+  await updateBoardPlan(db, actor, { planId: "pro" });
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 120, aiCallCost: 2 });
+  const proGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
+  assert.equal(proGrant.maxDurationSec, 120);
+  assert.equal(verifyLiveTicket(proGrant.ticket, fakeSecret)?.dur, 120);
+
+  await updateBoardPlan(db, actor, { planId: "premium" });
+  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 180, aiCallCost: 2 });
+  const premiumGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
+  assert.equal(premiumGrant.maxDurationSec, 180);
+  assert.equal(verifyLiveTicket(premiumGrant.ticket, fakeSecret)?.dur, 180);
 });
 
 test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツール実行・割り込み・上限終了を安全に中継する", async (t) => {
@@ -412,12 +464,12 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       vp: "Charon",
       sc: "Todo",
       gh: false,
+      dur: 60,
       exp: Date.now() + 60_000,
     },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
-    maxDurationMs: 60_000,
     idleTimeoutMs: 30_000,
     onFinish(summary) {
       finishedSummary = summary;
@@ -444,10 +496,11 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   client.emitMessage({ type: "audio", data: "AAAA" });
   assert.equal(upstream.sent.length, 1);
 
-  // Complete setup -> client receives ready with companion voice metadata.
+  // Complete setup -> client receives ready with companion voice metadata & ticket's plan duration.
   upstream.emitMessage({ setupComplete: {} });
   assert.equal(client.sent[0].type, "ready");
   assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Charon");
+  assert.equal(client.sent[0].maxDurationSec, 60);
 
   // Audio chunk after ready is relayed to upstream as 16kHz PCM via realtimeInput.audio.
   client.emitMessage({ type: "audio", data: "AQIDBA==" });
@@ -522,7 +575,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   bridgeLiveSession({
     client: rejectedClient,
     upstream: rejectedUpstream,
-    ticket: { sid: "s-rej", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-rej", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -543,7 +596,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   bridgeLiveSession({
     client: errClient,
     upstream: errUpstream,
-    ticket: { sid: "s-err", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-err", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -564,7 +617,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   bridgeLiveSession({
     client: blobClient,
     upstream: blobUpstream,
-    ticket: { sid: "s-blob", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-blob", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -634,7 +687,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   bridgeLiveSession({
     client: initIdleClient,
     upstream: initIdleUpstream,
-    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -662,7 +715,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   const idleSession = bridgeLiveSession({
     client: idleClient,
     upstream: idleUpstream,
-    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -691,7 +744,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   const textSession = bridgeLiveSession({
     client: textClient,
     upstream: textUpstream,
-    ticket: { sid: "s-text-idle", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-text-idle", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -829,6 +882,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
       cid: "hayate",
       vp: "Puck",
       gh: false,
+      dur: 60,
       exp: clock + LIVE_SESSION_TICKET_TTL_MS,
     },
     fakeSecret,
@@ -881,6 +935,9 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   assert.equal(negotiatedHeaders?.["Sec-WebSocket-Protocol"], LIVE_WS_SUBPROTOCOL);
   assert.equal(pairServer1.accepted, true);
   assert.equal(pairServer1.binaryTypeAtAccept, "arraybuffer");
+  // Lease duration in D1 matches the Free plan's 60s signed ticket duration (not 180s).
+  const [activeRow1] = await db.select().from(liveSession).where(eq(liveSession.id, grant1.sessionId));
+  assert.equal(activeRow1!.leaseUntil! - activeRow1!.consumedAt!, 60_000);
 
   // Replaying grant1 while active is rejected with 401.
   assert.equal(
@@ -957,8 +1014,8 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   });
   assert.equal(upgraded2.status, 101);
 
-  // Crash recovery: even if session 2 never wrote ended_at, once clock passes lease_until, a new session succeeds.
-  clock += LIVE_SESSION_MAX_DURATION_SEC * 1000 + 1;
+  // Crash recovery: even if session 2 never wrote ended_at, once clock passes its 60s lease_until, a new session succeeds.
+  clock += grant2.maxDurationSec * 1000 + 1;
   const afterLeaseGrant = await issueTicket();
   const afterLeaseServer = makeFakeSocket();
   const afterLeaseUpstream = makeFakeSocket();
@@ -987,7 +1044,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   });
   assert.equal(archivedRes.status, 404);
 
-  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403.
+  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403 (and refunds full 2-call cost).
   const restrictGrant = await issueTicket();
   await db.insert(userRestriction).values({
     userId: actor.userId!,
@@ -1039,13 +1096,13 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   );
 });
 
-test("hayate-live.js のオーブ判定・サブプロトコル生成・背景自動停止・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
+test("hayate-live.js のオーブ判定・サブプロトコル生成・背景自動停止・確認文言・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
   const source = readFileSync("public/live/hayate-live.js", "utf8");
   assert.equal(source.includes("?ticket="), false, "ticket must never be passed in URL query string");
   assert.ok(source.includes('document.addEventListener("visibilitychange", onVisibilityChange)'));
   assert.ok(source.includes('window.addEventListener("pagehide", onPageHide)'));
   const mod = runInNewContext(
-    `${source}\n({ buildLiveWebSocketProtocols, shouldAutoStopLiveOnHidden, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
+    `${source}\n({ buildLiveWebSocketProtocols, shouldAutoStopLiveOnHidden, formatLiveDurationJp, formatLiveConfirmDisclosure, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
     { Buffer, Float32Array, Uint8Array, DataView },
   );
 
@@ -1064,6 +1121,14 @@ test("hayate-live.js のオーブ判定・サブプロトコル生成・背景�
   for (const inactiveState of ["idle", "confirm", "error", "ended"]) {
     assert.equal(mod.shouldAutoStopLiveOnHidden(inactiveState, true), false);
   }
+
+  assert.equal(mod.formatLiveDurationJp(60), "1分");
+  assert.equal(mod.formatLiveDurationJp(120), "2分");
+  assert.equal(mod.formatLiveDurationJp(180), "3分");
+  assert.equal(mod.formatLiveDurationJp(45), "45秒");
+  assert.match(mod.formatLiveConfirmDisclosure(null), /最大1分（AI利用枠 2回分消費）/);
+  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 120, aiCallCost: 2 }), /最大2分（AI利用枠 2回分消費）/);
+  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, aiCallCost: 2 }), /最大3分（AI利用枠 2回分消費）/);
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");
@@ -1112,6 +1177,7 @@ test("bridgeLiveSession はツール回数・送信帯域・テキストター�
     cid: "hayate",
     vp: "Puck",
     gh: true,
+    dur: 60,
     exp: Date.now() + 60_000,
   };
   const allToolsProfile = { ...selectHayateTools(), allows: () => true };
