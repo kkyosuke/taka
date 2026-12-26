@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { SignJWT, importJWK } from "jose";
 import type { TaskDatabase } from "../db/queries.ts";
 import { pushSubscription as sub, schedulePush, userRestriction } from "../db/schema/operations.ts";
@@ -257,7 +257,13 @@ async function deliverQuestions({ db, now, credentials, jwtCache, origin, send, 
           projectChannelEnabled(db, job.userId, task.projectId, "push", taskEvent.occurredAt),
         ),
       );
-    const due = and(own, lte(sub.nextAt, now));
+    const notSnoozed = notExists(
+      db
+        .select({ id: snooze.questionId })
+        .from(snooze)
+        .where(and(eq(snooze.questionId, sub.eventId), gt(snooze.until, new Date(now)))),
+    );
+    const due = and(own, lte(sub.nextAt, now), notSnoozed);
     // Recheck the subscription and opt-in at claim time, including retries.
     const [claimed] = await accepted(db, { userId: job.userId })
       ? await db.update(sub)

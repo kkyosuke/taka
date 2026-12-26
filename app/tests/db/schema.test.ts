@@ -69,7 +69,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE", "PREF_UPDATED_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -2519,3 +2519,37 @@ test("D1 0079 は既存の live_session 行を引き継ぎつつ board_live_usag
   assert.equal(overview.usage.monthlyLiveSeconds, 95);
   assert.equal(overview.usage.monthlyLiveSecondsMonth, "2026-08");
 });
+
+test("D1 0081 は既存の notification_preference 行を updated_at=0 で引き継ぎ、負値制約と再有効化時刻の保持を適用する", async () => {
+  const binding = await mf.getD1Database("PREF_UPDATED_UPGRADE");
+  await migrate(binding, 0, 80);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','pref-upgrade@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO notification_preference(user_id,topic,enabled) VALUES('u','completion',0),('u','schedule_start',1)");
+  await migrate(binding, 81, Infinity);
+
+  const migrated = await binding
+    .prepare("SELECT topic, enabled, updated_at FROM notification_preference WHERE user_id='u' ORDER BY topic")
+    .all<{ topic: string; enabled: number; updated_at: number }>();
+  assert.deepEqual(migrated.results, [
+    { topic: "completion", enabled: 0, updated_at: 0 },
+    { topic: "schedule_start", enabled: 1, updated_at: 0 },
+  ]);
+
+  // Negative updated_at is rejected by the CHECK constraint.
+  await assert.rejects(
+    exec("INSERT INTO notification_preference(user_id,topic,enabled,updated_at) VALUES('u','question',1,-1)"),
+  );
+
+  // Re-enabling updates updated_at once, and idempotent saves preserve updated_at.
+  const store = createAppDatabase(binding);
+  const actor = { boardId: "b", userId: "u" };
+  await setChannelPreference(store, actor, { channel: "email", topic: "completion", enabled: true }, 50_000);
+  await setChannelPreference(store, actor, { channel: "email", topic: "completion", enabled: true }, 90_000);
+  const updated = await binding
+    .prepare("SELECT enabled, updated_at FROM notification_preference WHERE user_id='u' AND topic='completion'")
+    .first<{ enabled: number; updated_at: number }>();
+  assert.deepEqual(updated, { enabled: 1, updated_at: 50_000 });
+});
+

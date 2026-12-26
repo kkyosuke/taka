@@ -148,7 +148,7 @@ export async function getBoardBillingSummary(
 // Use the same prices on first render, refresh, sync and subscription updates.
 export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, env: BillingEnv, now = new Date()) {
   const [overview, billing] = await Promise.all([
-    boardPlanOverview(db, boardId),
+    boardPlanOverview(db, boardId, now),
     getBoardBillingSummary(db, boardId, env, now),
   ]);
   const plans = billing.usesPreviousPricing ? previousPlanList
@@ -227,7 +227,7 @@ export async function createBoardCheckout(
   }
   await verifyBoardOwner(db, actor);
 
-  const [existing] = await db
+  const [initialExisting] = await db
     .select({
       paidOffer: boardBilling.paidOffer,
       stripeCustomerId: boardBilling.stripeCustomerId,
@@ -236,6 +236,7 @@ export async function createBoardCheckout(
     })
     .from(boardBilling)
     .where(eq(boardBilling.boardId, actor.boardId));
+  let existing = initialExisting;
 
   if (
     existing?.stripeSubscriptionId &&
@@ -314,9 +315,27 @@ export async function createBoardCheckout(
           updatedAt: now,
         },
       })
-      .returning({ stripeCustomerId: boardBilling.stripeCustomerId });
+      .returning({
+        paidOffer: boardBilling.paidOffer,
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+        subscriptionStatus: boardBilling.subscriptionStatus,
+      });
     if (!saved?.stripeCustomerId) forbidden();
+    const conflictRecovered = saved.stripeCustomerId !== customerId;
     customerId = saved.stripeCustomerId;
+    if (conflictRecovered) {
+      existing = saved;
+      if (
+        existing.stripeSubscriptionId &&
+        isActiveStripeSubscription(existing.subscriptionStatus)
+      ) {
+        throw new TaskError(
+          409,
+          "すでに有料プランをご契約中です。プラン変更や解約は「お支払い・解約を管理」から行ってください。",
+        );
+      }
+    }
   }
 
   const urls = billingReturnUrls(origin, returnTarget);
@@ -621,13 +640,23 @@ export async function updateBoardSubscription(
       ),
     db
       .insert(boardPlan)
-      .values({
-        boardId: actor.boardId,
-        planId: planCols.planId,
-        tier: planCols.tier,
-        planTier: planCols.planTier,
-        updatedAt: now,
-      })
+      .select(
+        db
+          .select({
+            boardId: boardBilling.boardId,
+            planId: sql<typeof planCols.planId>`${planCols.planId}`.as("plan_id"),
+            tier: sql<typeof planCols.tier>`${planCols.tier}`.as("tier"),
+            planTier: sql<typeof planCols.planTier>`${planCols.planTier}`.as("plan_tier"),
+            updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+          })
+          .from(boardBilling)
+          .where(
+            and(
+              eq(boardBilling.boardId, actor.boardId),
+              eq(boardBilling.stripeSubscriptionId, existing.stripeSubscriptionId),
+            ),
+          ),
+      )
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
@@ -1077,20 +1106,24 @@ export async function reconcileBillingSubscriptions(
     Math.trunc(options.staleAfterMs ?? defaultReconcileStaleMs),
   );
   const staleBefore = new Date(now.getTime() - staleAfterMs);
+  const urgentStaleBefore = new Date(
+    now.getTime() - Math.min(staleAfterMs, 5 * 60_000),
+  );
 
   const urgentCondition = or(
     and(
-      inArray(boardBilling.subscriptionStatus, activeStripeStatuses),
+      lte(boardBilling.updatedAt, urgentStaleBefore),
       or(
-        isNull(boardBilling.currentPeriodEnd),
-        lte(boardBilling.currentPeriodEnd, now),
+        and(
+          inArray(boardBilling.subscriptionStatus, activeStripeStatuses),
+          or(
+            isNull(boardBilling.currentPeriodEnd),
+            lte(boardBilling.currentPeriodEnd, now),
+          ),
+        ),
+        inArray(boardBilling.subscriptionStatus, ["past_due", "incomplete"]),
       ),
     ),
-    inArray(boardBilling.subscriptionStatus, [
-      "past_due",
-      "incomplete",
-      "unpaid",
-    ]),
     and(
       eq(userRestriction.kind, "withdrawn"),
       inArray(boardBilling.subscriptionStatus, activeStripeStatuses),
@@ -1459,6 +1492,15 @@ export async function processStripeWebhook(
       ? new Date(subscription.currentPeriodEndMs)
       : null;
 
+  const notSuperseded = isActiveStripeSubscription(effectiveStatus)
+    ? sql`1 = 1`
+    : or(
+        isNull(boardBilling.stripeSubscriptionId),
+        eq(boardBilling.stripeSubscriptionId, subscription.id),
+        isNull(boardBilling.subscriptionStatus),
+        sql`${boardBilling.subscriptionStatus} NOT IN (${sql.join(activeStripeStatuses.map((s) => sql`${s}`), sql`, `)})`,
+      );
+
   await db.batch([
     db
       .insert(stripeWebhookEvent)
@@ -1491,17 +1533,28 @@ export async function processStripeWebhook(
           lastEventCreated: eventCreated,
           updatedAt: now,
         },
-        setWhere: sql`${boardBilling.lastEventCreated} <= ${eventCreated}`,
+        setWhere: and(sql`${boardBilling.lastEventCreated} <= ${eventCreated}`, notSuperseded),
       }),
     db
       .insert(boardPlan)
-      .values({
-        boardId: target.boardId,
-        planId: planCols.planId,
-        tier: planCols.tier,
-        planTier: planCols.planTier,
-        updatedAt: now,
-      })
+      .select(
+        db
+          .select({
+            boardId: boardBilling.boardId,
+            planId: sql<typeof planCols.planId>`${planCols.planId}`.as("plan_id"),
+            tier: sql<typeof planCols.tier>`${planCols.tier}`.as("tier"),
+            planTier: sql<typeof planCols.planTier>`${planCols.planTier}`.as("plan_tier"),
+            updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+          })
+          .from(boardBilling)
+          .where(
+            and(
+              eq(boardBilling.boardId, target.boardId),
+              eq(boardBilling.stripeSubscriptionId, subscription.id),
+              lte(boardBilling.lastEventCreated, eventCreated),
+            ),
+          ),
+      )
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
@@ -1510,7 +1563,6 @@ export async function processStripeWebhook(
           planTier: planCols.planTier,
           updatedAt: now,
         },
-        setWhere: sql`coalesce((SELECT last_event_created FROM board_billing WHERE board_id = ${target.boardId}), 0) <= ${eventCreated}`,
       }),
   ]);
 
@@ -1519,6 +1571,50 @@ export async function processStripeWebhook(
     boardId: target.boardId,
     planId: nextPlanId,
   };
+}
+
+export const MAX_STRIPE_WEBHOOK_BODY_BYTES = 1_048_576;
+
+export async function readStripeWebhookRequest(
+  request: Request,
+  env: BillingEnv,
+  maxBytes = MAX_STRIPE_WEBHOOK_BODY_BYTES,
+): Promise<{ rawBody: string; signature: string }> {
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(503, "決済連携が有効ではありません。");
+  }
+  const signature = request.headers.get("stripe-signature");
+  if (!signature || !signature.trim()) {
+    throw new TaskError(400, "署名の検証に失敗しました。");
+  }
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new TaskError(413, "リクエストが大きすぎます。");
+  }
+  if (!request.body) {
+    return { rawBody: "", signature };
+  }
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let total = 0;
+  let rawBody = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new TaskError(413, "リクエストが大きすぎます。");
+      }
+      rawBody += decoder.decode(value, { stream: true });
+    }
+    rawBody += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return { rawBody, signature };
 }
 
 // Cancels any active Stripe subscription owned by a withdrawing user and resets their board to Free.
@@ -1544,6 +1640,12 @@ export async function cancelBoardSubscriptionForUser(
   }
 
   const resolved = resolveBillingConfig(env);
+  if (resolved.mode === "unavailable") {
+    throw new TaskError(
+      503,
+      "決済サービスとの連携設定を確認できないため解約を完了できませんでした。しばらくしてからもう一度お試しください。",
+    );
+  }
   if (resolved.mode === "stripe") {
     await cancelSubscription(
       resolved.config,

@@ -103,6 +103,7 @@ function migrationSteps() {
     ["0078_intro_terms", read("0078_intro_terms.sql")],
     ["0079_live_voice_duration_quota", read("0079_live_voice_duration_quota.sql")],
     ["0080_schedule_step_starts", read("0080_schedule_step_starts.sql")],
+    ["0081_notification_preference_updated_at", read("0081_notification_preference_updated_at.sql")],
   ];
   return cachedSteps;
 }

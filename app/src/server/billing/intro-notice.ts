@@ -33,6 +33,7 @@ export async function deliverIntroNotices(
   const due = and(
     eq(billing.paidOffer, "intro"),
     isNotNull(billing.stripeSubscriptionId),
+    isNotNull(billing.stripePriceId),
     inArray(billing.subscriptionStatus, activeStripeStatuses),
     eq(billing.cancelAtPeriodEnd, false),
     isNull(billing.introNoticeSentAt),
