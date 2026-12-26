@@ -227,7 +227,8 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await installLiveVoiceMocks(page);
   await enableLiveVoiceRoutes(page);
-  await login(page, "live-voice-mobile@example.test");
+  await page.clock.install();
+  await login(page, `live-voice-mobile-${test.info().repeatEachIndex}@example.test`);
   await page.evaluate(() => sessionStorage.clear());
 
   const orb = page.locator("nav .home-icon");
@@ -250,10 +251,13 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
 
   // Stage 1 (460ms) -> dialog opens with Live charge badge -> Android contextmenu & modal pointercancel -> Stage 2 (+420ms) -> hands-free Live confirm.
   const cdp = await page.context().newCDPSession(page);
+  // Keep the short-lived badge on screen while Playwright inspects it, even on busy runners.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [{ x, y }],
   });
+  await page.clock.runFor(460);
 
   const dialog = page.locator(".hayate-ask[open]");
   await expect(dialog).toBeVisible({ timeout: 3000 });
@@ -273,8 +277,12 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   expect(androidGuard.contextmenuPrevented).toBe(true);
 
   const stage = dialog.locator(".hayate-live-stage");
+  await page.clock.runFor(419);
+  await expect(chargeBadge).toBeVisible();
+  await page.clock.runFor(1);
   await expect(stage).toBeVisible({ timeout: 3000 });
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
+  await page.clock.resume();
   await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大1分（AI利用枠 2回分消費）");
   if (captureEvidence) {
     await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-free-mobile-390.png" });
