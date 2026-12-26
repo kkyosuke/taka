@@ -248,6 +248,27 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       background:var(--surface); color:var(--soft); border-color:var(--edge);
     }
     & #page-notices #todo-notices a { color:var(--accent); }
+    & #morning-report {
+      background:linear-gradient(145deg,#162a4b 58%,#28344f);
+      color:var(--bright);
+      border-color:#425a82;
+      box-shadow:0 8px 28px rgba(4, 12, 28, 0.36);
+    }
+    & #morning-report::before { background:#f0b429; }
+    & #morning-report b { color:#8ec5ff; }
+    & #morning-report small { color:var(--soft); }
+    & #morning-report .hayate-answer a { color:var(--accent); }
+    & #morning-report .morning-actions [data-morning-dismiss] { background:#26489c; color:#ffffff; }
+    & .notice-kind.morning { color:#ffe08a; background:#3f3016; border-color:#755925; }
+    & .notice-kind.ready { color:#82e8c7; background:#103d3c; border-color:#246c66; }
+    & .notice-kind.stalled { color:#ffd394; background:#473018; border-color:#7c562c; }
+    & .notice-kind.learning { color:#ddd6fe; background:#32215c; border-color:#5e449e; }
+    & .notice-kind.learning-applied { color:#bfdbfe; background:#193566; border-color:#355e9e; }
+    & .notice-kind-sub { color:#c7daf5; background:#1c3154; border-color:#35507c; }
+    & #page-notices #todo-notices li[data-notice-kind="dependency"] { --notice-accent:#34d399; }
+    & #page-notices #todo-notices li[data-notice-kind="stalled"] { --notice-accent:#fbbf24; }
+    & #page-notices #todo-notices li[data-notice-kind="instruction_proposal"] { --notice-accent:#a78bfa; }
+    & #page-notices #todo-notices li[data-notice-kind="instruction_auto_applied"] { --notice-accent:#60a5fa; }
     & #cards .mine .task-message, & #cards .mine .task-message a { color:var(--ink); }
     & nav .home, & nav a[aria-current=page] { background:transparent; }
     & #cards {

@@ -1,12 +1,25 @@
 function morningText(data) {
   const groups = hayateGroups(data);
   const scheduled = groups["今日の定期タスク"];
+  const esc = typeof escapeHtml === "function"
+    ? escapeHtml
+    : (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const morningLinks = (items) => typeof hayateLinks === "function"
+    ? hayateLinks(items)
+    : items.map((t) => `<a href="#tasks/${encodeURIComponent(t.id)}"><span>#${Number(t.number) || ""}</span><strong>${esc(t.title)}</strong><span>›</span></a>`).join("");
   function line(label, items, message) {
-    return items.length ? `<details><summary>${message}</summary><div class="hayate-answer">${hayateLinks(items)}</div></details>`
+    return items.length ? `<details><summary>${message}</summary><div class="hayate-answer">${morningLinks(items)}</div></details>`
       : `<p>${label}はありません。</p>`;
   }
   const done = groups["昨夜の完了"], decisions = groups["判断待ち"], idle = groups["AIの停滞"];
-  return `<strong>おはようございます！</strong>
+  const sunPath = "M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z";
+  const sunIcon = typeof icon === "function"
+    ? icon(sunPath)
+    : `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${sunPath}"/></svg>`;
+  return `<div class="morning-head">
+      <span class="notice-kind morning" data-notice-type="morning">${sunIcon}<span>朝の報告</span></span>
+      <strong>おはようございます！</strong>
+    </div>
     ${line("昨夜の完了",done,`昨夜は <b>${done.length}件</b> の仕事が完了しました。`)}
     ${line("判断待ち",decisions,`あなたの判断が必要な仕事は <b>${decisions.length}件</b> です。`)}
     ${line("AIの停滞",idle,`<b>${idle.length}件</b>、AIの作業が停滞しています。`)}
@@ -21,6 +34,7 @@ function showMorning(data, refreshNotices) {
     panel.id = "morning-report";
     $("#notice-page-list").prepend(panel);
   }
+  panel.dataset.noticeKind = "morning";
   panel.hidden = true;
   if (!data?.boardId || !data.tasks.length) return;
   const start = Date.parse(data.today + "T00:00:00+09:00");

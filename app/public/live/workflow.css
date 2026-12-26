@@ -140,8 +140,10 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .drawing-actions button { flex:1; }
 .drawing p { margin:8px 0 0; font-size:13px; line-height:1.6; }
 .drawing p:empty { display:none; }
-#morning-report { margin:14px auto 24px; max-width:560px; padding:20px; background:linear-gradient(135deg,#fff 65%,#fff5d3); color:#172d55; border-radius:20px; box-shadow:0 6px 30px #184fb11a; }
-#morning-report strong { font-size:18px; }
+#morning-report { position:relative; margin:14px auto 24px; max-width:560px; padding:18px 20px 20px 24px; background:linear-gradient(135deg,#fff 65%,#fff5d3); color:#172d55; border:1px solid #eed28e; border-radius:20px; box-shadow:0 6px 30px #184fb11a; }
+#morning-report::before { content:""; position:absolute; left:10px; top:18px; bottom:18px; width:3.5px; border-radius:999px; background:#d98208; }
+#morning-report .morning-head { display:flex; flex-direction:column; align-items:flex-start; gap:8px; margin-bottom:10px; }
+#morning-report strong { display:block; font-size:18px; line-height:1.35; }
 #morning-report :is(p,summary),.hayate-answer summary { font-size:14px; margin:10px 0; }
 #morning-report summary { cursor:pointer; }
 #morning-report b { color:#224bbb; }
