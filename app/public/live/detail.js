@@ -128,8 +128,10 @@ async function openTask(row, origin) {
     const renderMessage = await loadTaskMessageRenderer([
       task.description,
       task.message,
+      task.structuredReport?.details,
       task.ownerCompletionNote,
       ...task.events.map((event) => event.body),
+      ...task.events.map((event) => event.structuredReport?.details),
     ]);
     if (request !== detailRequest || hash !== location.hash || !detailIsOpen())
       return;

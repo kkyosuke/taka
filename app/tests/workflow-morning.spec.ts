@@ -21,6 +21,7 @@ test("朝の報告から判断待ちの内訳を確認し、その日は閉じ�
   await expect(panel).toContainText("判断が必要");
   await panel.locator("summary").first().click();
   await expect(panel.locator("a")).toContainText("イベントの会場を確認");
+  await expect(panel.locator(".hayate-pick")).toHaveCount(0);
   await capture(page,"morning");
   const badge = page.locator("#mobile-notice-count");
   const unread = Number(await badge.textContent());

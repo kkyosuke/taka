@@ -4,9 +4,8 @@ function morningText(data) {
   const esc = typeof escapeHtml === "function"
     ? escapeHtml
     : (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const morningLinks = (items) => typeof hayateLinks === "function"
-    ? hayateLinks(items)
-    : items.map((t) => `<a href="#tasks/${encodeURIComponent(t.id)}"><span>#${Number(t.number) || ""}</span><strong>${esc(t.title)}</strong><span>›</span></a>`).join("");
+  const morningLinks = (items) =>
+    items.map((t) => `<a href="#tasks/${encodeURIComponent(t.id)}"><span>#${Number(t.number) || ""}</span><strong>${esc(t.title)}</strong><span>›</span></a>`).join("");
   function line(label, items, message) {
     return items.length ? `<details><summary>${message}</summary><div class="hayate-answer">${morningLinks(items)}</div></details>`
       : `<p>${label}はありません。</p>`;

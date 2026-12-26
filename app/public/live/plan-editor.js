@@ -82,7 +82,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       }
     }
     const keepUnlistedHuman = Boolean(
-      plan && plan.assignedToOwner && proj?.id === (plan.projectId ?? null) &&
+      plan && plan.assignedToOwner && (proj?.id ?? null) === (plan.projectId ?? null) &&
       currentAssignee && !list.some((a) => a.id === currentAssignee),
     );
     if (keepUnlistedHuman) {
@@ -93,7 +93,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     }
     const deletedCurrentAgent = Boolean(
       plan && !plan.assignedToOwner && currentAssignee &&
-      proj?.id === plan.projectId &&
+      (proj?.id ?? null) === (plan.projectId ?? null) &&
       !boardAgents.some((a) => a.id === currentAssignee),
     );
     if (deletedCurrentAgent) {
