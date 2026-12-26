@@ -28,7 +28,7 @@ test("お知らせ画面は5種別すべてのバッジ（朝の報告・AIへ�
     "種別ラベルバッジ全体を aria-hidden にしない",
   );
 
-  // 3) デスクトップでも .notice-kind を隠さず、全5種別の配色と左アクセントバーを持つ
+  // 3) デスクトップでも .notice-kind を隠さず、全5種別の配色を保ち、左端の色帯は設けない
   assert.doesNotMatch(
     boardCss,
     /#todo-notices\s+\.notice-kind\s*\{\s*display:\s*none/,
@@ -38,9 +38,6 @@ test("お知らせ画面は5種別すべてのバッジ（朝の報告・AIへ�
     assert.match(boardCss, new RegExp(`\\.notice-kind\\.${tone}(?![\\w-])`));
     assert.match(ambienceCss, new RegExp(`& \\.notice-kind\\.${tone}(?![\\w-])`));
   }
-  for (const kind of ["dependency", "stalled", "instruction_proposal", "instruction_auto_applied"]) {
-    assert.match(boardCss, new RegExp(`#todo-notices li\\[data-notice-kind="${kind}"\\]`));
-    assert.match(ambienceCss, new RegExp(`#page-notices #todo-notices li\\[data-notice-kind="${kind}"\\]`));
-  }
+  assert.doesNotMatch(boardCss + ambienceCss + workflowCss, /--notice-accent|(?:#morning-report|#todo-notices li)::before/);
   assert.match(ambienceCss, /& #morning-report\s*\{/);
 });

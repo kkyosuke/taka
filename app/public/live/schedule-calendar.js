@@ -893,7 +893,7 @@
     );
   }
 
-  function mount() {
+  function mount(options) {
     if (typeof document === "undefined" || !document.body?.hasAttribute("data-authenticated")) return;
     const page = document.getElementById("page-schedules");
     const titleEl = page?.querySelector(":scope > .title");
@@ -936,7 +936,13 @@
     }
 
     renderCalendar();
-    if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7));
+    const shouldLoad =
+      options?.load !== undefined
+        ? Boolean(options.load)
+        : typeof location === "undefined" ||
+          location.hash === "#schedules" ||
+          location.hash.startsWith("#schedules/");
+    if (viewMode === "calendar" && shouldLoad) void ensureMonthLoaded(selectedDate.slice(0, 7));
   }
 
   const api = {
@@ -965,7 +971,7 @@
       mount();
       window.addEventListener("hashchange", () => {
         if (location.hash === "#schedules") {
-          mount();
+          mount({ load: false });
           if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
         }
       });

@@ -2,8 +2,6 @@ export default {
   files: {
     boardCss: "public/live/board.css",
     projectChoiceCss: "public/live/project-choice.css",
-    workflowCss: "public/live/workflow.css",
-    boardTs: "src/ui/board.ts",
     dependencyGraph: "../docs/mockups/dependencygraph.js",
     dependencies: "../docs/mockups/dependencies.js",
     queue: "public/live/queue.js",

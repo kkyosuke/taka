@@ -174,27 +174,60 @@
       applyHandedness("right");
     }
 
-    const scan = () => {
-      for (const dialog of document.querySelectorAll("dialog")) {
-        if (isEligibleSheet(dialog)) {
-          attachSheetBehavior(dialog);
-          if (dialog.open && matchMedia("(max-width: 800px)").matches) {
-            dialog.toggleAttribute("data-mobile-sheet", true);
-            dialog.style.removeProperty("left");
-            dialog.style.removeProperty("top");
-            if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle, .artifact-sheet-handle")) {
-              const handle = document.createElement("div");
-              handle.className = "taka-sheet-handle";
-              handle.setAttribute("aria-hidden", "true");
-              handle.innerHTML = "<span></span>";
-              dialog.prepend(handle);
-            }
-          }
+    const syncDialog = (dialog, mobile) => {
+      if (!isEligibleSheet(dialog)) return;
+      attachSheetBehavior(dialog);
+      if (dialog.open && mobile.matches) {
+        dialog.toggleAttribute("data-mobile-sheet", true);
+        dialog.style.removeProperty("left");
+        dialog.style.removeProperty("top");
+        if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle, .artifact-sheet-handle")) {
+          const handle = document.createElement("div");
+          handle.className = "taka-sheet-handle";
+          handle.setAttribute("aria-hidden", "true");
+          handle.innerHTML = "<span></span>";
+          dialog.prepend(handle);
         }
       }
     };
 
-    const observer = new MutationObserver(() => scan());
+    const scan = () => {
+      const { mobile } = getMediaQueries();
+      for (const dialog of document.querySelectorAll("dialog")) {
+        syncDialog(dialog, mobile);
+      }
+    };
+
+    const observer = new MutationObserver((records) => {
+      let dialogs = null;
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.target?.tagName === "DIALOG") {
+            dialogs ??= new Set();
+            dialogs.add(record.target);
+          }
+          continue;
+        }
+        if (record.type === "childList" && record.addedNodes?.length) {
+          for (const node of record.addedNodes) {
+            if (node?.nodeType !== 1) continue;
+            if (node.tagName === "DIALOG") {
+              dialogs ??= new Set();
+              dialogs.add(node);
+            }
+            if (typeof node.querySelectorAll === "function") {
+              for (const dialog of node.querySelectorAll("dialog")) {
+                dialogs ??= new Set();
+                dialogs.add(dialog);
+              }
+            }
+          }
+        }
+      }
+      if (!dialogs) return;
+      const { mobile } = getMediaQueries();
+      for (const dialog of dialogs) syncDialog(dialog, mobile);
+    });
     observer.observe(document.body, {
       childList: true,
       subtree: true,

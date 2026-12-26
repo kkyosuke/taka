@@ -356,12 +356,19 @@ test("見送った画像は別の案で上スワイプしても共有されな�
   expect(uploads).toEqual(["配布資料.png"]);
   await expect(chat.getByText("画像をタスクに添付しました。")).toBeVisible();
   await saved.click();
+  await expect(page.locator("#w-title")).toHaveText("配布資料を点検する");
+  await page.getByRole("button", { name: "チャットに戻る" }).click();
+  await expect(saved).toBeFocused();
+  await expect(chat.locator(".hayate-attach-list")).toHaveText("会場案内.png");
+  expect(uploads).toEqual(["配布資料.png"]);
+  const closeChat = chat.locator('header button[aria-label="閉じる"]');
+  await closeChat.click();
   await page.getByRole("button",{name:"編集に戻る"}).click();
   await expect(chat.locator(".hayate-attach-list")).toHaveText("会場案内.png");
-  await saved.click();
+  await closeChat.click();
   await page.getByRole("button",{name:"破棄して閉じる"}).click();
   await expect(chat).toHaveCount(0);
-  await expect(page.locator("#w-title")).toHaveText("配布資料を点検する");
+  await expect(page.locator("#w02")).toBeHidden();
 });
 
 test("判断を選んで上に引くと確定内容が分かり、戻すと選択を維持する", async ({page})=>{

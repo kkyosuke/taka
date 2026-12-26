@@ -384,7 +384,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     jumpBtn.querySelector("span").textContent = label;
     jumpBtn.onclick = () => {
       closeModal(true);
-      onNavigate(hash);
+      onNavigate(hash, originEl);
     };
   }
 

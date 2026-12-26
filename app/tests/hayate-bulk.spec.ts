@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { openHayate } from "./hayate-quick";
 import { call, stubHayate } from "./hayate-provider";
 import { capture, setup } from "./workflow";
 
 test.use({ reducedMotion: "reduce", hasTouch: true });
 
-for (const width of [390, 1280]) {
+for (const width of [390, 1280, 320]) {
   test("質問案を編集してから2件を選択し、担当変更で競合した1件だけ再確認する " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
+    await seedDisplay(page, width === 320 ? { theme: "dark", textSize: "largest" } : { theme: "light" });
     const { api, origin, agent } = await setup(page, "bulk-" + width);
     const create = async (title:string) => (await page.request.post("/api/tasks/requests", {
       headers: { origin }, data: { title, requestId: crypto.randomUUID() },
@@ -37,7 +39,18 @@ for (const width of [390, 1280]) {
     await expect(chat.locator(".hayate-result[aria-current]")).toHaveCount(2);
     for (const item of await chat.locator(".hayate-context-inline [data-pinned]").all())
       await expect(item).toBeInViewport({ratio:1});
+    await expect(pick(1)).toHaveText("解除");
+    await expect(pick(1)).toHaveAttribute("aria-pressed", "true");
+    for (const row of await chat.locator(".hayate-result[aria-current]").all()) {
+      await expect(row).not.toHaveCSS("box-shadow", /inset/);
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     await capture(page,"selected-" + width);
+    const selected = chat.locator(".hayate-result[aria-current]").first();
+    await selected.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(selected).toBeFocused();
+    await expect(selected).not.toHaveCSS("outline-style", "none");
     await chat.locator(".hayate-bulk").tap();
     const box = page.locator(".hayate-bulk-dialog[open]");
     const save = box.getByRole("button",{ name:"2件の担当を変更" });

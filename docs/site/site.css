@@ -1440,7 +1440,6 @@ h2 {
   border-radius: 16px;
   background: #fff;
   border: 1px solid var(--line);
-  border-left: 4px solid #b45309;
   box-shadow: 0 6px 22px rgba(24, 34, 53, 0.05);
   text-align: left;
   scroll-margin-top: 84px;

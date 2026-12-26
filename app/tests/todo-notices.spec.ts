@@ -192,6 +192,9 @@ test("お知らせ画面で朝の報告・AIへの指示の改善・自動更新
     await readable(b);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  for (const row of [page.locator("#morning-report"), page.locator("#todo-notices li").first()]) {
+    expect(await row.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  }
   await capture(page, "notices-types-light-390");
 
   // 2) モバイル ダークモード（390px）

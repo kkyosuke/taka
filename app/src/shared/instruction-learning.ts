@@ -52,7 +52,6 @@ export const instructionLearningProposalStatuses = [
   "auto_applied",
   "reverted",
 ] as const;
-export type InstructionLearningProposalStatus = (typeof instructionLearningProposalStatuses)[number];
 
 export const instructionRevisionSources = [
   "manual",

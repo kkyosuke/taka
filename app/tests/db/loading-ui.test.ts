@@ -89,11 +89,10 @@ test("loading-ui.js の全スケルトンビルダーは非対話・XSS安全・
   assert.doesNotMatch(escaped, /<img\b/);
   assert.match(escaped, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
 
-  // Admin table rows and stat helpers
+  // Admin table rows helper
   const tableRows = String(api.adminTableRows(5, 4));
   assert.equal((tableRows.match(/class="taka-sk-admin-row"/g) ?? []).length, 4);
   assert.equal((tableRows.match(/<td/g) ?? []).length, 20);
-  assert.match(String(api.adminStat()), /taka-sk/);
 });
 
 test("loading-ui.js の setButtonBusy はラベルを保持したまま幅不変のビジー状態を切り替える", () => {

@@ -83,14 +83,16 @@ function installTodoSendSwipe() {
   function move(event) {
     const touch = event.touches[0];
     if (event.touches.length !== 1 || touch.identifier !== swipe.id || !swipe.card.isConnected) return reset();
-    const stillAtEnd = swipe.proposal
-      ? atEnd(swipe.card) && atEnd(swipe.body)
-      : atEnd(document.scrollingElement);
-    const scrollUnchanged = swipe.proposal
-      ? Math.abs(swipe.card.scrollTop - swipe.cardScrollTop) <= 1 &&
-        Math.abs((swipe.body?.scrollTop ?? 0) - swipe.bodyScrollTop) <= 1
-      : Math.abs((document.scrollingElement?.scrollTop ?? 0) - swipe.scrollTop) <= 1;
-    if (!canContinueSendSwipeMove(event.cancelable, stillAtEnd, scrollUnchanged)) return reset();
+    if (!event.cancelable) {
+      const stillAtEnd = swipe.proposal
+        ? atEnd(swipe.card) && atEnd(swipe.body)
+        : atEnd(document.scrollingElement);
+      const scrollUnchanged = swipe.proposal
+        ? Math.abs(swipe.card.scrollTop - swipe.cardScrollTop) <= 1 &&
+          Math.abs((swipe.body?.scrollTop ?? 0) - swipe.bodyScrollTop) <= 1
+        : Math.abs((document.scrollingElement?.scrollTop ?? 0) - swipe.scrollTop) <= 1;
+      if (!canContinueSendSwipeMove(false, stillAtEnd, scrollUnchanged)) return reset();
+    }
     const dx = touch.clientX - swipe.x;
     const up = swipe.y - touch.clientY;
     const state = todoSwipeState(dx, up);

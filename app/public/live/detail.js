@@ -85,12 +85,17 @@ document.querySelector("#w02").addEventListener("click", (event) => {
   }
 });
 async function openTask(row, origin) {
+  const chatDetail = dialog.parentElement?.classList.contains("hayate-task-detail");
+  if (chatDetail) origin = "チャット";
   const request = ++detailRequest;
   const hash = location.hash;
   const same = detailIsOpen() && dialog.dataset.task === row.id;
   let preserveBackFocus = false;
+  const backButton = chatDetail
+    ? `<button type="button" class="w-return w-consult">${actionIcons.back}チャットに戻る</button>`
+    : `<button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>`;
   const back = `<div class="w-context">
-    <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>
+    ${backButton}
     <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}
   </div>`;
   const titleBar = (title) =>
@@ -104,7 +109,7 @@ async function openTask(row, origin) {
       ${back}${titleBar(row.title)}
       ${detailLoading}</div>`;
     dialog.hidden = false;
-    scrollTo(0, 0);
+    if (!chatDetail) scrollTo(0, 0);
   }
   try {
     const task = await liveBoard.api(row.id);
@@ -215,11 +220,11 @@ async function openTask(row, origin) {
       ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
     if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
     const companionName = window.takaCompanion?.current?.name || "ハヤテ";
-    const consultAction = typeof openHayate === "function"
+    const consultAction = !chatDetail && typeof openHayate === "function"
       ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span><span class="w-consult-prefix">${escapeHtml(companionName)}に</span>相談</span></button>`
       : "";
     const loadedBack = `<div class="w-context">
-      <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>
+      ${backButton}
       <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}${consultAction}
     </div>`;
     dialog.innerHTML = `<div class="w-max w-inner">
@@ -294,13 +299,13 @@ async function openTask(row, origin) {
     }
     if (restoreToggle) dialog.querySelector(workToggle)?.focus({ preventScroll: true });
   } catch {
-    if (request !== detailRequest || hash !== location.hash) return;
+    if (request !== detailRequest || hash !== location.hash || !detailIsOpen()) return;
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     dialog.innerHTML = `<div class="w-max w-inner">${back}
       ${titleBar(row.title)}
       <p class="empty" role="alert">履歴を取得できませんでした。</p></div>`;
   }
-  if (document.activeElement === document.body && (preserveBackFocus || !same))
+  if ((document.activeElement === document.body || document.activeElement === dialog.parentElement) && (preserveBackFocus || !same))
     dialog.querySelector(preserveBackFocus ? ".w-return" : "#w-title")?.focus({ preventScroll: true });
 }
 
@@ -571,7 +576,10 @@ function bindTaskActions(task) {
   actions.onclick = async (event) => {
     const command = event.target.closest("button")?.dataset.command;
     if (!command || actions.inert) return;
-    if (command === "child") return liveBoard.edit(null, task.id);
+    if (command === "child") {
+      const modal = dialog.parentElement;
+      return liveBoard.edit(null, task.id, modal?.openTaskDetail ? saved => modal.openTaskDetail(saved.id) : undefined);
+    }
     const executeCommand = async () => {
       try {
         const saved = await liveBoard.api(task.id + "/" + command, "POST", {
@@ -580,6 +588,7 @@ function bindTaskActions(task) {
         const loaded = await liveBoard.syncAfterSave();
         if (dialog.dataset.task !== task.id || !detailIsOpen()) return;
         if (loaded && command === "retry") {
+          if (dialog.parentElement?.openTaskDetail) return dialog.parentElement.openTaskDetail(saved.id);
           history.pushState({}, "", link(saved, "tasks"));
           route();
         }
