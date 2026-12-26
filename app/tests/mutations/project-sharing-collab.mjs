@@ -28,7 +28,7 @@ export default {
     ["notices", "const editProjects = shared.filter((s) => canEditProjectTasks(s.role) && s.showInTodo);", "const editProjects = shared.filter((s) => canEditProjectTasks(s.role));"],
     ["notices", "const manageProjects = shared.filter((s) => canManageProject(s.role) && s.showInTodo);", "const manageProjects = shared.filter((s) => canEditProjectTasks(s.role) && s.showInTodo);"],
     ["projects", "sharedManageGuard = projectAccessExistsSql(actor.userId, targetBoardId, id, \"manage\");", "sharedManageGuard = projectAccessExistsSql(actor.userId, targetBoardId, id, \"edit\");"],
-    ["schedules", "if (effectiveSharedScope && projectId !== effectiveSharedScope.projectId) forbidden();", "if (false) forbidden();"],
+    ["schedules", "if (sharedProjectScope && effectiveProjectId !== sharedProjectScope.projectId) forbidden();", "if (false) forbidden();"],
     ["schedules", "if (sharedProjectScope && assignee === \"owner\" && !requestedUserId) forbidden();", "if (false) forbidden();"],
     ["attachments", "if (!canEditProjectTasks(taskAccess.role)) forbidden();", "if (false) forbidden();"],
     ["duplicates", "const projectScope = shared ? taskAccess.projectId! : undefined;", "const projectScope = undefined;"],

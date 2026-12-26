@@ -2,7 +2,7 @@ import { observeJob } from "@/server/health";
 import { rejectCron } from "@/server/cron";
 import { getTaskDatabase } from "@/lib/auth";
 import { generateDay } from "@/server/schedules/service";
-import { jstDate } from "@/server/schedules/clock";
+import { sweepDateStatus } from "@/server/schedules/clock";
 import {
   bad,
   fields,
@@ -20,12 +20,11 @@ export async function POST(request: Request) {
   try {
     const body = await parseBody(request);
     fields(body, "date", "cursor");
-    const date = value(body.date, 10);
     const now = new Date();
-    if (date > jstDate(now)) bad();
+    const { date, today: isToday } = sweepDateStatus(body.date, now);
     const cursor = body.cursor === undefined ? undefined : value(body.cursor, 128);
     if (cursor !== undefined && !/^[a-z0-9-]+$/i.test(cursor)) bad();
-    today = date === jstDate(now);
+    today = isToday;
     const result = await generateDay(getTaskDatabase(), date, now, cursor);
     if (today) await observeJob(getTaskDatabase, "schedules", result.written, result.failed, {more:result.nextCursor !== null,continuation:cursor !== undefined});
     // Old workers must not report a partial sweep as successful during a rollout.

@@ -1556,6 +1556,24 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
       : {}),
   }));
 
+  const visibleSharedTaskIds = new Map<string, Set<string>>();
+  for (const row of sharedTaskRows) {
+    if (!row.projectId) continue;
+    let set = visibleSharedTaskIds.get(row.projectId);
+    if (!set) {
+      set = new Set<string>();
+      visibleSharedTaskIds.set(row.projectId, set);
+    }
+    set.add(row.id);
+  }
+  const activeScheduleMemberKeys = new Set<string>();
+  if (membersByProject) {
+    const boardByProject = new Map(collaborativeSpecs.map((c) => [c.projectId, c.boardId]));
+    for (const [projId, list] of membersByProject) {
+      const projBoardId = boardByProject.get(projId) ?? boardId;
+      for (const m of list) activeScheduleMemberKeys.add(`${projBoardId}:${projId}:${m.userId}`);
+    }
+  }
   const schedules = summarizeScheduleRows(
     scheduleRows,
     undefined,
@@ -1565,6 +1583,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     actor.userId,
     knownNames,
     sharedOwnerNames,
+    visibleSharedTaskIds,
+    activeScheduleMemberKeys,
   );
   const sharedBoardByProject = new Map(sharedAccess.map((s) => [s.projectId, s.boardId]));
   return {
