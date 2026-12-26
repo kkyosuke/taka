@@ -13,16 +13,21 @@ async function dispatchPinch(
   page: import("@playwright/test").Page,
   startDist: number,
   endDist: number,
+  yRatio = 0.72,
 ) {
   await page.evaluate(
-    ({ d0, d1 }) => {
+    ({ d0, d1, ratio }) => {
       const stage = document.querySelector("[data-calendar-stage]");
       if (!stage) throw new Error("missing calendar stage");
       const rect = stage.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
-      const cy = rect.top + Math.min(120, rect.height / 2);
+      const cy = rect.top + rect.height * ratio;
+      const hit = document.elementFromPoint(cx, cy);
+      if (!hit || !hit.closest("[data-calendar-stage]")) {
+        throw new Error(`pinch point (${cx.toFixed(1)}, ${cy.toFixed(1)}) is outside [data-calendar-stage]`);
+      }
       const mkTouch = (id: number, x: number, y: number) =>
-        new Touch({ identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y });
+        new Touch({ identifier: id, target: hit, clientX: x, clientY: y, pageX: x, pageY: y });
       const fire = (type: string, touches: Touch[]) => {
         const ev = new TouchEvent(type, {
           bubbles: true,
@@ -31,7 +36,7 @@ async function dispatchPinch(
           targetTouches: touches,
           changedTouches: touches,
         });
-        stage.dispatchEvent(ev);
+        hit.dispatchEvent(ev);
       };
       const tStart = [mkTouch(1, cx - d0 / 2, cy), mkTouch(2, cx + d0 / 2, cy)];
       const tMove = [mkTouch(1, cx - d1 / 2, cy), mkTouch(2, cx + d1 / 2, cy)];
@@ -39,11 +44,11 @@ async function dispatchPinch(
       fire("touchmove", tMove);
       fire("touchend", []);
     },
-    { d0: startDist, d1: endDist },
+    { d0: startDist, d1: endDist, ratio: yRatio },
   );
 }
 
-test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡大縮小（月⇄週⇄日タイムライン）・毎時まとめ・選択日からの予定追加・PC 2 カラム表示が動作する", async ({
+test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡大縮小（月⇄週⇄日タイムライン）・統一カードサイズ・毎時まとめ・選択日からの予定追加・PC 2 カラム表示が動作する", async ({
   page,
 }) => {
   const { agent, origin } = await setup(page, "schedule-calendar");
@@ -117,6 +122,11 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
     await expect(cell).toBeVisible();
     await cell.click();
   };
+  const stageBox = async () => {
+    const box = await page.locator("[data-calendar-stage]").boundingBox();
+    expect(box).toBeTruthy();
+    return box!;
+  };
 
   // Switch to "カレンダー" -> Month grid loads, and choice persists across reload.
   await calBtn.click();
@@ -157,27 +167,54 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   const monthCellBox = await page.locator(".sched-cal-grid .sched-cal-cell").first().boundingBox();
   expect(monthCellBox).toBeTruthy();
   expect(monthCellBox!.height).toBeCloseTo(54, 0);
-  await page.locator(".sched-cal-agenda").scrollIntoViewIfNeeded();
+  const mobileMonthStage = await stageBox();
+  expect(mobileMonthStage.height).toBeCloseTo(404, 0);
+  const lastMonthCellBox = await page.locator(".sched-cal-grid .sched-cal-cell").last().boundingBox();
+  expect(lastMonthCellBox).toBeTruthy();
+  expect(lastMonthCellBox!.y + lastMonthCellBox!.height).toBeLessThanOrEqual(mobileMonthStage.y + mobileMonthStage.height + 1);
+  await page.locator(".sched-cal-stage").scrollIntoViewIfNeeded();
   await capture(page, "schedule-calendar-month-390");
 
-  // Two-finger pinch-out smoothly transitions Month -> Week strip with unified 54px date cells.
-  await dispatchPinch(page, 80, 120);
+  // Two-finger pinch-out from the lower half of the card smoothly transitions Month -> Week with identical stage dimensions.
+  await dispatchPinch(page, 80, 120, 0.72);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
   await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+  const mobileWeekStage = await stageBox();
+  expect(Math.abs(mobileWeekStage.width - mobileMonthStage.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mobileWeekStage.height - mobileMonthStage.height)).toBeLessThanOrEqual(1);
   const weekCells = page.locator(".sched-cal-week-strip .sched-cal-week-day");
   await expect(weekCells).toHaveCount(7);
   const weekCellBox = await weekCells.first().boundingBox();
   expect(weekCellBox).toBeTruthy();
   expect(Math.abs(weekCellBox!.height - monthCellBox!.height)).toBeLessThanOrEqual(1);
+  const weekRows = page.locator(".sched-cal-week-overview .sched-cal-week-row");
+  await expect(weekRows).toHaveCount(7);
+  await expect(page.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`)).toHaveAttribute("aria-current", "date");
+  // Clicking another row in the week overview selects that day, then click back to tomorrow.
+  const otherWeekRow = page.locator(`.sched-cal-week-row:not([data-week-row-date="${tomorrowJst}"])`).first();
+  const otherDate = await otherWeekRow.getAttribute("data-week-row-date");
+  expect(otherDate).toBeTruthy();
+  await otherWeekRow.click();
+  await expect(page.locator(`.sched-cal-week-row[data-week-row-date="${otherDate}"]`)).toHaveAttribute("aria-current", "date");
+  await page.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`).click();
+  await expect(page.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`)).toHaveAttribute("aria-current", "date");
   await expect(page.locator(".sched-cal-event", { hasText: "毎朝ブリーフィング準備" })).toHaveCSS("border-left-width", "0px");
   await expect(projectLabel).toHaveText("店舗運営");
   await capture(page, "schedule-calendar-week-390");
 
-  // Two-finger pinch-out again transitions Week -> Day Timeline with unified 54px top week strip and flat rows.
-  await dispatchPinch(page, 80, 120);
+  // Two-finger pinch-out from the SAME lower-half region transitions Week -> Day Timeline with identical stage dimensions.
+  await page.locator(".sched-cal-stage").scrollIntoViewIfNeeded();
+  await dispatchPinch(page, 80, 120, 0.72);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "day");
   await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+  const mobileDayStage = await stageBox();
+  expect(Math.abs(mobileDayStage.width - mobileMonthStage.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mobileDayStage.height - mobileMonthStage.height)).toBeLessThanOrEqual(1);
   await expect(page.locator(".sched-cal-timeline")).toBeVisible();
+  await expect(page.locator(".sched-cal-day-summary")).toBeHidden();
+  const addDayBtnBox = await page.locator(".sched-cal-add-day").boundingBox();
+  expect(addDayBtnBox).toBeTruthy();
+  expect(addDayBtnBox!.y + addDayBtnBox!.height).toBeLessThanOrEqual(mobileDayStage.y + mobileDayStage.height + 1);
   const dayCells = page.locator(".sched-cal-day-strip .sched-cal-week-day");
   await expect(dayCells).toHaveCount(7);
   const dayCellBox = await dayCells.first().boundingBox();
@@ -194,13 +231,17 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   const expanded = page.locator(".sched-cal-event", { hasText: "毎時システム監視" });
   await expect(expanded.first()).toBeVisible();
   await expect(expanded.locator(".project-label")).toHaveText(Array(24).fill("システム管理"));
+  // Stage height stays locked even when 24 hourly rows expand inside the scrollable timeline.
+  const expandedDayStage = await stageBox();
+  expect(Math.abs(expandedDayStage.height - mobileMonthStage.height)).toBeLessThanOrEqual(1);
   await hourlyToggle.check();
   await expect(page.locator(".sched-cal-hourly-pill")).toHaveCount(1);
 
-  // Pinch back out smoothly: Day -> Week -> Month.
-  await dispatchPinch(page, 120, 80);
+  // Pinch back out smoothly from the same lower-half region: Day -> Week -> Month.
+  await page.locator(".sched-cal-stage").scrollIntoViewIfNeeded();
+  await dispatchPinch(page, 120, 80, 0.72);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
-  await dispatchPinch(page, 120, 80);
+  await dispatchPinch(page, 120, 80, 0.72);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "month");
   await page.locator('button[data-cal-zoom="day"]').click();
 
@@ -212,7 +253,23 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await planDialog.locator("header button").click();
   await expect(planDialog).toHaveCount(0);
 
-  // Dark mode mobile Day Timeline screenshot.
+  // Narrow 320px mobile check: no horizontal overflow and unified card height across Month/Week/Day.
+  await page.setViewportSize({ width: 320, height: 680 });
+  const narrowHeights: number[] = [];
+  for (const mode of ["month", "week", "day"] as const) {
+    await page.locator(`button[data-cal-zoom="${mode}"]`).click();
+    await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", mode);
+    await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+    const box = await stageBox();
+    narrowHeights.push(box.height);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `320px ${mode} should not overflow horizontally`).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(narrowHeights[0] - narrowHeights[1])).toBeLessThanOrEqual(1);
+  expect(Math.abs(narrowHeights[0] - narrowHeights[2])).toBeLessThanOrEqual(1);
+
+  // Dark mode mobile Day Timeline screenshot at 390px.
+  await page.setViewportSize({ width: 390, height: 844 });
   await seedDisplay(page, { theme: "dark" });
   await page.goto("/app?dark#schedules");
   await expect(page.locator("#schedule-calendar")).toBeVisible();
@@ -224,7 +281,7 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await readable(projectLabel);
   await capture(page, "schedule-calendar-day-dark-390");
 
-  // Desktop 1280px 2-column Month + Agenda view & Ctrl+Wheel pinch zoom.
+  // Desktop 1280px 2-column Month/Week/Day view with unified card dimensions & Ctrl+Wheel pinch zoom.
   await seedDisplay(page, { theme: "light" });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app#schedules");
@@ -234,17 +291,40 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await expect(page.locator(".sched-cal-agenda")).toBeVisible();
   await expect(page.locator(".sched-cal-event").first()).toHaveCSS("border-left-width", "0px");
   await expect(projectLabel).toHaveText("店舗運営");
+  const pcMonthStage = await stageBox();
+  expect(pcMonthStage.height).toBeCloseTo(404, 0);
   await capture(page, "schedule-calendar-pc-1280");
 
-  // Ctrl+Wheel zooms smoothly on desktop too (Month -> Week -> Month).
-  await page.evaluate(() => {
-    const stage = document.querySelector("[data-calendar-stage]")!;
-    stage.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: -80, bubbles: true, cancelable: true }));
-  });
+  // Ctrl+Wheel zooms smoothly on desktop across all 3 levels (Month -> Week -> Day -> Week -> Month) with identical card width & height.
+  const wheelZoom = async (deltaY: number) => {
+    await page.evaluate((dy) => {
+      const stage = document.querySelector("[data-calendar-stage]")!;
+      stage.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: dy, bubbles: true, cancelable: true }));
+    }, deltaY);
+  };
+  await wheelZoom(-80);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
-  await page.evaluate(() => {
-    const stage = document.querySelector("[data-calendar-stage]")!;
-    stage.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: 80, bubbles: true, cancelable: true }));
-  });
+  await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+  const pcWeekStage = await stageBox();
+  expect(Math.abs(pcWeekStage.width - pcMonthStage.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pcWeekStage.height - pcMonthStage.height)).toBeLessThanOrEqual(1);
+  await capture(page, "schedule-calendar-pc-week-1280");
+
+  await page.waitForTimeout(280);
+  await wheelZoom(-80);
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "day");
+  await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+  const pcDayStage = await stageBox();
+  expect(Math.abs(pcDayStage.width - pcMonthStage.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pcDayStage.height - pcMonthStage.height)).toBeLessThanOrEqual(1);
+  await expect(page.locator(".sched-cal-day-summary")).toBeVisible();
+  await expect(page.locator(".sched-cal-day-stats")).toContainText("2件");
+  await capture(page, "schedule-calendar-pc-day-1280");
+
+  await page.waitForTimeout(280);
+  await wheelZoom(80);
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
+  await page.waitForTimeout(280);
+  await wheelZoom(80);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "month");
 });

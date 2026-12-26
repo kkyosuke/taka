@@ -419,8 +419,107 @@
       if (typeof editPlan === "function") editPlan(null, seedRuleForDate(selectedDate));
     };
     addBar.append(addBtn);
-    wrap.append(addBar);
-    stage.append(wrap);
+    stage.append(wrap, addBar);
+  }
+
+  function renderWeekOverview(stage, daysMap, today) {
+    const overview = document.createElement("div");
+    overview.className = "sched-cal-week-overview";
+    overview.setAttribute("role", "list");
+    overview.setAttribute("aria-label", "今週の予定一覧");
+    const weekDays = buildWeekDays(selectedDate);
+    for (const wd of weekDays) {
+      const items = daysMap[wd.date] || [];
+      const { regular, hourlyGroups } = groupDayEvents(items, collapseHourly);
+      const total = regular.length + hourlyGroups.length;
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "sched-cal-week-row";
+      row.dataset.weekRowDate = wd.date;
+      if (wd.date === today) row.dataset.today = "true";
+      if (wd.date === selectedDate) row.setAttribute("aria-current", "date");
+
+      const dayEl = document.createElement("span");
+      dayEl.className = "sched-cal-week-row__date";
+      if (wd.isoWeekday === 6) dayEl.classList.add("is-sat");
+      if (wd.isoWeekday === 7) dayEl.classList.add("is-sun");
+      dayEl.textContent = `${wd.month}/${wd.day}（${wd.weekdayLabel}）`;
+
+      const summaryEl = document.createElement("span");
+      summaryEl.className = "sched-cal-week-row__summary";
+      if (total === 0) {
+        summaryEl.classList.add("is-empty");
+        summaryEl.textContent = "予定なし";
+      } else {
+        const parts = [];
+        if (regular.length) {
+          parts.push(`${regular[0].time || "--:--"} ${regular[0].title || "定期タスク"}`);
+        } else if (hourlyGroups.length) {
+          parts.push(`毎時：${hourlyGroups[0].title || "定期タスク"}（${hourlyGroups[0].count}回）`);
+        }
+        if (total > 1) parts.push(`他${total - 1}件`);
+        summaryEl.textContent = parts.join(" · ");
+      }
+
+      const countEl = document.createElement("span");
+      countEl.className = "sched-cal-week-row__count";
+      countEl.textContent = total ? `${total}件` : "—";
+
+      row.append(dayEl, summaryEl, countEl);
+      row.onclick = () => selectDate(wd.date);
+      overview.append(row);
+    }
+    stage.append(overview);
+  }
+
+  function renderDaySummary(container, dayItems) {
+    container.replaceChildren();
+    const { regular, hourlyGroups } = groupDayEvents(dayItems, collapseHourly);
+    const p = parseYmd(selectedDate);
+    const weekday = WEEKDAY_LABELS[isoWeekdayOf(selectedDate) - 1];
+    const head = document.createElement("div");
+    head.className = "sched-cal-agenda__head";
+    const title = document.createElement("h2");
+    title.textContent = p ? `${p.m}月${p.d}日（${weekday}）の概要` : "選択日の概要";
+    head.append(title);
+
+    const completed = regular.filter((item) => item.status === "completed").length;
+    const waiting = regular.filter((item) => item.status === "waiting_for_input").length;
+    const stats = document.createElement("dl");
+    stats.className = "sched-cal-day-stats";
+    const pairs = [
+      ["定期予定", `${regular.length}件`],
+      ["毎時まとめ", `${hourlyGroups.length}件`],
+      ["完了", `${completed}件`],
+      ["確認待ち", `${waiting}件`],
+    ];
+    for (const [label, val] of pairs) {
+      const box = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = val;
+      box.append(dt, dd);
+      stats.append(box);
+    }
+
+    const note = document.createElement("p");
+    note.className = "sched-cal-day-summary__note";
+    note.textContent = "左のタイムラインをスクロールして各時刻の予定を確認できます。Ctrl+ホイールで週・月表示へ切り替えられます。";
+
+    const nav = document.createElement("div");
+    nav.className = "sched-cal-day-summary__nav";
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.textContent = "‹ 前の日";
+    prevBtn.onclick = () => selectDate(shiftDateByZoom(selectedDate, "day", -1));
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.textContent = "次の日 ›";
+    nextBtn.onclick = () => selectDate(shiftDateByZoom(selectedDate, "day", 1));
+    nav.append(prevBtn, nextBtn);
+
+    container.append(head, stats, note, nav);
   }
 
   function renderCalendar() {
@@ -473,6 +572,7 @@
           <div class="sched-cal-pinch-pill" aria-live="polite" hidden></div>
         </div>
         <section class="sched-cal-agenda" aria-label="選択日の定期予定"></section>
+        <aside class="sched-cal-day-summary" aria-label="選択日の概要" hidden></aside>
       </div>
       <p class="sched-cal-hint">2本指ピンチ（PCは Ctrl+ホイール）で 月 ⇄ 週 ⇄ 日 を滑らかに切替</p>`;
 
@@ -491,6 +591,7 @@
 
     const stage = hostEl.querySelector(".sched-cal-stage");
     const agenda = hostEl.querySelector(".sched-cal-agenda");
+    const daySummary = hostEl.querySelector(".sched-cal-day-summary");
     bindPinchZoom(stage);
 
     if (loading && !calendarData) {
@@ -504,8 +605,13 @@
       );
       if (zoom === "day") {
         agenda.hidden = true;
+        daySummary.hidden = false;
+        daySummary.innerHTML = window.takaLoading
+          ? window.takaLoading.scheduleCalendarAgenda("選択日の概要を読み込んでいます…")
+          : "";
       } else {
         agenda.hidden = false;
+        daySummary.hidden = true;
         agenda.innerHTML = window.takaLoading
           ? window.takaLoading.scheduleCalendarAgenda("選択日の予定を読み込んでいます…")
           : "";
@@ -573,6 +679,7 @@
 
     if (zoom === "month") {
       agenda.hidden = false;
+      daySummary.hidden = true;
       const head = buildWeekdayHeader();
       const grid = document.createElement("div");
       grid.className = "sched-cal-grid";
@@ -600,15 +707,22 @@
       renderAgenda(agenda, dayItems);
     } else if (zoom === "week") {
       agenda.hidden = false;
-      stage.append(buildWeekdayHeader(), buildWeekStrip());
+      daySummary.hidden = true;
+      const weekHead = document.createElement("div");
+      weekHead.className = "sched-cal-week-head";
+      weekHead.append(buildWeekdayHeader(), buildWeekStrip());
+      stage.append(weekHead);
+      renderWeekOverview(stage, daysMap, today);
       renderAgenda(agenda, dayItems);
     } else {
       agenda.hidden = true;
+      daySummary.hidden = false;
       const dayStrip = document.createElement("div");
       dayStrip.className = "sched-cal-day-strip";
       dayStrip.append(buildWeekdayHeader(), buildWeekStrip());
       stage.append(dayStrip);
       renderDayTimeline(stage, dayItems);
+      renderDaySummary(daySummary, dayItems);
     }
   }
 
