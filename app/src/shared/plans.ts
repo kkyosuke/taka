@@ -39,6 +39,8 @@ function releaseOffer(percentOff: number): PlanDiscount {
   });
 }
 
+export const introMonths = 6;
+export const introNoticeDays = 30;
 export const releaseDiscount = releaseOffer(30);
 export const releaseHalfPriceDiscount = releaseOffer(50);
 
@@ -148,6 +150,14 @@ export const previousPlanList: readonly PlanDefinition[] = Object.freeze(
   planList.map((plan) =>
     plan.id === "free" ? plan : Object.freeze({ ...plan, ...previousPlanPrices[plan.id] }),
   ),
+);
+
+export const regularPlanList: readonly PlanDefinition[] = Object.freeze(
+  planList.map((plan) => Object.freeze({
+    ...plan,
+    monthlyPriceYen: plan.regularMonthlyPriceYen,
+    discount: null,
+  })),
 );
 
 export function isPlanId(value: unknown): value is PlanId {

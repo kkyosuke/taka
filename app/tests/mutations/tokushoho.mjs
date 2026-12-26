@@ -4,6 +4,8 @@ export default {
     "tokushohoShared": "src/shared/tokushoho.ts",
   },
   cases: [
+    ["tokushohoShared", "${introMonths + 1}か月目", "8か月目"],
+    ["tokushohoShared", "${introNoticeDays}日前", "7日前"],
     ["tokushohoShared", "\"https://kyosuke.dev/about?service=taka#contact\"", "\"https://kyosuke.dev/about#contact\""],
     ["tokushohoShared", "formatPlanPriceYen(plan.monthlyPriceYen)", "\"¥999／月\""],
     ["tokushohoShared", "formatPlanPriceYen(plan.regularMonthlyPriceYen)", "\"¥999／月\""],

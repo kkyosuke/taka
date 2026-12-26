@@ -6,7 +6,7 @@ import type {
 import {
   isPaidPlanId,
   previousPlanList,
-  previousPlanPrices,
+  regularPlanList,
   type PaidPlanId,
   type PlanId,
 } from "../../shared/plans.ts";
@@ -69,16 +69,47 @@ export type BoardBillingSummary = Readonly<{
   hasCustomer: boolean;
   managedByStripe: boolean;
   usesPreviousPricing: boolean;
+  offer: "eligible" | "intro" | "regular" | "continuing";
+  introEndsAt: string | null;
 }>;
+
+type BillingHistory = Pick<typeof boardBilling.$inferSelect,
+  "paidOffer" | "stripeSubscriptionId" | "subscriptionStatus">;
+
+function countsAsPaid(status: StripeSubscriptionStatus | null) {
+  return status !== null && status !== "incomplete" && status !== "incomplete_expired";
+}
+
+function hasPaid(row: BillingHistory | undefined) {
+  // Rows created before this migration have no offer marker. Creating an
+  // abandoned Checkout session (customer only) never consumes the offer.
+  return Boolean(row?.paidOffer || (row?.stripeSubscriptionId && countsAsPaid(row.subscriptionStatus)));
+}
+
+// Only a verified Stripe subscription establishes the offer. Price IDs alone
+// cannot distinguish a pre-existing 30% forever discount from the new offer.
+function offerColumns(config: StripeBillingConfig, sub: StripeSubscriptionObject):
+  Pick<typeof boardBilling.$inferInsert, "paidOffer" | "introEndsAt"> {
+  if (!countsAsPaid(sub.status)) return sub.checkoutOffer === "regular" ? { paidOffer: "regular" } : {};
+  const end = sub.discountEnds?.[config.releaseCouponId];
+  const paidOffer = sub.checkoutOffer ?? (end ? "intro" : "continuing");
+  return {
+    paidOffer,
+    introEndsAt: paidOffer === "intro" && end ? new Date(end) : null,
+  };
+}
 
 export async function getBoardBillingSummary(
   db: TaskDatabase,
   boardId: string,
   env: BillingEnv,
+  now = new Date(),
 ): Promise<BoardBillingSummary> {
   const { mode, config } = resolveBillingConfig(env);
   const [row] = await db
     .select({
+      paidOffer: boardBilling.paidOffer,
+      introEndsAt: boardBilling.introEndsAt,
       stripeCustomerId: boardBilling.stripeCustomerId,
       stripeSubscriptionId: boardBilling.stripeSubscriptionId,
       stripePriceId: boardBilling.stripePriceId,
@@ -91,33 +122,42 @@ export async function getBoardBillingSummary(
 
   const status = row?.subscriptionStatus ?? null;
   const managedByStripe = Boolean(row?.stripeSubscriptionId && isActiveStripeSubscription(status));
+  const usesPreviousPricing = managedByStripe && !!config && isLegacyPriceId(config, row?.stripePriceId);
+  const introEndsAt = managedByStripe && row?.paidOffer === "intro" ? row.introEndsAt : null;
+  const offer = !managedByStripe
+    ? (hasPaid(row) ? "regular" : "eligible")
+    : usesPreviousPricing || !row?.paidOffer || row.paidOffer === "continuing"
+      ? "continuing"
+      : introEndsAt && introEndsAt > now ? "intro" : "regular";
   return {
     mode,
     status,
+    offer,
+    introEndsAt: introEndsAt?.toISOString() ?? null,
     currentPeriodEnd: row?.currentPeriodEnd
       ? row.currentPeriodEnd.toISOString()
       : null,
     cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
     hasCustomer: Boolean(row?.stripeCustomerId),
     managedByStripe,
-    usesPreviousPricing: managedByStripe && !!config && isLegacyPriceId(config, row?.stripePriceId),
+    usesPreviousPricing,
   };
 }
 
 // Use the same prices on first render, refresh, sync and subscription updates.
-export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, env: BillingEnv) {
+export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, env: BillingEnv, now = new Date()) {
   const [overview, billing] = await Promise.all([
     boardPlanOverview(db, boardId),
-    getBoardBillingSummary(db, boardId, env),
+    getBoardBillingSummary(db, boardId, env, now),
   ]);
-  const { plan } = overview;
+  const plans = billing.usesPreviousPricing ? previousPlanList
+    : billing.offer === "regular" ? regularPlanList : overview.plans;
+  const { monthlyPriceYen, regularMonthlyPriceYen, discount } = plans.find(p => p.id === overview.plan.id)!;
   return {
     boardId,
     ...overview,
-    plan: billing.usesPreviousPricing && isPaidPlanId(plan.id)
-      ? { ...plan, ...previousPlanPrices[plan.id] }
-      : plan,
-    plans: billing.usesPreviousPricing ? previousPlanList : overview.plans,
+    plan: { ...overview.plan, monthlyPriceYen, regularMonthlyPriceYen, discount },
+    plans,
     billing,
   };
 }
@@ -188,6 +228,7 @@ export async function createBoardCheckout(
 
   const [existing] = await db
     .select({
+      paidOffer: boardBilling.paidOffer,
       stripeCustomerId: boardBilling.stripeCustomerId,
       stripeSubscriptionId: boardBilling.stripeSubscriptionId,
       subscriptionStatus: boardBilling.subscriptionStatus,
@@ -248,6 +289,10 @@ export async function createBoardCheckout(
             ),
             currentPeriodEnd: sql<Date | null>`NULL`.as("current_period_end"),
             cancelAtPeriodEnd: sql<boolean>`0`.as("cancel_at_period_end"),
+            paidOffer: sql`NULL`.as("paid_offer"),
+            introEndsAt: sql`NULL`.as("intro_ends_at"),
+            introNoticeSentAt: sql`NULL`.as("intro_notice_sent_at"),
+            introNoticeRetryAt: sql`NULL`.as("intro_notice_retry_at"),
             lastEventCreated: sql<number>`0`.as("last_event_created"),
             updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
           })
@@ -275,12 +320,21 @@ export async function createBoardCheckout(
 
   const urls = billingReturnUrls(origin, returnTarget);
   try {
+    // A completed Checkout can arrive at Stripe before its webhook arrives
+    // here. Do not grant a second offer or silently charge more than shown.
+    if (existing?.stripeCustomerId) {
+      const history = await listCustomerSubscriptions(resolved.config, customerId, 20, fetchImpl);
+      if (history.some(sub => isActiveStripeSubscription(sub.status)) ||
+          (!hasPaid(existing) && history.some(sub => countsAsPaid(sub.status)))) {
+        throw new TaskError(409, "契約履歴が更新されています。「最新の状態に同期」してからお申し込みください。");
+      }
+    }
     const url = await createCheckoutSession(
       resolved.config,
       {
         customerId,
         priceId: priceIdForPlan(resolved.config, input.planId),
-        couponId: resolved.config.releaseCouponId,
+        couponId: hasPaid(existing) ? null : resolved.config.releaseCouponId,
         successUrl: urls.successUrl,
         cancelUrl: urls.cancelUrl,
         boardId: actor.boardId,
@@ -459,7 +513,6 @@ export async function updateBoardSubscription(
         resolved.config,
         existing.stripeSubscriptionId,
         fetchImpl,
-        { expandDiscounts: true },
       );
       if (liveSub.customer !== existing.stripeCustomerId) {
         throw new StripeApiError(502, "Stripe subscription customer mismatch");
@@ -585,7 +638,7 @@ export async function updateBoardSubscription(
       }),
   ]);
 
-  return getBoardPlanAndBilling(db, actor.boardId, env);
+  return getBoardPlanAndBilling(db, actor.boardId, env, now);
 }
 
 export async function getBoardBillingInvoices(
@@ -846,10 +899,15 @@ async function reconcileBoardWithStripe(
     Boolean(row.cancelAtPeriodEnd) !== effectiveCancelAtPeriodEnd ||
     currentPlan.id !== nextPlanId;
 
+  // The newest attempt may be incomplete even though a past subscription
+  // was paid and subsequently canceled.
+  const offer = !countsAsPaid(authoritative.status) && subs.some(sub => countsAsPaid(sub.status))
+    ? { paidOffer: "regular" as const, introEndsAt: null }
+    : offerColumns(config, authoritative);
   if (!changed) {
     await db
       .update(boardBilling)
-      .set({ updatedAt: now })
+      .set({ ...offer, updatedAt: now })
       .where(
         and(
           eq(boardBilling.boardId, row.boardId),
@@ -864,6 +922,7 @@ async function reconcileBoardWithStripe(
     db
       .update(boardBilling)
       .set({
+        ...offer,
         stripeSubscriptionId: authoritative.id,
         stripePriceId: authoritative.priceId,
         subscriptionStatus: effectiveStatus,
@@ -976,7 +1035,7 @@ export async function syncBoardBilling(
   }
 
   return {
-    ...(await getBoardPlanAndBilling(db, actor.boardId, env)),
+    ...(await getBoardPlanAndBilling(db, actor.boardId, env, now)),
     synced,
     changed,
   };
@@ -1417,6 +1476,7 @@ export async function processStripeWebhook(
       .values({
         boardId: target.boardId,
         stripeCustomerId: subscription.customer,
+        ...offerColumns(resolved.config, subscription),
         stripeSubscriptionId: subscription.id,
         stripePriceId: subscription.priceId,
         subscriptionStatus: effectiveStatus,
@@ -1429,6 +1489,7 @@ export async function processStripeWebhook(
         target: boardBilling.boardId,
         set: {
           stripeCustomerId: subscription.customer,
+          ...offerColumns(resolved.config, subscription),
           stripeSubscriptionId: subscription.id,
           stripePriceId: subscription.priceId,
           subscriptionStatus: effectiveStatus,

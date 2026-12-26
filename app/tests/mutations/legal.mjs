@@ -1,5 +1,6 @@
 export default {
   files: {
+    "termsV7": "drizzle/0078_intro_terms.sql",
     "pricingTermsV6": "drizzle/0076_plan_pricing_revision.sql",
     "apexLegalV5": "drizzle/0074_apex_legal_revision.sql",
     "billingTermsV4": "drizzle/0067_billing_terms_v4_revision.sql",
@@ -7,6 +8,10 @@ export default {
     "legal": "src/server/legal.ts",
   },
   cases: [
+    ["termsV7", "契約した日から6か月間", "契約した日から7か月間"],
+    ["termsV7", "必要な同意手続きを経て、", ""],
+    ["termsV7", "割引終了の30日前", "割引終了の3日前"],
+    ["termsV7", "再申込には申込時の通常料金", "再申込には旧料金"],
     ["domainMigrate", "    [\"0076_plan_pricing_revision\", read(\"0076_plan_pricing_revision.sql\")],\n", ""],
     ["pricingTermsV6", "30%OFFの特別割引", "50%OFFの特別割引"],
     ["pricingTermsV6", "Premium：月額1,400円", "Premium：月額500円"],

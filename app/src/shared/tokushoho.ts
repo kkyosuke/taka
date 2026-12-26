@@ -1,7 +1,7 @@
 // Single source of truth for the Specified Commercial Transactions Act disclosure (/tokushoho).
 // Keep this module free of ORM/SDK dependencies so server, UI, and tests share one definition.
 
-import { formatPlanPriceYen, hasPlanDiscount, planList, releaseDiscount } from "./plans.ts";
+import { formatPlanPriceYen, hasPlanDiscount, introMonths, introNoticeDays, planList, releaseDiscount } from "./plans.ts";
 
 export const TOKUSHOHO_CONTACT_URL =
   "https://kyosuke.dev/about?service=taka#contact";
@@ -46,11 +46,11 @@ const planPriceLines: readonly string[] = Object.freeze([
     plan.monthlyPriceYen <= 0
       ? `${plan.name}プラン：無料（¥0／月）`
       : hasPlanDiscount(plan) && plan.discount
-        ? `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）（リリース記念特典 ${plan.discount.shortLabel}／通常 ${formatPlanPriceYen(plan.regularMonthlyPriceYen)}）`
+        ? `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）（初回${introMonths}か月 ${plan.discount.shortLabel}／通常 ${formatPlanPriceYen(plan.regularMonthlyPriceYen)}）`
         : `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）`,
   ),
-  `表示価格はすべて消費税込みの月額料金です。リリース記念特典として通常価格から${releaseDiscount.percentOff}%OFFの特別割引（継続適用）が Stripe 決済時に自動適用されます。各プランの利用上限はログイン後の「プラン」画面に表示します。`,
-  "旧料金で有料プランをご契約中の場合は、有料プラン間の変更後も旧料金と割引が続きます。解約後に再度お申し込みの場合は上記の料金が適用されます。",
+  `表示価格はすべて消費税込みの月額料金です。ボードごとの初回有料契約から${introMonths}か月間は通常価格の${releaseDiscount.percentOff}%OFF、${introMonths + 1}か月目から通常料金で自動更新されます。割引終了の${introNoticeDays}日前にメールでお知らせします。各プランの利用上限はログイン後の「プラン」画面に表示します。`,
+  "有料プラン間の変更や解約予約の取り消しで割引期間は延長されません。従来の継続割引は契約中の料金表とともに維持されます。解約成立後の再申込には通常料金が適用されます。",
 ]);
 
 export const tokushohoRows: readonly TokushohoRow[] = Object.freeze([

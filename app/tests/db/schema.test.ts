@@ -7,6 +7,7 @@ import {
   updateInstructionsBatch,
 } from "../../src/server/tasks/instructions.ts";
 import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
+import { deliverIntroNotices } from "../../src/server/billing/intro-notice.ts";
 import { getBoardBillingSummary, processStripeWebhook } from "../../src/server/billing/service.ts";
 import {
   accept,
@@ -452,6 +453,15 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   await accept(legal, "owner", { subject: "owner", terms: 6, privacy: 8, confirmed: ["terms"] });
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 14);
+  const oldTerms6 = await legalDocument(legal, "terms");
+  await migrate(previous, 77, 78);
+  assert.deepEqual(await legalDocument(legal, "terms", 6), oldTerms6);
+  assert.deepEqual(await legalDocument(legal, "privacy"), oldPrivacy8);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.match((await legalDocument(legal, "terms")).body, /6か月間.*7か月目から通常料金/);
+  await accept(legal, "owner", { subject: "owner", terms: 7, privacy: 8, confirmed: ["terms"] });
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 15);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
@@ -2078,7 +2088,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     STRIPE_PRICE_PRO_MONTHLY: "price_d1_pro",
     STRIPE_PRICE_PREMIUM_MONTHLY: "price_d1_premium",
     STRIPE_PRICE_APEX_MONTHLY: "price_d1_apex",
-    STRIPE_RELEASE_COUPON_ID: "coupon_d1_30",
+    STRIPE_INTRO_COUPON_ID: "coupon_d1_30",
   };
   const nowSec = 1_760_000_000;
   const now = new Date(nowSec * 1000);
@@ -2091,7 +2101,8 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     status: "active",
     current_period_end: nowSec + 30 * 86400,
     cancel_at_period_end: false,
-    metadata: { board_id: "b2" },
+    metadata: { board_id: "b2", taka_offer: "intro" },
+    discounts: [{ coupon: env.STRIPE_INTRO_COUPON_ID, end: nowSec + 30 * 86400 }],
     items: { data: [{ price: { id: "price_d1_apex" } }] },
   };
   const body1 = JSON.stringify({
@@ -2111,7 +2122,20 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
   assert.deepEqual(synced, { received: true, boardId: "b2", planId: "apex" });
   const overview = await boardPlanOverview(store, "b2");
   assert.equal(overview.plan.id, "apex");
-  const summary = await getBoardBillingSummary(store, "b2", env);
+  const summary = await getBoardBillingSummary(store, "b2", env, now);
+  assert.equal(summary.offer, "intro");
+  const mail: string[] = [];
+  const notify = () => deliverIntroNotices(store, env, {
+    now, authSchema: "d1", origin: "https://example.test",
+    send: async ({ to, text }) => { mail.push(to + text); },
+  });
+  await exec("UPDATE user SET email_verified=1 WHERE id='u'");
+  assert.equal((await notify()).sent, 0);
+  await exec("UPDATE user SET email_verified=1 WHERE id='v'");
+  assert.equal((await notify()).sent, 1);
+  assert.equal((await notify()).sent, 0);
+  assert.equal(mail.length, 1);
+  assert.match(mail[0], /^billing-v@example\.testApex.*\n.*¥6,000／月/);
   assert.equal(summary.managedByStripe, true);
   assert.equal(summary.status, "active");
 

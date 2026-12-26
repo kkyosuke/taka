@@ -253,7 +253,7 @@ export default {
             ? { STRIPE_LEGACY_PRICE_APEX_MONTHLY: stripe.legacyApexPriceId }
             : {}),
           ...(stripe.releaseCouponId
-            ? { STRIPE_RELEASE_COUPON_ID: stripe.releaseCouponId }
+            ? { STRIPE_INTRO_COUPON_ID: stripe.releaseCouponId }
             : {}),
           ...(stripe.legacyReleaseCouponId
             ? { STRIPE_LEGACY_RELEASE_COUPON_ID: stripe.legacyReleaseCouponId }
@@ -1201,15 +1201,16 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   const stripeCalls = [];
   let redirectNextPortal = true;
   let capturedBoardId = "";
+  const introEnd = Math.floor(Date.now() / 1000) + 182 * 86400;
   let liveSub = {
     id: "sub_worker_1",
     customer: "cus_worker_1",
     status: "active",
     current_period_end: 1_800_000_000,
     cancel_at_period_end: false,
-    metadata: { board_id: "" },
+    metadata: { board_id: "", taka_offer: "intro" },
     items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
-    discounts: [{ coupon: { id: releaseCouponId } }],
+    discounts: [{ coupon: { id: releaseCouponId }, end: introEnd }],
   };
 
   const stripe = {
@@ -1245,6 +1246,8 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
         assert.equal(params.get("customer"), "cus_worker_1");
         assert.equal(params.get("line_items[0][price]"), proPriceId);
         assert.equal(params.get("discounts[0][coupon]"), releaseCouponId);
+        assert.equal(params.get("subscription_data[metadata][taka_offer]"), "intro");
+        assert.match(params.get("custom_text[submit][message]"), /初回6か月.*7か月目.*¥600／月/);
         assert.match(params.get("custom_text[submit][message]") ?? "", /返金は原則行いません/);
         assert.equal(params.get("success_url"), "https://taka.example.org/app?billing=success#plan");
         assert.equal(params.get("cancel_url"), "https://taka.example.org/app?billing=cancel#plan");
@@ -1434,6 +1437,8 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.equal(upgradedPlan.billing.status, "active");
   assert.equal(upgradedPlan.plan.monthlyPriceYen, 420);
   assert.equal(upgradedPlan.plan.discount.percentOff, 30);
+  assert.equal(upgradedPlan.billing.offer, "intro");
+  assert.equal(upgradedPlan.billing.introEndsAt, new Date(introEnd * 1000).toISOString());
 
   // In-app period-end cancel, resume, and Pro -> Premium upgrade on real workerd + D1.
   const canceled = await (

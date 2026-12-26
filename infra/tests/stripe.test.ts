@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
 import { provisionStripe } from "../stripe.ts";
 
-test("Stripe は旧料金を維持し、新規決済に新しい税込 Price と継続 30% OFF を使う", async () => {
+test("Stripe は旧料金を維持し、新規決済に新しい税込 Price と初回6か月の 30% OFF を使う", async () => {
   const resources = new Map<string, Record<string, unknown>>();
   await pulumi.runtime.setMocks({
     newResource({ name, inputs }) {
@@ -26,7 +26,7 @@ test("Stripe は旧料金を維持し、新規決済に新しい税込 Price と
           "taka-price-pro-monthly-v3", "taka-price-premium-monthly-v3", "taka-price-apex-monthly-v3",
           "taka-price-pro-monthly-regular", "taka-price-premium-monthly-regular", "taka-price-apex-monthly-regular",
           "taka-price-pro-monthly", "taka-price-premium-monthly",
-          "taka-coupon-release-30-off", "taka-coupon-release-half-price-all", "taka-coupon-release-half-price",
+          "taka-coupon-intro-30-off-6-months", "taka-coupon-release-half-price-all", "taka-coupon-release-half-price",
           "taka-billing-portal",
         ]);
         return ids;
@@ -59,6 +59,11 @@ test("Stripe は旧料金を維持し、新規決済に新しい税込 Price と
     assert.equal(coupon.duration, "forever");
     assert.deepEqual(coupon.appliesTos, eligible);
   }
+  const intro = resources.get("taka-coupon-intro-30-off-6-months")!;
+  assert.equal(intro.percentOff, 30);
+  assert.equal(intro.duration, "repeating");
+  assert.equal(intro.durationInMonths, 6);
+  assert.deepEqual(intro.appliesTos, products);
   const features = resources.get("taka-billing-portal")?.features as {
     subscriptionUpdates: { enabled: boolean }[];
     paymentMethodUpdate: { enabled: boolean };

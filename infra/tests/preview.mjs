@@ -130,6 +130,7 @@ try {
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price\b/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price-all\b/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-30-off\b/);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-intro-30-off-6-months\b/);
     for (const id of ["pro", "premium", "apex"]) {
       assert.match(preview, new RegExp(`stripe:index:Price\\s+taka-price-${id}-monthly-v3\\b`));
     }
