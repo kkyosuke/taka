@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { priorities, statuses } from "./task-values.ts";
+import { hasUnsafeUrlChar, priorities, statuses } from "./task-values.ts";
 import {
   instructionBatch, type InstructionBatch, instructionChange, instructionHistory, instructionScope,
   type InstructionChange, type InstructionHistory, type InstructionScope,
@@ -779,15 +779,6 @@ export function createServer(tasks: TaskOperations) {
     (args) => run(() => tasks.saveSchedule(args), "schedule"),
   );
   return server;
-}
-
-function hasUnsafeUrlChar(text: string) {
-  if (/[\s\\]/.test(text)) return true;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
 }
 
 // Only a single artifact submission can exceed the normal JSON-RPC limit.

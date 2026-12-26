@@ -2,6 +2,8 @@ import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-
 import type {
   BillingInvoicesResponse,
   BillingPortalFlow,
+  BoardBillingSummary,
+  StripeSubscriptionStatus,
 } from "../../shared/billing.ts";
 import {
   isPaidPlanId,
@@ -18,7 +20,6 @@ import {
   boardBilling,
   boardPlan,
   stripeWebhookEvent,
-  type StripeSubscriptionStatus,
 } from "../db/schema/plan.ts";
 import {
   boardPlanOverview,
@@ -43,7 +44,6 @@ import {
   priceIdForPlan,
   resolveBillingConfig,
   type BillingEnv,
-  type BillingMode,
   type StripeBillingConfig,
 } from "./config.ts";
 import {
@@ -62,17 +62,7 @@ import {
   type StripeSubscriptionObject,
 } from "./stripe-client.ts";
 
-export type BoardBillingSummary = Readonly<{
-  mode: BillingMode;
-  status: StripeSubscriptionStatus | null;
-  currentPeriodEnd: string | null;
-  cancelAtPeriodEnd: boolean;
-  hasCustomer: boolean;
-  managedByStripe: boolean;
-  usesPreviousPricing: boolean;
-  offer: "eligible" | "intro" | "regular" | "continuing";
-  introEndsAt: string | null;
-}>;
+export type { BoardBillingSummary };
 
 type BillingHistory = Pick<typeof boardBilling.$inferSelect,
   "paidOffer" | "stripeSubscriptionId" | "subscriptionStatus">;

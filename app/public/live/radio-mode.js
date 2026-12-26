@@ -143,7 +143,7 @@
         <div class="radio-briefing__draft" hidden>
           <div class="radio-briefing__decision" hidden role="group" aria-label="判断を選択"></div>
           <label>認識された返信（送信前に確認・編集できます）
-            <textarea rows="2" maxlength="4000"></textarea>
+            <textarea rows="2" maxlength="5000"></textarea>
           </label>
           <div class="radio-briefing__draft-actions">
             <button type="button" data-radio-retry>やり直す</button>

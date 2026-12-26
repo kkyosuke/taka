@@ -19,6 +19,7 @@ import { instructionHookMeta } from "@taka/mcp/instruction-hooks";
 import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedule-values";
 import { statuses } from "@taka/mcp/task-values";
 import { awaitsAgentResume, hayateGroups } from "../shared/hayate-groups.ts";
+import { projectMemberRoles, projectRoleLabels } from "../shared/sharing.ts";
 import { isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors } from "../shared/sky-phenomena.ts";
 
 Object.assign(window, {
@@ -32,6 +33,7 @@ Object.assign(window, {
   attachmentLimits,
   previewScale,
   takaScheduleValidation: Object.freeze({ MAX_STEP_DAY_OFFSET, validateStepStarts }),
+  takaSharing: Object.freeze({ roleLabels: projectRoleLabels, memberRoles: projectMemberRoles }),
   skyPhenomena: Object.freeze({ isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors }),
   takaAgentIcons: Object.freeze({
     catalog: agentIconCatalog,

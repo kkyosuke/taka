@@ -1,3 +1,5 @@
+import { hasUnsafeUrlChar } from "@taka/mcp/task-values";
+
 export class TaskError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -35,14 +37,6 @@ export function value(raw: unknown, max: number, optional = false) {
     bad();
   return raw.trim();
 }
-function hasUnsafeUrlChar(text: string) {
-  if (/[\s\\]/.test(text)) return true;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
 export function artifact(raw: unknown) {
   if (raw == null) return null;
   const text = value(raw, 2048);
@@ -54,28 +48,40 @@ export function artifact(raw: unknown) {
   return url.href;
 }
 export const MAX_JSON_BODY_BYTES = 256 * 1024;
-function tooLarge(): never {
-  throw new TaskError(413, "リクエストのサイズが大きすぎます。");
+export type ParseBodyOptions = Readonly<{
+  maxBytes?: number;
+  badMessage?: string;
+  tooLargeMessage?: string;
+}>;
+function tooLarge(message = "リクエストのサイズが大きすぎます。"): never {
+  throw new TaskError(413, message);
 }
 export async function parseBody(
   request: Request,
   body?: string,
-  maxBytes = MAX_JSON_BODY_BYTES,
+  maxBytesOrOptions: number | ParseBodyOptions = MAX_JSON_BODY_BYTES,
 ): Promise<Input> {
+  const options =
+    typeof maxBytesOrOptions === "number"
+      ? { maxBytes: maxBytesOrOptions }
+      : maxBytesOrOptions;
+  const maxBytes = options.maxBytes ?? MAX_JSON_BODY_BYTES;
+  const rejectBad: () => never = () => bad(options.badMessage);
+  const rejectTooLarge: () => never = () => tooLarge(options.tooLargeMessage);
   if (
     !/^application\/json(?:;|$)/i.test(
       request.headers.get("content-type") ?? "",
     )
   )
-    bad();
+    rejectBad();
   let raw: unknown;
   if (body === undefined) {
     const length = request.headers.get("content-length");
     if (length !== null) {
-      if (!/^\d+$/.test(length)) bad();
-      if (Number(length) > maxBytes) tooLarge();
+      if (!/^\d+$/.test(length)) rejectBad();
+      if (Number(length) > maxBytes) rejectTooLarge();
     }
-    if (!request.body) bad();
+    if (!request.body) rejectBad();
     const reader = request.body.getReader();
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let total = 0;
@@ -87,7 +93,7 @@ export async function parseBody(
         total += chunk.byteLength;
         if (total > maxBytes) {
           await reader.cancel().catch(() => {});
-          tooLarge();
+          rejectTooLarge();
         }
         text += decoder.decode(chunk, { stream: true });
       }
@@ -95,7 +101,7 @@ export async function parseBody(
       raw = JSON.parse(text);
     } catch (error) {
       if (error instanceof TaskError) throw error;
-      bad();
+      rejectBad();
     } finally {
       reader.releaseLock();
     }
@@ -103,10 +109,10 @@ export async function parseBody(
     try {
       raw = JSON.parse(body);
     } catch {
-      bad();
+      rejectBad();
     }
   }
-  if (!raw || Array.isArray(raw) || typeof raw !== "object") bad();
+  if (!raw || Array.isArray(raw) || typeof raw !== "object") rejectBad();
   return raw as Input;
 }
 

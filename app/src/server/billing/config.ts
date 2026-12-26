@@ -1,6 +1,5 @@
-import type { BillingMode } from "../../shared/billing.ts";
+import type { BillingMode, StripeSubscriptionStatus } from "../../shared/billing.ts";
 import type { PaidPlanId, PlanId } from "../../shared/plans.ts";
-import type { StripeSubscriptionStatus } from "../db/schema/plan.ts";
 
 export type { BillingMode };
 

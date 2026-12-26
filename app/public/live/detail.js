@@ -148,9 +148,13 @@ async function openTask(row, origin) {
       : "";
     const readOnly = task.canEdit === false;
     const canReply = task.canReply !== false;
-    const roleLabel =
-      { owner: "所有者", admin: "管理者", editor: "編集者", viewer: "閲覧者" }[task.projectRole] ||
-      "閲覧者";
+    const roleLabels = window.takaSharing?.roleLabels ?? {
+      owner: "所有者",
+      admin: "管理者",
+      editor: "編集者",
+      viewer: "閲覧者",
+    };
+    const roleLabel = roleLabels[task.projectRole] || roleLabels.viewer;
     const waiting = task.requestUpdatedAt && task.status === "pending";
     const description = structuredBriefHtml(task.structuredBrief, task.description, renderMessage);
     // When the first line is also the entire request, the title already shows it.

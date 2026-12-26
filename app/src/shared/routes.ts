@@ -1,6 +1,8 @@
 // Single source of truth for top-level application paths and safe internal redirects.
 // Keep this module free of ORM/SDK dependencies.
 
+import { inviteTokenPattern } from "./sharing.ts";
+
 export const sitePath = "/";
 export const appPath = "/app";
 export const adminPath = "/_admin";
@@ -8,7 +10,9 @@ export const adminPath = "/_admin";
 export const adminSectionPattern =
   /^\/_admin(?:\/(?:users|announcements|operators|logs|support))?$/;
 
-export const invitePathPattern = /^\/invite\/(?:inv|lnk)_[A-Za-z0-9_-]{32,64}$/;
+export const invitePathPattern = new RegExp(
+  `^\\/invite\\/${inviteTokenPattern.source.replace(/^\^|\$$/g, "")}$`,
+);
 
 // Legacy board hashes kept for backward compatibility with sent emails and bookmarks on "/".
 export const legacyBoardHashPattern =

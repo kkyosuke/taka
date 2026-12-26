@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasUnsafeUrlChar } from "./task-values.ts";
 
 const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
 const short = (label: string, length: number) => z.string().trim()
@@ -12,7 +13,7 @@ const link = z.strictObject({
   url: z.string().max(2048).refine((v) => {
     const u = URL.parse(v);
     return Boolean(u?.protocol === "https:" && !u.username && !u.password &&
-      /^https:\/\/[^\s\\/?#]/.test(v) && !/[\s\\\u0000-\u001f\u007f]/.test(v));
+      /^https:\/\/[^\s\\/?#]/.test(v) && !hasUnsafeUrlChar(v));
   }, "認証情報・空白を含まない https:// のURLを指定してください。"),
 });
 

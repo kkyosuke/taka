@@ -1,5 +1,6 @@
 import "server-only";
 import type { AttachmentBucket } from "@/server/attachments/storage";
+import type { BillingEnv } from "@/server/billing/config";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { workerAdvisor } from "@/server/intake-runner/gemini-gateway";
 import type { LiveGatewayEnv } from "@/server/live/gateway";
@@ -13,7 +14,7 @@ import { authSettings } from "./auth-settings";
 import { parseSemverTag } from "../../scripts/deployment-release.mjs";
 
 declare global {
-  interface CloudflareEnv extends LiveGatewayEnv {
+  interface CloudflareEnv extends LiveGatewayEnv, BillingEnv {
     DB: D1Database;
     ATTACHMENTS: R2Bucket;
     EMAIL: SendEmail;
@@ -25,22 +26,6 @@ declare global {
     TAKA_RELEASE_VERSION?: string;
     PUSH_TEST_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> };
     TAKA_SIGNUP_POLICY?: string;
-    STRIPE_SECRET_KEY?: string;
-    STRIPE_WEBHOOK_SECRET?: string;
-    STRIPE_PRICE_PRO_MONTHLY?: string;
-    STRIPE_PRICE_PREMIUM_MONTHLY?: string;
-    STRIPE_PRICE_APEX_MONTHLY?: string;
-    STRIPE_PREVIOUS_PRICE_PRO_MONTHLY?: string;
-    STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY?: string;
-    STRIPE_PREVIOUS_PRICE_APEX_MONTHLY?: string;
-    STRIPE_PREVIOUS_RELEASE_COUPON_ID?: string;
-    STRIPE_LEGACY_PRICE_PRO_MONTHLY?: string;
-    STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?: string;
-    STRIPE_LEGACY_PRICE_APEX_MONTHLY?: string;
-    STRIPE_INTRO_COUPON_ID?: string;
-    STRIPE_LEGACY_RELEASE_COUPON_ID?: string;
-    STRIPE_PORTAL_CONFIGURATION_ID?: string;
-    STRIPE_API_BASE?: string;
   }
 }
 

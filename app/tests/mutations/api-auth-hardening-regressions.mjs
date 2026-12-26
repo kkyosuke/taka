@@ -7,8 +7,8 @@ export default {
     "validation": "src/server/tasks/validation.ts",
   },
   cases: [
-    ["validation", "if (!/^\\d+$/.test(length)) bad();", "if (false) bad();"],
-    ["validation", "if (Number(length) > maxBytes) tooLarge();", "if (false) tooLarge();"],
+    ["validation", "if (!/^\\d+$/.test(length)) rejectBad();", "if (false) rejectBad();"],
+    ["validation", "if (Number(length) > maxBytes) rejectTooLarge();", "if (false) rejectTooLarge();"],
     ["validation", "if (total > maxBytes) {", "if (false) {"],
     ["validation", "new TextDecoder(\"utf-8\", { fatal: true })", "new TextDecoder(\"utf-8\")"],
     ["authHttp", "export const MAX_AUTH_BODY_BYTES = 64 * 1024;", "export const MAX_AUTH_BODY_BYTES = 1024 * 1024;"],

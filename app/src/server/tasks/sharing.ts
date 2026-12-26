@@ -25,6 +25,7 @@ import { task } from "../db/schema/task.ts";
 import type { Mail } from "../notifications/delivery.ts";
 import { isPlanId, resolveBoardPlan } from "../plans/policy.ts";
 import {
+  boardPlanTierSql,
   ownedSharedProjectsCountSql,
   projectMembersCountSql,
   projectSharingPlanGuardSql,
@@ -51,7 +52,7 @@ async function readOwnerSharingQuota(
 ) {
   const [row] = await db
     .select({
-      planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      planId: boardPlanTierSql(boardId),
       projectMembers: projectMembersCountSql(boardId, projectId),
       sharedProjects: ownedSharedProjectsCountSql(boardId),
     })
@@ -284,7 +285,7 @@ export async function getProjectSharing(
           .where(sql`0`),
     db
       .select({
-        planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${access.boardId}), 'free')`,
+        planId: boardPlanTierSql(access.boardId),
         sharedProjects: ownedSharedProjectsCountSql(access.boardId),
       })
       .from(board)

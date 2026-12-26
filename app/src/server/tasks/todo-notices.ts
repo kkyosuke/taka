@@ -8,7 +8,7 @@ import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
-import { inJsonArray, type TaskDatabase } from "../db/queries.ts";
+import { inJsonArray, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import {
   hydrateSharedProjects,
   listUserSharedProjectsQuery,
@@ -86,7 +86,7 @@ export function todoNoticeQueries(
       isNull(task.ownerCompletedAt),
       gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
       visibleTask,
-      sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${noticeBlockerScope} AND pt.owner_completed_at IS NULL))`,
+      unblockedTaskSql(noticeBlockerScope),
       // Withdrawn scheduled occurrences aren't visible in the task list.
       or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
       key ? and(eq(task.id, key.taskId), eq(dependencyNotice.eventId, key.eventId)) : noAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency")))
@@ -222,7 +222,7 @@ export function sharedTodoNoticeQueries(
             isNull(task.ownerCompletedAt),
             gte(dependencyNotice.at, from),
             lte(dependencyNotice.at, now),
-            sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${sharedBlockerScope} AND pt.owner_completed_at IS NULL))`,
+            unblockedTaskSql(sharedBlockerScope),
             or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
             noUserAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency"),
           ),

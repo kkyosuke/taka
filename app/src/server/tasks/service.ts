@@ -20,7 +20,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
 import { briefSchema, briefText, inheritReportLinks, reportSchema, reportText } from "@taka/mcp/authoring";
 import { isReviewQuestion } from "@taka/mcp/reply-options";
-import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
@@ -1802,7 +1802,7 @@ export async function pendingTodoBadgeCount(
         isNull(task.cancelledAt),
         isNull(task.ownerCompletedAt),
         eq(taskState.status, "pending"),
-        sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${ownBlockerScope} AND pt.owner_completed_at IS NULL))`,
+        unblockedTaskSql(ownBlockerScope),
         or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
         or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
         visible,
@@ -1873,7 +1873,7 @@ export async function pendingTodoBadgeCount(
           isNull(task.cancelledAt),
           isNull(task.ownerCompletedAt),
           eq(taskState.status, "pending"),
-          sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${sharedBlockerScope} AND pt.owner_completed_at IS NULL))`,
+          unblockedTaskSql(sharedBlockerScope),
           or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
           or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
         ),

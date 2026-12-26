@@ -87,16 +87,23 @@ const preferences = (() => {
     demoName = "Kyosuke",
     passkey = "自分のスマホ";
   function escape(text) {
-    const span = document.createElement("span");
-    span.textContent = text;
-    return span.innerHTML;
+    if (typeof escapeHtml === "function") return escapeHtml(text);
+    return String(text ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
   }
+  const iconRevisionPattern =
+    window.takaAgentIcons?.revisionPattern ??
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   let iconRevision = document.body.dataset.profileIcon ?? null;
   function paintProfileIcon() {
     for (const el of document.querySelectorAll(".initials")) {
       if (el.querySelector("img")?.dataset.revision === iconRevision) continue;
       el.querySelector("img")?.remove();
-      if (!iconRevision || !/^[0-9a-f-]{36}$/.test(iconRevision)) continue;
+      if (!iconRevision || !iconRevisionPattern.test(iconRevision)) continue;
       const img = document.createElement("img");
       img.alt = "";
       img.dataset.revision = iconRevision;
@@ -321,7 +328,7 @@ const preferences = (() => {
       <p id="integration-empty">${glyph("integrations")}現在、連携できる<wbr>サービスはありません。</p>
     </dialog></div>`;
   }
-  const shareRoleLabels = {
+  const shareRoleLabels = window.takaSharing?.roleLabels ?? {
     owner: "所有者",
     admin: "管理者",
     editor: "編集者",
@@ -1708,15 +1715,14 @@ const preferences = (() => {
     if (countBadge) countBadge.textContent = String(memberTotal);
 
     const formatExpiry = (iso) => new Date(iso).toISOString().slice(0, 10);
+    const shareMemberRoles = window.takaSharing?.memberRoles
+      ? [...window.takaSharing.memberRoles].reverse()
+      : ["viewer", "editor", "admin"];
     const roleOptions = (selected) =>
-      [
-        ["viewer", "閲覧者"],
-        ["editor", "編集者"],
-        ["admin", "管理者"],
-      ]
+      shareMemberRoles
         .map(
-          ([value, label]) =>
-            `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`,
+          (value) =>
+            `<option value="${value}" ${value === selected ? "selected" : ""}>${shareRoleLabels[value] || value}</option>`,
         )
         .join("");
 

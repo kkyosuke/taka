@@ -58,20 +58,24 @@ export const priorityOrder = sql`CASE ${task.priority} ${sql.join(
   sql` `,
 )} ELSE ${priorities.length} END`.inlineParams();
 
+export function unblockedTaskSql(blockerScope: SQL): SQL {
+  return sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${blockerScope} AND pt.owner_completed_at IS NULL))`;
+}
+
 // The caller joins task_candidate and scopes the board and assignee.
 // Keep the time boundary identical for lists and the agent inbox.
 export function readyCandidate(now: Date, taskScope?: SQL) {
   // SQLite can otherwise build task_blocker's UNION over the whole history.
   // Apply the same task-only predicate outside and inside so no blocker is lost.
   const bound = taskScope
-    ? sql` AND task_blocker.task_id IN (SELECT id FROM task WHERE ${taskScope} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`
+    ? sql` AND b.task_id IN (SELECT id FROM task WHERE ${taskScope} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`
     : sql``;
   return and(
     taskScope,
     isNotNull(taskCandidate.taskId),
     isNull(task.ownerCompletedAt),
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
-    sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker LEFT JOIN task pt ON pt.id = task_blocker.prerequisite WHERE task_blocker.task_id = ${task.id}${bound} AND pt.owner_completed_at IS NULL))`,
+    unblockedTaskSql(sql`b.task_id = ${task.id}${bound}`),
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
     or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
   );

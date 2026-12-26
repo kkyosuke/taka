@@ -49,6 +49,7 @@ export async function accountData(user: {
     }
   }
   const env = billingEnv();
+  const currentMonth = jstMonth();
   const overview = boardId
     ? await getBoardPlanAndBilling(db, boardId, env)
     : {
@@ -56,10 +57,13 @@ export async function accountData(user: {
         usage: {
           attachmentStorageBytes: 0,
           monthlyAiCalls: 0,
-          monthlyAiCallsMonth: jstMonth(),
+          monthlyAiCallsMonth: currentMonth,
+          monthlyLiveSeconds: 0,
+          monthlyLiveSecondsMonth: currentMonth,
           monthlyScheduledTasks: 0,
-          monthlyScheduledTasksMonth: jstMonth(),
+          monthlyScheduledTasksMonth: currentMonth,
           activeAgents: 0,
+          sharedProjects: 0,
         },
         billing: {
           mode: resolveBillingConfig(env).mode,
@@ -69,6 +73,8 @@ export async function accountData(user: {
           hasCustomer: false,
           managedByStripe: false,
           usesPreviousPricing: false,
+          offer: "regular" as const,
+          introEndsAt: null,
         },
       };
   return {
