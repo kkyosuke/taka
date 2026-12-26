@@ -197,7 +197,10 @@
       calendarData = res;
       if (res?.today && !selectedDate) selectedDate = res.today;
     } catch {
-      if (seq === fetchSeq) calendarData = null;
+      if (seq === fetchSeq) {
+        loadedMonth = "";
+        calendarData = null;
+      }
     } finally {
       if (seq === fetchSeq) {
         loading = false;
@@ -246,7 +249,7 @@
       }
     }
     if (item.scheduleId) {
-      location.hash = "#schedules/" + item.scheduleId;
+      location.hash = "#schedules/plan/" + encodeURIComponent(item.scheduleId);
     }
   }
 

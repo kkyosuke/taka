@@ -933,7 +933,12 @@ window.takaBoard = (() => {
       loading.textContent = "内容を読み込んでいます…";
       bodyEl.append(loading);
     }
+    let submitting = false;
+    dialog.oncancel = (event) => {
+      if (submitting) event.preventDefault();
+    };
     dialog.onclose = () => {
+      submitting = false;
       headCloseBtn.disabled = false;
       if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
       else noticeReturnFocus($("#todo-notices"))?.focus({ preventScroll: true });
@@ -1053,6 +1058,7 @@ window.takaBoard = (() => {
         closeBtn.onclick = () => dialog.close();
 
         const setBusy = (busy, message = "") => {
+          submitting = busy;
           approveBtn.disabled = busy || approveBlocked;
           rejectBtn.disabled = busy;
           closeBtn.disabled = busy;
@@ -1078,13 +1084,18 @@ window.takaBoard = (() => {
             });
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
-            dialog.close();
+            if (ticket === learningDialogSeq && dialog.open) {
+              submitting = false;
+              dialog.close();
+            }
             void syncAfterSave();
           } catch (error) {
             // Keep the edited policy draft intact so the user can adjust or retry.
-            errorEl.textContent = error?.message || "反映できませんでした。";
-            errorEl.hidden = false;
-            setBusy(false);
+            if (ticket === learningDialogSeq && dialog.open) {
+              errorEl.textContent = error?.message || "反映できませんでした。";
+              errorEl.hidden = false;
+              setBusy(false);
+            }
           }
         };
 
@@ -1097,12 +1108,17 @@ window.takaBoard = (() => {
             });
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
-            dialog.close();
+            if (ticket === learningDialogSeq && dialog.open) {
+              submitting = false;
+              dialog.close();
+            }
             void syncAfterSave();
           } catch (error) {
-            errorEl.textContent = error?.message || "却下できませんでした。";
-            errorEl.hidden = false;
-            setBusy(false);
+            if (ticket === learningDialogSeq && dialog.open) {
+              errorEl.textContent = error?.message || "却下できませんでした。";
+              errorEl.hidden = false;
+              setBusy(false);
+            }
           }
         };
 
@@ -1165,6 +1181,7 @@ window.takaBoard = (() => {
         closeBtn.onclick = () => dialog.close();
 
         const setBusy = (busy) => {
+          submitting = busy;
           ackBtn.disabled = busy;
           revertBtn.disabled = busy || !detail.canRevert || detail.projectArchived;
           closeBtn.disabled = busy;
@@ -1182,12 +1199,17 @@ window.takaBoard = (() => {
             });
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
-            dialog.close();
+            if (ticket === learningDialogSeq && dialog.open) {
+              submitting = false;
+              dialog.close();
+            }
             void syncAfterSave();
           } catch (error) {
-            errorEl.textContent = error?.message || "確認済みにできませんでした。";
-            errorEl.hidden = false;
-            setBusy(false);
+            if (ticket === learningDialogSeq && dialog.open) {
+              errorEl.textContent = error?.message || "確認済みにできませんでした。";
+              errorEl.hidden = false;
+              setBusy(false);
+            }
           }
         };
 
@@ -1200,12 +1222,17 @@ window.takaBoard = (() => {
             });
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
-            dialog.close();
+            if (ticket === learningDialogSeq && dialog.open) {
+              submitting = false;
+              dialog.close();
+            }
             void syncAfterSave();
           } catch (error) {
-            errorEl.textContent = error?.message || "取り消せませんでした。";
-            errorEl.hidden = false;
-            setBusy(false);
+            if (ticket === learningDialogSeq && dialog.open) {
+              errorEl.textContent = error?.message || "取り消せませんでした。";
+              errorEl.hidden = false;
+              setBusy(false);
+            }
           }
         };
 
@@ -1280,7 +1307,7 @@ window.takaBoard = (() => {
     return sending ||
       $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], #instruction-learning-dialog[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
-      $("#cards .outgoing, #cards [data-send-swipe]");
+      $("#cards .outgoing, #cards [data-send-swipe], #cards [data-binary-pending]");
   }
   function syncAfterSave() {
     // A successful write must never be retried or discard another form's draft.
@@ -1402,6 +1429,10 @@ window.takaBoard = (() => {
       lastAgentMeta = agentMetaKey;
       refresh();
       if (first) {
+        window.takaOutbox?.render?.();
+        if (typeof navigator === "undefined" || navigator.onLine !== false) {
+          void window.takaOutbox?.flush?.();
+        }
         // The initial route is already visible. Hydrate only data-dependent
         // settings or a bookmarked detail without closing an active modal.
         const [target, id, sub] = location.hash.slice(1).split("/");
@@ -1503,6 +1534,10 @@ window.takaBoard = (() => {
       label.append(radio, text);
       buttons.append(label);
     }
+    choices.addEventListener("taka-clear-review-decision", () => {
+      if (!standalone) reviewDrafts.delete(row.raw.latestEventId);
+      updateField("");
+    });
     updateField(selected);
     choices.append(legend);
     if (buttons.childElementCount) choices.append(buttons);

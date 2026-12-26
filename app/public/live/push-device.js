@@ -29,3 +29,21 @@ export async function clearDeviceBadge() {
     /* Best-effort badge cleanup on sign-out. */
   }
 }
+
+export function clearDeviceOutboxes(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  if (typeof window !== "undefined" && window.takaOutbox?.clearAll) {
+    window.takaOutbox.clearAll(storage);
+    return;
+  }
+  if (!storage) return;
+  try {
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key && key.startsWith("taka.outbox.v1:")) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    /* Best-effort offline outbox cleanup on sign-out. */
+  }
+}

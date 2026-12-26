@@ -154,7 +154,7 @@ function attachDrawing(form) {
     try {
       if (!isSupportedImageFile(file)) throw Error();
       const image = await createImageBitmap(file);
-      if (ticket !== generation) return image.close();
+      if (ticket !== generation || !panel.isConnected) return image.close();
       if (Math.max(image.width, image.height) > 32768) {
         image.close();
         throw Error();
@@ -201,6 +201,7 @@ function attachDrawing(form) {
     choose.focus();
   };
   return {
+    dispose: reset,
     async prepare() {
       if (!selectedFile) return;
       if (!source) throw Error("画像の読み込みをお待ちください。");

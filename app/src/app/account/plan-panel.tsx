@@ -386,15 +386,36 @@ export default function BoardPlanPanel({
     isStripe &&
     (billing.hasCustomer || managedByStripe);
 
+  const invoicesAbortRef = useRef<AbortController | null>(null);
+  const invoicesSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      invoicesAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadInvoices = useCallback(async (signal?: AbortSignal) => {
+    invoicesAbortRef.current?.abort();
+    const controller = new AbortController();
+    invoicesAbortRef.current = controller;
+    const seq = ++invoicesSeqRef.current;
+    const abortFromParent = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+        return;
+      }
+      signal.addEventListener("abort", abortFromParent, { once: true });
+    }
     setInvoicesState("loading");
     setInvoicesError("");
     try {
       const response = await fetch("/api/billing/invoices", {
         cache: "no-store",
-        signal,
+        signal: controller.signal,
       });
-      if (signal?.aborted) return;
+      if (controller.signal.aborted || seq !== invoicesSeqRef.current) return;
       if (response.status === 401) {
         setInvoicesState("error");
         setInvoicesError("再ログインしてからお試しください。");
@@ -403,7 +424,7 @@ export default function BoardPlanPanel({
       const payload = (await response.json().catch(() => null)) as
         | (BillingInvoicesResponse & { error?: string; code?: string })
         | null;
-      if (signal?.aborted) return;
+      if (controller.signal.aborted || seq !== invoicesSeqRef.current) return;
       if (payload?.code === "CONSENT_REQUIRED") {
         location.replace("/consent" + location.hash);
         return;
@@ -419,9 +440,14 @@ export default function BoardPlanPanel({
       setInvoices(payload.invoices);
       setInvoicesState("loaded");
     } catch {
-      if (signal?.aborted) return;
+      if (controller.signal.aborted || seq !== invoicesSeqRef.current) return;
       setInvoicesState("error");
       setInvoicesError("請求履歴を取得できませんでした。通信状況をご確認ください。");
+    } finally {
+      signal?.removeEventListener("abort", abortFromParent);
+      if (invoicesAbortRef.current === controller) {
+        invoicesAbortRef.current = null;
+      }
     }
   }, []);
 

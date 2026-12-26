@@ -641,7 +641,8 @@ test("notification_preference.updated_at によりメール種別の再有効化
 
   // schedule_start はデフォルト OFF。メンバーは初期状態で未設定。
   // T1: 定期タスクを実行開始（schedule_start イベント）& 完了（completion はメンバーが T0 で OFF にしておく）
-  const base = Date.now();
+  // 00:00〜00:59 JST の実行でも base - 1h が前日 23 時台（当日スロット 0 件）にならないよう、翌日 12:00 JST（03:00 UTC）を基準にする
+  const base = Math.floor(Date.now() / 86_400_000) * 86_400_000 + 86_400_000 + 3 * 3_600_000;
   await setPreference(db, member, { topic: "completion", enabled: false });
   await setChannelPreference(db, owner, { channel: "email", enabled: false }, base - 10_000);
 

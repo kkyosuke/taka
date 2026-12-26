@@ -173,10 +173,12 @@
     const retryBtn = dialog.querySelector("[data-radio-retry]");
     const sendBtn = dialog.querySelector("[data-radio-send]");
     let selectedDecision = "";
+    let speechToken = 0;
 
     fallbackEl.hidden = speechSupported;
 
     function stopSpeech() {
+      speechToken++;
       playing = false;
       try {
         window.speechSynthesis?.cancel();
@@ -257,6 +259,7 @@
         playBtn.setAttribute("aria-pressed", "true");
         return;
       }
+      const token = ++speechToken;
       const utter = new window.SpeechSynthesisUtterance(seg.text);
       utter.lang = "ja-JP";
       utter.rate = rate;
@@ -264,7 +267,7 @@
       playBtn.textContent = "停止";
       playBtn.setAttribute("aria-pressed", "true");
       utter.onend = () => {
-        if (!playing || !dialog.open) return;
+        if (token !== speechToken || !playing || !dialog.open) return;
         if (index < segments.length - 1) {
           index++;
           pendingReplyText = "";
@@ -275,6 +278,7 @@
         }
       };
       utter.onerror = () => {
+        if (token !== speechToken) return;
         stopSpeech();
       };
       try {
@@ -306,7 +310,7 @@
     };
     rateBtn.onclick = () => {
       rate = nextSpeechRate(rate);
-      renderSegment();
+      rateBtn.textContent = rate.toFixed(rate % 1 === 0 ? 1 : 2) + "x";
       if (playing) speakCurrent();
     };
 
@@ -326,6 +330,7 @@
       dictateBtn.disabled = true;
       statusEl.textContent = "聞き取り中…話し終わるとプレビューに表示されます。";
       rec.onresult = (event) => {
+        if (recognition !== rec || !dialog.open) return;
         const text = event.results?.[event.resultIndex]?.[0]?.transcript || "";
         if (!text) return;
         pendingReplyText = (pendingReplyText ? pendingReplyText + " " : "") + text;
@@ -334,11 +339,13 @@
         statusEl.textContent = "内容を確認して「この内容で送信」を押してください。";
       };
       rec.onerror = () => {
+        if (recognition !== rec || !dialog.open) return;
         statusEl.textContent = "音声を認識できませんでした。下の欄から入力することもできます。";
         draftBox.hidden = false;
         stopDictation();
       };
       rec.onend = () => {
+        if (recognition !== rec || !dialog.open) return;
         stopDictation();
       };
       try {
@@ -370,6 +377,11 @@
       if (!message && !selectedDecision) return;
       submitting = true;
       sendBtn.disabled = true;
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      dictateBtn.disabled = true;
+      retryBtn.disabled = true;
+      for (const b of decisionBox.querySelectorAll("button")) b.disabled = true;
       statusEl.textContent = "送信しています…";
       try {
         const payload = { version: seg.version, questionId: seg.questionId, message };
@@ -381,6 +393,7 @@
         await liveBoard.syncAfterSave();
         seg.canReply = false;
         pendingReplyText = "";
+        if (!dialog.open) return;
         draftBox.hidden = true;
         statusEl.textContent = "返信を送信しました。";
         window.takaPulse?.("sent");
@@ -392,10 +405,17 @@
           statusEl.textContent = "すべての項目を確認しました。";
         }
       } catch (err) {
+        if (!dialog.open) return;
         statusEl.textContent = err?.message || "送信に失敗しました。";
       } finally {
         submitting = false;
+        if (!dialog.open) return;
         sendBtn.disabled = false;
+        prevBtn.disabled = index <= 0;
+        nextBtn.disabled = index >= segments.length - 1;
+        dictateBtn.disabled = Boolean(recognition);
+        retryBtn.disabled = false;
+        for (const b of decisionBox.querySelectorAll("button")) b.disabled = false;
       }
     };
 

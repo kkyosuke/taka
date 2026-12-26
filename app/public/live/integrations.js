@@ -99,7 +99,14 @@ function mountIntegrations(host, pending) {
       document.removeEventListener("keydown", onKeyDown);
       return;
     }
-    if (event.key === "Escape" && active() && detailOpen && !dialog.open) {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      active() &&
+      detailOpen &&
+      !dialog.open &&
+      !document.querySelector("dialog[open]")
+    ) {
       event.preventDefault();
       closeDetail({ focusTarget: "row" });
     }

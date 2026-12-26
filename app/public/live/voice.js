@@ -76,6 +76,7 @@ if (typeof window !== "undefined") {
 }
 
 let activeDictation;
+let activeDictationAbort = null;
 function enableVoice(field, host, request = false) {
   const button = document.createElement("button");
   button.type = "button";
@@ -151,7 +152,10 @@ function enableVoice(field, host, request = false) {
       else alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
       return false;
     }
-    activeDictation?.abort();
+    const stopPrev = activeDictationAbort;
+    activeDictationAbort = null;
+    if (stopPrev) stopPrev();
+    else activeDictation?.abort?.();
     const recognition = new Recognition();
     activeDictation = recognition;
     recognition.lang = "ja-JP";
@@ -212,7 +216,10 @@ function enableVoice(field, host, request = false) {
       state.hud.remove();
       button.classList.remove("voice-ptt-active");
       setRecording(false);
-      if (activeDictation === recognition) activeDictation = null;
+      if (activeDictation === recognition) {
+        activeDictation = null;
+        activeDictationAbort = null;
+      }
       if (ptt === state) ptt = null;
       window.removeEventListener("hashchange", abortPtt);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -249,6 +256,7 @@ function enableVoice(field, host, request = false) {
       cleanup();
     }
 
+    activeDictationAbort = abortPtt;
     state.abort = abortPtt;
     state.commit = () => {
       if (state.finished || state.released) return;
@@ -283,6 +291,11 @@ function enableVoice(field, host, request = false) {
       if (notify) alert("音声を認識できませんでした。マイクの権限を確認するか、文字で入力してください。");
     };
     recognition.onend = () => {
+      if (activeDictation !== recognition) {
+        state.cancelled = true;
+        cleanup();
+        return;
+      }
       commitAndCleanup();
     };
     try {
@@ -373,7 +386,10 @@ function enableVoice(field, host, request = false) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
     if (!ensureVoiceConsent()) return;
-    activeDictation?.abort();
+    const stopPrev = activeDictationAbort;
+    activeDictationAbort = null;
+    if (stopPrev) stopPrev();
+    else activeDictation?.abort?.();
     const recognition = new Recognition();
     activeDictation = recognition;
     recognition.lang = "ja-JP";
@@ -384,9 +400,13 @@ function enableVoice(field, host, request = false) {
       recognition.abort();
       finish();
     };
+    activeDictationAbort = abort;
     function finish() {
       setRecording(false);
-      if (activeDictation === recognition) activeDictation = null;
+      if (activeDictation === recognition) {
+        activeDictation = null;
+        activeDictationAbort = null;
+      }
       window.removeEventListener("hashchange", abort);
       field.form?.removeEventListener("submit", abort);
       observer.disconnect();

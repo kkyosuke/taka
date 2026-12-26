@@ -152,6 +152,9 @@
                   sendLabel.dataset.action = "";
                   sendLabel.textContent = "送信";
                 }
+                (form.querySelector(".review-decision") || form).dispatchEvent(
+                  new CustomEvent("taka-clear-review-decision", { bubbles: true }),
+                );
                 field.dispatchEvent(new Event("input", { bubbles: true }));
               }
             } else {
