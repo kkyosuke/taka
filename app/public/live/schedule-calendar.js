@@ -98,11 +98,13 @@
     const hourlyMap = new Map();
     for (const item of sorted) {
       if (item.frequency === "hourly") {
-        const key = item.scheduleId || item.title;
+        // An hourly schedule can move to a different project during the day.
+        const key = JSON.stringify([item.scheduleId || item.title, item.projectId]);
         let grp = hourlyMap.get(key);
         if (!grp) {
           grp = {
             scheduleId: item.scheduleId,
+            projectId: item.projectId,
             title: item.title,
             sharedProject: Boolean(item.sharedProject),
             canEdit: item.canEdit !== false,
@@ -262,6 +264,24 @@
     );
   }
 
+  // The board and calendar load independently. Update only the labels when
+  // the board arrives or a project is renamed, keeping the selected day and focus.
+  let projectLabel = () => "";
+  function setProjectLabel(render) {
+    projectLabel = render;
+    for (const slot of hostEl?.querySelectorAll("[data-cal-project]") ?? []) {
+      slot.innerHTML = projectLabel(slot.dataset.calProject);
+    }
+  }
+
+  function appendProject(container, projectId) {
+    if (!projectId) return;
+    const slot = document.createElement("span");
+    slot.dataset.calProject = projectId;
+    slot.innerHTML = projectLabel(projectId);
+    container.append(slot);
+  }
+
   function renderEventCard(item) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -273,7 +293,7 @@
       <span class="sched-cal-event__time"></span>
       <span class="sched-cal-event__main">
         <strong class="sched-cal-event__title"></strong>
-        <small class="sched-cal-event__meta"></small>
+        <small class="sched-cal-event__meta"><span class="sched-cal-event__assignee"></span></small>
       </span>
       <span class="sched-cal-event__badge"></span>`;
     btn.querySelector(".sched-cal-event__time").textContent = item.time || "--:--";
@@ -281,12 +301,32 @@
     const assigneeMeta = item.assignedToOwner
       ? (item.assignedToMe ? "自分担当" : `${item.assignedUserName || "所有者"}担当`)
       : item.agentName || "担当 AI";
-    btn.querySelector(".sched-cal-event__meta").textContent = item.sharedProject && item.canEdit === false
+    btn.querySelector(".sched-cal-event__assignee").textContent = item.sharedProject && item.canEdit === false
       ? `閲覧専用（共有） · ${assigneeMeta}`
       : assigneeMeta;
+    appendProject(btn.querySelector(".sched-cal-event__meta"), item.projectId);
     btn.querySelector(".sched-cal-event__badge").textContent = statusLabel(item);
     btn.onclick = () => openItemAction(item);
     return btn;
+  }
+
+  function renderHourlyStrip(container, groups, timeline = false) {
+    if (!groups.length) return;
+    const strip = document.createElement("div");
+    strip.className = "sched-cal-hourly-strip";
+    for (const grp of groups) {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "sched-cal-hourly-pill";
+      const title = document.createElement("span");
+      title.textContent = `${timeline ? "毎時まとめ" : "毎時"}：${grp.title}`;
+      const range = timeline ? "" : `・${grp.firstTime}〜${grp.lastTime}`;
+      pill.append(title, `（${grp.count}回${range}）`);
+      appendProject(pill, grp.projectId);
+      pill.onclick = () => openItemAction(grp.items[0]);
+      strip.append(pill);
+    }
+    container.append(strip);
   }
 
   function renderAgenda(container, dayItems) {
@@ -307,19 +347,7 @@
     head.append(title, addBtn);
     container.append(head);
 
-    if (hourlyGroups.length) {
-      const hourlyWrap = document.createElement("div");
-      hourlyWrap.className = "sched-cal-hourly-strip";
-      for (const grp of hourlyGroups) {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "sched-cal-hourly-pill";
-        pill.textContent = `毎時：${grp.title}（${grp.count}回・${grp.firstTime}〜${grp.lastTime}）`;
-        pill.onclick = () => openItemAction(grp.items[0]);
-        hourlyWrap.append(pill);
-      }
-      container.append(hourlyWrap);
-    }
+    renderHourlyStrip(container, hourlyGroups);
 
     if (!regular.length && !hourlyGroups.length) {
       const empty = document.createElement("p");
@@ -340,19 +368,7 @@
     const wrap = document.createElement("div");
     wrap.className = "sched-cal-timeline";
 
-    if (hourlyGroups.length) {
-      const strip = document.createElement("div");
-      strip.className = "sched-cal-hourly-strip";
-      for (const grp of hourlyGroups) {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "sched-cal-hourly-pill";
-        pill.textContent = `毎時まとめ：${grp.title}（${grp.count}回）`;
-        pill.onclick = () => openItemAction(grp.items[0]);
-        strip.append(pill);
-      }
-      wrap.append(strip);
-    }
+    renderHourlyStrip(wrap, hourlyGroups, true);
 
     const byHour = new Map();
     let minHour = 7;
@@ -758,6 +774,7 @@
     buildMonthGrid,
     buildWeekDays,
     groupDayEvents,
+    setProjectLabel,
     seedRuleForDate,
     shiftDateByZoom,
     mount,

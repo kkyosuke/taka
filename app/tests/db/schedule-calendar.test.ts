@@ -33,6 +33,7 @@ function fixture(t: TestContext) {
     "INSERT INTO board VALUES ('b','u',0),('other','v',0);" +
       "INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('b','pro','premium',0),('other','pro','premium',0);" +
       "INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','ハヤテAI',0),('d','other','他ボードAI',0);" +
+      "INSERT INTO project(id,board_id,name,color,created_at) VALUES('p-own','b','運用','#2563eb',0);" +
       "INSERT INTO project(id,board_id,name,color,created_at) VALUES('p-shared','other','共有プロジェクト','#2563eb',0),('p-priv','other','非公開プロジェクト','#64748b',0);" +
       "INSERT INTO project_member(project_id,board_id,user_id,role,invited_by,joined_at,updated_at) VALUES('p-shared','other','u','viewer','v',0,0);",
   );
@@ -58,7 +59,7 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
   const daily = await saveSchedule(
     db,
     aiActor,
-    { title: "毎朝チェック", brief, time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 9, minute: 0 } },
+    { title: "毎朝チェック", project_id: "p-own", brief, time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 9, minute: 0 } },
     at(0.5),
   );
   await saveSchedule(
@@ -132,6 +133,10 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
 
   // Materialize tasks on 2025-02-03 so calendar merges actual tasks + future occurrences without duplicates.
   await generateDay(db, day, at(8));
+  // Removing the tag after the 09:00 run must not relabel that task.
+  await saveSchedule(
+    db, aiActor, { schedule_id: daily.id, version: daily.version, project_id: null }, at(9.5),
+  );
   await saveSchedule(
     db,
     otherAgent,
@@ -158,6 +163,7 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
   assert.ok(dailyToday[0].taskId);
   assert.equal(dailyToday[0].time, "09:00");
   assert.equal(dailyToday[0].agentName, "ハヤテAI");
+  assert.equal(dailyToday[0].projectId, "p-own");
   assert.equal(dailyToday[0].canEdit, true);
   assert.equal(dailyToday[0].sharedProject, false);
 
@@ -165,6 +171,7 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
   const ownerItem = todayItems.find((item) => item.title === "自分の夕方確認");
   assert.ok(ownerItem?.taskId);
   assert.equal(ownerItem.assignedToOwner, true);
+  assert.equal(ownerItem.projectId, null);
   await completeOwnTask(db, owner, ownerItem.taskId, { assignmentVersion: 0 }, at(18.5));
   const afterComplete = await scheduleCalendar(db, owner, { month: "2025-02" }, at(19));
   const completedItem = (afterComplete.days["2025-02-03"] ?? []).find(
@@ -177,6 +184,8 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
   const sharedToday = todayItems.filter((item) => item.title === "共有の朝会準備");
   assert.equal(sharedToday.length, 1);
   assert.equal(sharedToday[0].sharedProject, true);
+  assert.equal(sharedToday[0].projectId, "p-shared");
+  assert.ok(!allEntries.some((item) => item.projectId === "p-priv"));
   assert.equal(sharedToday[0].canEdit, false);
   assert.equal(
     allEntries.some((item) => item.title === "他ボード秘密予定"),
@@ -200,6 +209,8 @@ test("scheduleCalendar API は認証・月形式・実績と予定の重複排�
   // Future day & cross-month padded week day (2025-03-01) have projected planned entries with hourly frequency.
   const tomorrow = res.days["2025-02-04"] ?? [];
   assert.ok(tomorrow.some((item) => item.kind === "planned" && item.title === "毎朝チェック"));
+  assert.equal(tomorrow.find((item) => item.kind === "planned" && item.scheduleId === daily.id)?.projectId, null);
+  assert.equal(tomorrow.find((item) => item.kind === "planned" && item.scheduleId === moved.id)?.projectId, "p-shared");
   assert.ok(tomorrow.filter((item) => item.frequency === "hourly").length === 24);
   assert.ok((res.days["2025-03-01"] ?? []).some((item) => item.title === "毎朝チェック"));
 
@@ -282,6 +293,13 @@ test("クライアントのカレンダー計算（ピンチズーム遷移・�
   assert.equal(expanded.regular.length, 3);
   assert.equal(expanded.hourlyGroups.length, 0);
   assert.equal(expanded.regular[0].time, "08:30");
+
+  // The same hourly schedule may change projects mid-day.
+  const reassigned = cal.groupDayEvents([
+    { ...sample[0], projectId: "p-own" },
+    { ...sample[1], projectId: null },
+  ]);
+  assert.deepEqual(Array.from(reassigned.hourlyGroups, (g) => g.projectId), ["p-own", null]);
 
   // Seed rule pre-fills weekly weekday + monthly day
   assert.deepEqual({ ...cal.seedRuleForDate("2025-02-05") }, {

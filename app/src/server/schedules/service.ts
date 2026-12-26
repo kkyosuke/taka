@@ -1123,6 +1123,7 @@ export type ScheduleCalendarEntry = {
   status: string;
   scheduleId: string;
   taskId: string | null;
+  projectId: string | null;
   title: string;
   date: string;
   time: string;
@@ -1277,6 +1278,7 @@ export async function scheduleCalendar(
         status,
         scheduleId: row.scheduleId,
         taskId: row.id,
+        projectId: row.projectId,
         title: row.title,
         date,
         time,
@@ -1318,6 +1320,7 @@ export async function scheduleCalendar(
             status: "planned",
             scheduleId: r.scheduleId,
             taskId: null,
+            projectId: r.projectId,
             title: r.title,
             date,
             time,
