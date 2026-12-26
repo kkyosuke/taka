@@ -1,6 +1,11 @@
 export default {
   files: { views: "public/live/hayate-views.js", actions: "public/live/hayate-actions.js", contexts: "public/live/hayate-contexts.js" },
   cases: [
+    ["actions", 'case "approve": return { message: "成果を承認しました", positive: true }', 'case "approve": return { message: "成果を承認しました", positive: false }'],
+    ["actions", 'case "deny": return { message: "実行を拒否しました"', 'case "deny": return { message: "実行を許可しました"'],
+    ["actions", 'case "request_changes":', 'case "approve":'],
+    ["actions", 'if (value === "reject") return', 'if (value !== "approve") return'],
+    ["actions", 'if (proposal) {', 'if (false) {'],
     ["actions", "Boolean(questionId) && questionId === task.latestEventId", "true"],
     ["actions", "Boolean(questionId) && questionId === task.latestEventId", "questionId === task.latestEventId"],
     ["views", "!projectId || schedules.get(item.scheduleId)?.projectId === projectId", "true"],

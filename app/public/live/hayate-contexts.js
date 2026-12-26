@@ -28,9 +28,13 @@ function hayateContextRef(item) {
     : { kind: "instruction", hook: item.hook };
 }
 
+function hayateTaskStatus(task) {
+  return awaitsAgentResume(task) ? "AIの再開待ち" : statusLabels[task.status];
+}
+
 function hayateContextChipMeta(item) {
   if (item.kind === "task") {
-    const label = statusLabels?.[item.status] || "";
+    const label = hayateTaskStatus(item) || "";
     return label || (item.number ? "#" + item.number : "タスク");
   }
   if (item.version != null) return "v" + item.version;
@@ -63,6 +67,9 @@ function hayateContextFromTask(task) {
     number: task.number,
     title: task.title,
     status: task.status,
+    latestKind: task.latestKind,
+    controlKind: task.controlKind,
+    paused: task.paused,
     priority: task.priority,
     dueOn: task.dueOn || null,
     projectId: task.projectId || "",
@@ -243,16 +250,18 @@ function animateHayateContextFlight(dialog, chip, sourceRect) {
 }
 
 // Fullscreen inspection modal when clicking any context block (in composer or chat history).
-function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigate } = {}) {
+function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigate, onDecision } = {}) {
   if (!hostDialog.open) return;
   hostDialog.querySelector(".hayate-workspace[open]")?.close();
   if (hostDialog.querySelector(".hayate-context-modal[open]")) return;
-  const workspace = originEl?.matches(".hayate-result, [data-pinned]");
+  const workspace = item.kind === "task";
+  const alongside = originEl?.matches(".hayate-result:not([data-dialog]), [data-pinned]");
   const wide = matchMedia("(min-width:960px)");
   const modal = document.createElement("dialog");
   modal.className = "hayate-context-modal";
   if (workspace) {
     modal.classList.add("hayate-workspace");
+    if (originEl?.hasAttribute("data-dialog")) modal.classList.add("hayate-task-dialog");
     modal.dataset.task = item.taskId;
   }
   modal.setAttribute("aria-labelledby", "hayate-ctx-modal-title");
@@ -511,9 +520,35 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     }
   }
 
+  function decided(task, outcome) {
+    onDecision(task, outcome);
+    if (modal.matches(":modal") && !alongside) closeModal(true);
+  }
+
+  function showProposals(task, before) {
+    if (task.canEdit === false) return;
+    const proposals = task.proposals?.filter(p => !p.decision) || [];
+    const followups = task.followupProposals?.filter(p => !p.decision) || [];
+    if (!proposals.length && !followups.length) return;
+    const cards = document.createElement("div");
+    cards.className = "hayate-proposals";
+    cards.innerHTML = proposals.map(p => proposalCard(task, p)).join("") +
+      followupSection({ followupProposals: followups });
+    before.before(cards);
+    const finish = (value, label) => {
+      decided(task, hayateDecision(value, label));
+      refreshHayateTask(hostDialog, task.id, boardId);
+    };
+    bindWork(cards, task, null, (id, value) => {
+      const proposal = proposals.find(p => p.id === id);
+      finish(value, proposal.targetId ? "引き継ぎ案" : "タスク分解案");
+    });
+    bindFollowups(task, cards, value => finish(value, "追加タスクの提案"));
+  }
+
   async function renderTaskDetail(target) {
     const ticket = ++loadSeq;
-    const initialStatus = statusLabels?.[target.status] || "";
+    const initialStatus = hayateTaskStatus(target) || "";
     setHeader("task", "タスク #" + target.number, initialStatus);
     setJump("タスク詳細を開く", link({ id: target.taskId }, "tasks"));
 
@@ -557,22 +592,21 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     feedList.textContent = "履歴を読み込んでいます…";
     feedCard.append(feedTitle, feedList);
 
-    if (workspace) {
-      body.innerHTML = window.takaLoading.dialogBody("タスクを確認中");
-      body.prepend(heading);
-    } else body.append(heading, metaBar, descCard, feedCard);
+    body.innerHTML = window.takaLoading.dialogBody("タスクを確認中");
+    body.prepend(heading);
 
     try {
       const detail = await liveBoard.api(encodeURIComponent(target.taskId));
       if (ticket !== loadSeq || !modal.open) return;
-      if (boardId && liveBoard.boardId() && liveBoard.boardId() !== boardId) return;
-      if (workspace) body.replaceChildren(heading, metaBar, descCard, feedCard);
-      if (workspace) {
-        const actions = hayateActionControls(hostDialog, { ...detail, number: target.number });
-        if (actions.childElementCount) metaBar.after(actions);
-      }
+      if ((boardId && liveBoard.boardId() !== boardId) || detail.id !== target.taskId) throw Error();
+      body.replaceChildren(heading, metaBar, descCard, feedCard);
+      // The detail endpoint is keyed by ID. The scoped result carries the board number.
+      const task = { ...detail, number: target.number };
+      const actions = hayateActionControls(hostDialog, task, decided);
+      if (actions.childElementCount) metaBar.after(actions);
+      showProposals(task, descCard);
       heading.textContent = detail.title;
-      pillLabel.textContent = statusLabels?.[detail.status] || initialStatus;
+      pillLabel.textContent = hayateTaskStatus(detail) || initialStatus;
       const assignee = detail.assignedToOwner
         ? (detail.assignedToMe ? "自分" : (detail.assignedUserName || (detail.sharedProject ? "所有者" : "自分")))
         : (detail.agentName || detail.assignedAgentName || "担当未定");
@@ -617,6 +651,8 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
           label.textContent = ev.kind === "reply"
             ? (ev.actedByName ? ev.actedByName + "（返信）" : "あなた（返信）")
             : (eventLabels?.[ev.kind] || ev.kind);
+          if (ev.kind === "reply")
+            label.insertAdjacentHTML("beforeend", reviewDecisionBadge(ev.reviewDecision ?? ev.permissionDecision));
           const time = document.createElement("time");
           time.textContent = formatTime(ev.occurredAt);
           head.append(label, time);
@@ -636,7 +672,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       retry.textContent = "再読み込み";
       retry.onclick = () => void renderTaskDetail(target);
       feedList.append(retry);
-      if (workspace) body.replaceChildren(heading, feedCard);
+      body.replaceChildren(heading, feedCard);
     }
   }
 
@@ -655,7 +691,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       modal.querySelector(".hayate-ctx-modal-head"));
   }
   // Keep the composer interactive next to the inspector on desktop.
-  if (workspace && wide.matches) modal.show();
+  if (workspace && alongside && wide.matches) modal.show();
   else modal.showModal();
   if (!reducedMotion.matches) {
     modal.animate([

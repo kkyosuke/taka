@@ -61,7 +61,8 @@ for (const width of [390, 1280]) {
       expect(queries.at(-1)).toContain(title + "について準備済み");
       expect((await api("/" + id)).latestKind).toBe("question");
       await chat.locator(".hayate-context-inline .hayate-ctx-open").click();
-      await panel.getByText("質問に返信").click();
+      const reply = panel.getByText(i ? "許可・拒否" : "質問に返信");
+      await reply.click();
       await expect(box).toContainText(context);
       if (!i) {
         await box.locator("textarea").fill("初めて使う方に合わせてください");
@@ -71,7 +72,7 @@ for (const width of [390, 1280]) {
       }
       await box.getByText("この内容で返信").click();
       await expect(box).toHaveCount(0);
-      await expect(panel.getByText("質問に返信")).toHaveCount(0);
+      await expect(reply).toHaveCount(0);
       const task = await api("/" + id);
       expect(task.events.filter((e:{kind:string}) => e.kind === "reply")).toHaveLength(1);
       if (!i) {
@@ -113,7 +114,7 @@ test("1.6・3.4・3.5・6.6・7.1 成果物確認から修正依頼、再提出�
     const viewer = page.locator(".artifact-viewer[open]");
     await expect(viewer.frameLocator("iframe").first().locator("h1")).toHaveText(title);
     await page.keyboard.press("Escape");
-    await panel.getByText("質問に返信").click();
+    await panel.getByText("承認・修正依頼").click();
     await box.getByText(choice, {exact:true}).click();
     if (choice === "修正依頼") await box.locator("textarea").fill("見出しを短くしてください");
     await box.getByText("この内容で返信").click();
@@ -137,7 +138,7 @@ test("1.6・3.4・3.5・6.6・7.1 成果物確認から修正依頼、再提出�
   await expect(chat.locator(".hayate-answer")).toContainText("今日の完了　1件");
   await chat.locator(".hayate-answer .hayate-result").click();
   await expect(panel.locator("[data-artifacts]")).toContainText("2件");
-  await expect(panel.getByText("質問に返信")).toHaveCount(0);
+  await expect(panel.getByText("承認・修正依頼")).toHaveCount(0);
   await panel.locator("[data-artifacts]").click();
   const completed = page.locator(".artifact-viewer[open]");
   await completed.getByText("変更前と比較").click();
@@ -155,7 +156,7 @@ test("3.3 別の画面から先に拒否した後、古い画面での許可は4
   const {chat,panel,box} = await start(page);
   await ask(chat, "一覧");
   await chat.locator(".hayate-result").click();
-  await panel.getByText("質問に返信").click();
+  await panel.getByText("許可・拒否").click();
   await box.getByText("許可",{exact:true}).click();
   const path = "/api/tasks/" + id + "/replies";
   const deny = await page.request.post(path,{headers:{origin},data:{
@@ -167,6 +168,7 @@ test("3.3 別の画面から先に拒否した後、古い画面での許可は4
   await save.click();
   expect((await response).status()).toBe(409);
   await expect(save).toBeDisabled();
+  await expect(chat.locator(".hayate-decision")).toHaveCount(0);
   await expect(box.getByRole("alert")).toContainText("更新がありました");
   expect((await api("/" + id)).events.at(-1)).toMatchObject({permissionDecision:"deny"});
 });

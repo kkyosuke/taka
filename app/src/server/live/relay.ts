@@ -474,6 +474,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
               let response: unknown = { displayed: true, requiresUserConfirmation: true };
               if (ticket.workspace) {
                 if (name === "propose_action" || name === "propose_bulk") response = result.data;
+                if (name === "show_task") response = result.data;
                 if (name === "show_calendar") response = { displayed: true, date: result.card.date };
                 if (name === "ask_user") response = { displayed: true, awaitingUserAnswer: true };
                 if (name === "list_github_reviews") response = { displayed: true };

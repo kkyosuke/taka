@@ -460,13 +460,14 @@ function followupCard(proposal) {
   </article>`;
 }
 
-function bindFollowups(task) {
-  const section = dialog.querySelector(".followup-section");
+function bindFollowups(task, root = dialog, onVote) {
+  const section = root.querySelector(".followup-section");
   if (!section) return;
+  const board = liveBoard.boardId();
   section.onclick = async (event) => {
     const button = event.target.closest("button[data-followup-decision]");
     const card = button?.closest("[data-followup-id]");
-    if (!card || card.dataset.sending) return;
+    if (!card?.isConnected || board !== liveBoard.boardId() || card.dataset.sending) return;
     const proposal = task.followupProposals.find(({ id }) => id === card.dataset.followupId);
     if (!proposal || proposal.decision) return;
     card.dataset.sending = "true";
@@ -498,7 +499,9 @@ function bindFollowups(task) {
       buttons.forEach((element) => { element.disabled = false; });
       delete card.dataset.sending;
       if (document.activeElement === document.body) button.focus({ preventScroll: true });
+      return;
     }
+    onVote?.(proposal.decision);
   };
 }
 

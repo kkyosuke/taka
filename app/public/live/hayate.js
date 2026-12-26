@@ -36,7 +36,7 @@ if (typeof window !== "undefined") {
 function hayateLinks(items) {
   return items.map(t => `<div class="hayate-pick-row"><a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
     data-task="${escapeHtml(t.id)}" data-number="${t.number}" data-status="${escapeHtml(t.status)}">
-    <small>#${t.number} · ${escapeHtml(statusLabels[t.status])}</small>
+    <small>#${t.number} · ${escapeHtml(hayateTaskStatus(t))}</small>
     <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(formatTime(t.updatedAt))} 更新</small>
     <span aria-hidden="true">›</span></a>
@@ -287,6 +287,9 @@ function showHayateThinking(answer, companion, action) {
 // Keep the complete transcript on screen. Only the current card is interactive.
 function hayateChat(dialog, section, answer, companion, openContextModal) {
   const past = section.querySelector(".hayate-chat-history");
+  const decisions = document.createElement("div");
+  decisions.setAttribute("aria-live", "polite");
+  section.append(decisions);
   const prompt = section.querySelector(".hayate-chat-prompt");
   const contextStore = new Map();
   const photos = document.createElement("div");
@@ -392,6 +395,8 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
       }
       past.append(turn);
     }
+    // Keep saved results even when the current answer is replaced by a retry or a Live turn.
+    past.append(...decisions.children);
     answer.replaceChildren();
     photos.replaceChildren();
     prompt.replaceChildren();
@@ -431,7 +436,26 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
     bottom();
     return prompt;
   }
-  return { start, discardPreview, lift, stopMotion };
+  function decision(task, outcome) {
+    if (!prior) start("", false, []);
+    const receipt = document.createElement("button");
+    receipt.type = "button";
+    receipt.className = "hayate-decision";
+    receipt.dataset.dialog = "";
+    receipt.setAttribute("aria-haspopup", "dialog");
+    receipt.onclick = () => openContextModal(hayateContextFromTask(task), receipt);
+    receipt.dataset.positive = String(outcome.positive);
+    const label = document.createElement("strong");
+    label.textContent = outcome.message;
+    const title = document.createElement("small");
+    title.textContent = "#" + task.number + " " + task.title;
+    receipt.append(label, title);
+    receipt.insertAdjacentHTML("beforeend", hayateContextIcons.chevron);
+    decisions.append(receipt);
+    follow = true;
+    bottom();
+  }
+  return { start, decision, discardPreview, lift, stopMotion };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -1134,6 +1158,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     boardId: board || liveBoard.boardId(),
     originEl,
     onNavigate: navigateFromContext,
+    onDecision: decisionHandler(live?.resultNotifier()),
   });
   const contexts = hayateContextDraft({
     dialog,
@@ -1147,6 +1172,7 @@ function openHayate(orb = null, consultation = null, options = null) {
   const liveTrigger = dialog.querySelector(".hayate-live-trigger");
   function showProjects(data) {
     if (!dialog.open) return;
+    if (data?.boardId && (!board || board === data.boardId)) dialog.dataset.boardId = data.boardId;
     if (!selectedProject && (!board || data?.boardId === board)) {
       projectPicker.update(data?.projects?.filter(project => !project.archivedAt));
     }
@@ -1311,6 +1337,16 @@ function openHayate(orb = null, consultation = null, options = null) {
   let question;
   let summary, focus;
   const history = [];
+  function decisionHandler(notify) {
+    const source = board || liveBoard.boardId();
+    return (task, outcome) => {
+      if (!outcome || !dialog.open || returning || !source || liveBoard.boardId() !== source) return;
+      const answer = "#" + task.number + " " + outcome.message + "。";
+      chat.decision(task, outcome);
+      history.push({ question: "（画面での判断）", answer });
+      notify?.("画面での操作結果：" + answer);
+    };
+  }
   const conversationId = crypto.randomUUID();
   let quick, feedback, reviews;
   // A dialog may open while the first board read is still pending.
@@ -1346,6 +1382,23 @@ function openHayate(orb = null, consultation = null, options = null) {
       return;
     }
     quick.clear();
+    if (result.tool === "show_task") {
+      const item = result.item;
+      focus = undefined;
+      if (!item) {
+        turn.answer = answer.textContent = "指定のタスクは見つかりません。番号とプロジェクトを確認してください。";
+      } else {
+        turn.answer = "タスク詳細 #" + item.number + " " + item.title;
+        answer.innerHTML = hayateLinks([item]);
+        const card = answer.querySelector(".hayate-result");
+        card.dataset.dialog = "";
+        card.setAttribute("aria-haspopup", "dialog");
+        // Leave any open confirmation and its draft intact. The card can be reopened later.
+        if (!document.querySelector("dialog:modal:not(.hayate-ask)")) openResult(card);
+      }
+      feedback.show("ask");
+      return;
+    }
     if (result.tool === "show_calendar") {
       focus = undefined;
       const title = document.createElement("p");
@@ -1380,7 +1433,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       return;
     }
     if (result.tool === "propose_action") {
-      hayateProposal(dialog, answer, turn, result, sentContexts);
+      hayateProposal(dialog, answer, turn, result, sentContexts, decisionHandler(turn.notify));
       feedback.show("ask");
       return;
     }
@@ -1575,6 +1628,8 @@ function openHayate(orb = null, consultation = null, options = null) {
         : "";
       const historyQuestion = [contextPrefix, text].filter(Boolean).join("\n") || "（画像のみ）";
       const turn = { question: historyQuestion, answer: "" };
+      // A returned task dialog can now select the result, just like a tap on a card.
+      contexts.lock(false);
       showResult(result, turn, sentContexts);
       if (result.memory) {
         summary = result.memory.summary;
@@ -1623,18 +1678,21 @@ function openHayate(orb = null, consultation = null, options = null) {
       syncSubmit();
     }
   };
+  function openResult(link, toggle = false) {
+    if (board !== liveBoard.boardId() || !dialog.open) return;
+    const item = {
+      kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
+      title: link.querySelector("strong").textContent, status: link.dataset.status,
+    };
+    if (contexts.pin(item, toggle) && !toggle) openContextModal(item, link);
+  }
   dialog.addEventListener("click", event => {
     const pick = event.target.closest(".hayate-pick");
     const link = pick?.previousElementSibling || event.target.closest("a");
     if (!link || link.target === "_blank" || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (link.matches(".hayate-result")) {
       event.preventDefault();
-      if (board !== liveBoard.boardId()) return;
-      const item = {
-        kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
-        title: link.querySelector("strong").textContent, status: link.dataset.status,
-      };
-      if (contexts.pin(item, Boolean(pick)) && !pick) openContextModal(item, link);
+      openResult(link, Boolean(pick));
       return;
     }
     if (!hasDraft()) return close();

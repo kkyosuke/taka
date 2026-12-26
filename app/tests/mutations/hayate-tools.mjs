@@ -7,6 +7,8 @@ export default {
     "tools": "src/server/tasks/hayate-tools.ts",
   },
   cases: [
+    ["tools", 'const task = (await tasks()).find(t => t.number === params.number);', 'const task = (await tasks())[0];'],
+    ["tools", 'name === "show_task" || name === "show_calendar"', 'name === "show_calendar"'],
     ["diagnostic", "return { ...tool.card, questionId, ...extra };", "return { ...tool.card, ...extra };"],
     ["diagnostic", "{ attachedContexts } : {}", "{ attachedContexts, questionId } : {}"],
     ["diagnostic", "question && input.workspace &&", "question &&"],

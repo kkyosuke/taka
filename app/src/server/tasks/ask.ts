@@ -13,7 +13,7 @@ import {
   boardTools,
   linkedChatTools,
   withTaskAction,
-  withCalendar,
+  withWorkspaceViews,
   selectHayateTools,
   type SharedHayateProject,
 } from "./hayate-tools.ts";
@@ -113,7 +113,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
   }
   if (interactiveChat && question && input.workspace && tools.allows("search_tasks"))
-    tools = withCalendar(tools);
+    tools = withWorkspaceViews(tools);
   if (interactiveChat && question && tools.allows("propose_task"))
     tools = withTaskAction(tools, attachedContexts.filter(c => c.kind === "task").length);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);

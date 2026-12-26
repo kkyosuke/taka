@@ -269,6 +269,7 @@ test("ハヤテの対象プロジェクトは検索・集計・直接取得を�
   assert.deepEqual(first?.view?.items.map(item => item.title), ["対象のタスク"]);
   assert.equal((await scoped({ name: "aggregate_tasks" }))?.view?.total, 1);
   assert.deepEqual((await scoped({ name: "get_task", args: { number: outside.number } }))?.data, { found: false });
+  assert.deepEqual((await scoped({ name: "show_task", args: { number: outside.number } }))?.card, { tool:"show_task", item:null });
   const { env, queries } = provider([{ functionCall: { name:"search_tasks", args:{} } }]);
   await assert.rejects(askBoard(db, actor, { ...input, projectId: foreign.id }, env), { status: 404 });
   assert.equal(queries.length, 0);
@@ -525,6 +526,24 @@ test("複数のタスクがあるときだけ全件の操作案を受け付け�
   }
   for (const args of [{action:"reply"}, {action:"assign",taskIds:[tasks[0].id]}, {action:"approve"}])
     await assert.rejects(askBoard(db,actor,question,offer(args).env), {status:502});
+});
+
+test("show_task は対応チャットでのみ、対象の番号から閲覧用カードを返す", async t => {
+  const { db, actor, add } = await fixture(t);
+  const task = await add("配信を確認");
+  const request = (number: number) => provider([{ functionCall: { name: "show_task", args: { number } } }]);
+  const valid = request(1);
+  const result = await askBoard(db, actor, { ...input, workspace: true }, valid.env);
+  assert.ok("item" in result);
+  assert.equal(result.item?.id, task.id);
+  assert.equal(result.item?.title, "配信を確認");
+  assert.equal(valid.queries.length, 1);
+  assert.doesNotMatch(valid.queries[0], new RegExp(task.id));
+  assert.deepEqual(await askBoard(db, actor, { ...input, workspace: true }, request(2).env), { tool: "show_task", item: null });
+  await assert.rejects(askBoard(db, actor, input, request(1).env), { status: 502 });
+  const run = boardTools(db, actor, new Date());
+  for (const args of [{}, { number: 0 }, { number: 1.5 }, { number: 1, taskId: task.id }, { number: 1, decision: "approve" }])
+    assert.equal(await run({ name: "show_task", args }), undefined);
 });
 
 test("予定表は対応するチャットだけに表示日を返し、他の引数や無効日を拒否する", async t => {

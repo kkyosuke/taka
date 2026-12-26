@@ -228,6 +228,15 @@ function createHayateLiveController({
     return true;
   }
 
+  // A confirmation dialog can outlive the session that opened it.
+  function resultNotifier() {
+    const session = generation;
+    if (!isReady || !workspace) return;
+    return text => {
+      if (session === generation && isReady && workspace) send({ type: "text", text });
+    };
+  }
+
   function syncSelection() {
     if (!workspace || !isReady) return;
     const tasks = getSelection();
@@ -709,11 +718,7 @@ function createHayateLiveController({
       }
       if (msg.type === "result" && msg.result) {
         toolTurn ??= {};
-        const notify = text => {
-          // A confirmation dialog can outlive the session that opened it.
-          if (myGen === generation && isReady && workspace) send({ type: "text", text });
-        };
-        onResult?.(msg.result, { userText: userCaption, notify }, toolTurn);
+        onResult?.(msg.result, { userText: userCaption, notify: resultNotifier() }, toolTurn);
         return;
       }
       if (msg.type === "turnComplete") {
@@ -802,6 +807,7 @@ function createHayateLiveController({
     open,
     stop,
     syncSelection,
+    resultNotifier,
     sendText,
     suggest(text) {
       if (!isReady) return;

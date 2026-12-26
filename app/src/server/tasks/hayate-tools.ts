@@ -65,6 +65,7 @@ const schemas = {
     question: line(500),
     options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
   }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
+  show_task: z.strictObject({ number }).describe("利用者がタスク1件の詳細画面を開くよう求めたときに表示する。閲覧のみ。"),
   show_calendar: z.strictObject({
     date: day.optional().describe("表示日。日本時間 YYYY-MM-DD。省略時は今日"),
   }).describe("指定日を含む週の定期予定カレンダーを画面に表示する。予定の作成や変更は行わない。"),
@@ -137,7 +138,9 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
 // Only server-owned names in schema order enter the key.
 // No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
-const workspaceOnly = (name: Name) => name === "get_selected_tasks" || name === "propose_action" || name === "propose_bulk" || name === "show_calendar";
+const workspaceView = (name: Name) => name === "show_task" || name === "show_calendar";
+const workspaceOnly = (name: Name) => workspaceView(name) ||
+  name === "get_selected_tasks" || name === "propose_action" || name === "propose_bulk";
 export function selectHayateTools(enabled?: readonly Name[]) {
   return profile(declarations.filter(d => !workspaceOnly(d.name) && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
 }
@@ -152,9 +155,9 @@ export function withLiveWorkspace(tools: ReturnType<typeof buildProfile>) {
   return profile(declarations.filter(d => tools.allows(d.name) || workspaceOnly(d.name)));
 }
 
-// Calendar entries are loaded by the browser. Only the display date goes through the model.
-export function withCalendar(tools: ReturnType<typeof buildProfile>) {
-  return profile(declarations.filter(d => tools.allows(d.name) || d.name === "show_calendar"));
+// The browser fetches the current detail or calendar when opening the view.
+export function withWorkspaceViews(tools: ReturnType<typeof buildProfile>) {
+  return profile(declarations.filter(d => tools.allows(d.name) || workspaceView(d.name)));
 }
 
 // The model cannot name another target or provide an approval decision.
@@ -322,7 +325,10 @@ export function boardTools(
     });
   }
 
-  const browserItem = (t: Item) => ({ id: t.id, ...publicItem(t), artifactCount: t.artifactCount });
+  const browserItem = (t: Item) => ({
+    id: t.id, ...publicItem(t), artifactCount: t.artifactCount,
+    latestKind: t.latestKind, controlKind: t.controlKind, paused: t.paused,
+  });
   function liveView(label: string, items: Item[], filter: Filter = {}) {
     return {
       label, tool: "search_tasks" as const, filter, offset: 0, total: items.length,
@@ -347,6 +353,15 @@ export function boardTools(
         if (!(error instanceof TaskError)) throw error;
         return { card: { tool: name, error: error.message, reconnect: error.status === 403 } as const };
       }
+    }
+    if (name === "show_task") {
+      const params = parse(name, args);
+      if (!params) return;
+      const task = (await tasks()).find(t => t.number === params.number);
+      return {
+        card: { tool: name, item: task ? browserItem(task) : null } as const,
+        data: task ? { displayed: true, number: task.number } : { displayed: false, found: false },
+      };
     }
     if (name === "show_calendar") {
       const params = parse(name, args);

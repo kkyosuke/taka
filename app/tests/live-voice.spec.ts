@@ -990,3 +990,34 @@ test("チャット起動・送信データ案内・音声会話確認から Gemi
   await expect(stage).toHaveAttribute("data-live-state", "listening");
   await capture(page, "live-direct-pc-1280");
 });
+
+test("Liveで詳細を開き、拒否の確定結果だけを同じ通話とチャットへ返す", async ({ page }) => {
+  const session = await workspaceSession(page, "live-task-dialog", 390);
+  const { api, chat, call, drain, stage, textPosts } = session;
+  try {
+    const { id } = await api("", { title: "イベントの参加者に案内を送る" }, 201);
+    await api("/" + id + "/claim", { assignedOnly: false });
+    await api("/" + id + "/questions", { version: 1, questionType: "permission", message: "案内を一斉送信してよいですか？" });
+    const shown = await call("1番を開いて", "show_task", { number: 1 }, "1番の詳細を表示しました。");
+    expect(shown).toEqual({ displayed: true, number: 1 });
+    const panel = chat.locator(".hayate-task-dialog:modal");
+    await panel.getByText("許可・拒否").click();
+    const form = page.locator(".hayate-action-dialog[open]");
+    await form.getByText("拒否", { exact: true }).click();
+    await form.locator("textarea").fill("このメモは送らない");
+    expect((await drain()).filter(f => f.type === "text")).toHaveLength(0);
+    await form.getByText("この内容で返信").click();
+    await expect(chat.locator(".hayate-decision strong")).toHaveText("実行を拒否しました");
+    expect((await drain()).filter(f => f.type === "text")).toEqual([{ type: "text", text: "画面での操作結果：#1 実行を拒否しました。" }]);
+    expect((await api("/" + id)).events.at(-1).permissionDecision).toBe("deny");
+    await stage.locator("[data-live-end]").click();
+    await expect(chat.locator(".hayate-result")).toContainText("再開待ち");
+    const field = chat.locator(".ask-message textarea");
+    await field.fill("どうなった？");
+    await field.press("Control+Enter");
+    await expect(chat.locator(".hayate-answer")).toHaveText("履歴を確認しました");
+    expect(textPosts).toHaveLength(1);
+    expect(JSON.stringify(textPosts)).not.toContain("このメモは送らない");
+    expect(textPosts[0]).toMatchObject({ history: [{ question: "1番を開いて" }, { answer: "#1 実行を拒否しました。" }] });
+  } finally { await session.close(); }
+});
