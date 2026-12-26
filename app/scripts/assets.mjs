@@ -330,6 +330,7 @@ const [
     "public/demo/deck.css",
     "public/demo/settings.css",
     "public/live/board.css",
+    "public/live/agent-guide.css",
     "public/live/loading-ui.css",
     "public/live/board-loading.css",
     "public/live/todo-flight.css",
@@ -476,6 +477,10 @@ const todoCompact = `<div id="todo-compact-status">
 </div>`;
 const { release, version } = boardRelease(process.env);
 const board = demo
+  .replace(
+    /<a class="mcp-link header-shortcut"[^>]*>([\s\S]*?)<\/a>/,
+    '<button id="connect-agent" class="header-shortcut" aria-label="エージェントを連携" title="エージェントを連携" aria-haspopup="dialog" hidden>$1</button>',
+  )
   .replace("<head>", `<head><script src="${preflightBundle}"></script>`)
   .replaceAll("<!-- board-version -->",
     `<small class="board-version">バージョン ${version}</small>`)
@@ -558,6 +563,7 @@ const board = demo
 ${mobileSky}${displaySettings}${companionTemplates}<script src="${companionBundle}"></script>`)
   .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />');
 
+if (!board.includes('id="connect-agent"')) throw new Error("Missing agent guide button in board header");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 await writeFile(".generated/release.json", JSON.stringify(release));

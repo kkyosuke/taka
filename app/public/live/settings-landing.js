@@ -43,9 +43,9 @@ window.takaSettings = (() => {
       back();
       return true;
     }
-    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list, .mcp-link, .account-plan-link, .plan-nav-link")) return false;
+    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list, .account-plan-link, .plan-nav-link")) return false;
     if (!sections.has(location.hash.slice(1))) {
-      origin = { hash: location.hash, y: scrollY, opener: link.matches(".mcp-link") ? link : profile };
+      origin = { hash: location.hash, y: scrollY, opener: profile };
       history.pushState({ settingsEntry: true }, "", link.hash);
     } else {
       history.replaceState(history.state, "", link.hash);

@@ -309,7 +309,8 @@ test("取得待ちで設定を往復すると進行方向を向き、オーブ�
       });
       return { turns, phases, observer };
     });
-    await page.locator(".mcp-link").click();
+    await page.locator("#profile").click();
+    await page.locator('#settings-menu a[href="#agents"]').click();
     await expect(page).toHaveURL(/#agents$/);
     await expect(page.locator(".settings-traveler, .todo-flight-stage")).toHaveCount(0);
     await page.locator(up).click();
@@ -343,7 +344,8 @@ test("設定から戻る直前にカードが届いても、座標が飛ばず�
   try {
     await page.goto("/app?late-arrival#todo");
     await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
-    await page.locator(".mcp-link").click();
+    await page.locator("#profile").click();
+    await page.locator('#settings-menu a[href="#agents"]').click();
     await expect(page).toHaveURL(/#agents$/);
     await expect(bird).toHaveCount(0);
 
@@ -395,10 +397,12 @@ test("オーブへの帰還中に設定に入り、途中でタップしても�
   const returning = page.locator('.todo-flight-stage[data-phase="return"] .todo-flight-bird');
   const jump = await returning.evaluate((bird) => {
     const source = bird.getBoundingClientRect();
-    const link = document.querySelector<HTMLAnchorElement>(".mcp-link")!;
-    link.click();
+    // A history navigation can take over mid-flight. Opening the menu first
+    // would intentionally stop the flight when its dialog receives focus.
+    history.pushState(null, "", "#agents");
+    window.dispatchEvent(new PopStateEvent("popstate"));
     const start = document.querySelector(".settings-traveler")!.getBoundingClientRect();
-    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.querySelector("#profile")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     return Math.hypot(
       start.left + start.width / 2 - source.left - source.width / 2,
       start.top + start.height / 2 - source.top - source.height / 2,
@@ -541,7 +545,8 @@ test("タスク詳細からエージェントを追加し、接続設定と一�
   const detail = "/app?return#tasks/" + task.id;
   await page.goto(detail);
   await expect(page.locator("#w02")).toContainText(task.title);
-  await page.getByRole("link", { name: "MCP接続" }).click();
+  await page.locator("#profile").click();
+  await page.locator('#settings-menu a[href="#agents"]').click();
   await page.getByRole("button", { name: "エージェントを追加" }).click();
   const editor = page.getByRole("dialog", { name: "エージェントを追加" });
   await editor.getByLabel("エージェント名").fill("確認用エージェント");

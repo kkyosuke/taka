@@ -420,6 +420,7 @@ window.takaBoard = (() => {
     $(".search select").disabled = false;
     $("#project-filter").disabled = false;
     mountBoardChoices($("#task-filter-options"),projects);
+    window.updateAgentGuide(agents);
     preferences.update(agents, projects, tasks);
     if (boardChanged && location.hash === "#instructions") preferences.route("instructions", null, "");
     const stalled = tasks.filter((t) => t.stalled);
@@ -1313,7 +1314,7 @@ window.takaBoard = (() => {
       (editingBoard() ||
         document.hidden ||
         (!manual && typeof navigator !== "undefined" && navigator.onLine === false) ||
-        (currentPage === "settings" &&
+        (currentPage === "settings" && !$("#agent-guide[open]") &&
           (location.hash !== "#agents" ||
             document.querySelector("dialog[open]"))))
     )

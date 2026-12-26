@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { seedDisplay } from "./contrast";
-import { capture, setup } from "./workflow";
+import { capture } from "./workflow";
+import { loginByAPI } from "./task-client";
 import { openHayate } from "./hayate-quick";
 
 for (const group of [
@@ -11,7 +12,7 @@ for (const group of [
     test.use({ hasTouch: group.hasTouch });
 
     test("AIエージェント管理で隣のボタンと揃い、質問を開いて元に戻る", async ({ page }) => {
-      await setup(page, "header-help-" + group.id);
+      await loginByAPI(page.request, "header-help-" + group.id + "@example.test");
       await seedDisplay(page, { theme: "light" });
       for (const width of group.widths) {
         await page.setViewportSize({ width, height: 820 });
@@ -19,7 +20,7 @@ for (const group of [
         await expect(page.getByRole("heading", { name: "AIエージェント管理" })).toBeVisible();
         const header = page.getByRole("banner");
         const help = header.getByRole("button", { name: "ハヤテに聞く", exact: true });
-        const robot = header.getByRole("link", { name: "MCP接続" });
+        const robot = header.getByRole("button", { name: "エージェントを連携" });
         const profile = header.getByRole("button", { name: "設定を開く" });
         if (width <= 800) {
           await expect(header.locator("#ask-hayate")).toBeHidden();
@@ -63,7 +64,7 @@ for (const group of [
         expect(askBox.height).toBeGreaterThanOrEqual(44);
         expect(Math.abs(center(askBox) - center(mcpBox))).toBeLessThan(1);
         expect(Math.abs(center(askBox) - center(profileBox))).toBeLessThan(1);
-        expect(askBox.x + askBox.width).toBeLessThanOrEqual(mcpBox.x);
+        expect(mcpBox.x + mcpBox.width).toBeLessThanOrEqual(askBox.x);
 
         const glyph = help.locator("svg");
         await expect(glyph).toHaveAttribute("aria-hidden", "true");
@@ -80,7 +81,7 @@ for (const group of [
         await expect(help).toHaveAttribute("aria-haspopup", "dialog");
 
         await robot.focus();
-        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
         await expect(help).toBeFocused();
         await expect(help).toHaveCSS("outline-style", "solid");
         await page.keyboard.press("Space");
@@ -92,6 +93,8 @@ for (const group of [
         await expect(page).toHaveURL(/#agents$/);
 
         await robot.click();
+        await expect(page.locator("#agent-guide")).toBeVisible();
+        await page.keyboard.press("Escape");
         await expect(page).toHaveURL(/#agents$/);
       }
     });

@@ -1,3 +1,4 @@
+import { updateAgentGuide } from "./agent-guide.ts";
 import { attachmentLimits, previewScale } from "../shared/attachments.ts";
 import {
   agentIconCatalog,
@@ -20,6 +21,7 @@ import { awaitsAgentResume, hayateGroups } from "../shared/hayate-groups.ts";
 import { isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors } from "../shared/sky-phenomena.ts";
 
 Object.assign(window, {
+  updateAgentGuide,
   taskStatuses: statuses,
   instructionHooks: instructionHookMeta,
   instructionLearningModes: instructionLearningModeMeta,

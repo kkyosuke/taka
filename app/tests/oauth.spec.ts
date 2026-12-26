@@ -603,6 +603,16 @@ async function hostedFlow(
     });
   expect((await revoke("bad")).status()).toBe(400);
   expect((await call()).status()).toBe(200);
+  if (redirect_uri === chatGPT) {
+    // This new agent has OAuth only, without an API key.
+    await page.goto("/app#agents");
+    await expect(page.locator(".agent-method")).toHaveText("OAuth");
+    await expect(page.locator("#connect-agent")).toBeHidden();
+  }
   expect((await revoke(client_secret)).status()).toBe(200);
+  if (redirect_uri === chatGPT) {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("#connect-agent")).toBeVisible();
+  }
   expect((await call()).status()).toBe(401);
 }

@@ -1777,6 +1777,11 @@ const preferences = (() => {
       }
     };
   }
+  function reflectConnection(agent) {
+    // The write succeeded even if the follow-up board read is slow or fails.
+    agent.connected = agent.active || agent.oauth;
+    window.updateAgentGuide(agents);
+  }
   document.addEventListener("click", async (e) => {
     const button = e.target.closest("[data-action]");
     if (!button) return;
@@ -1804,9 +1809,11 @@ const preferences = (() => {
       button.disabled = true;
       try {
         await liveBoard.api("agents/" + agent.id + "/oauth", "DELETE");
+        void liveBoard.syncAfterSave();
         const current = agents.findIndex(a => a.id === agent.id);
         if (!button.isConnected || current < 0) return;
         agents[current].oauth = false;
+        reflectConnection(agents[current]);
         show("mcp", current);
         get("#oauth-status").textContent = "OAuth 接続を解除しました。";
       } catch {
@@ -1832,10 +1839,12 @@ const preferences = (() => {
           revoke ? "DELETE" : "POST",
           {},
         );
+        void liveBoard.syncAfterSave();
         const current = agents.findIndex(a => a.id === agent.id);
         if (location.hash !== hash || current < 0) return;
         agents[current].active = !revoke;
         agents[current].expiresAt = result.expiresAt;
+        reflectConnection(agents[current]);
         show("mcp", current);
         const panel = get("#key-result");
         if (revoke) panel.textContent = "キーを失効しました。";
