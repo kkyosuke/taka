@@ -1609,3 +1609,13 @@ dialog.hayate-task-detail {
   background: var(--surface, #f5f8ff);
   color: var(--bright, #142c52);
 }
+
+@media (max-width:800px) {
+  .hayate-ask .hayate-pick-row > a.hayate-result { touch-action:pan-y; }
+  .hayate-ask a[data-flick] + .hayate-pick { outline:2px solid var(--accent,#2454b6); outline-offset:2px; }
+  @media (prefers-reduced-motion:no-preference) {
+    .hayate-ask .hayate-pick-row > a.hayate-result { transition:translate 120ms ease-out; }
+    .hayate-ask a[data-flick="add"] { translate:5px; }
+    .hayate-ask a[data-flick="remove"] { translate:-5px; }
+  }
+}

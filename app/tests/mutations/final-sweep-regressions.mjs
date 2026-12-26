@@ -92,6 +92,8 @@ export default {
 
     ["chat", 'title="チャットに追加" aria-pressed="false">', 'title="チャットに追加" aria-pressed="false">選択'],
     ["chat", 'class="pick-check"', 'class="pick-add"'],
+    ["chat", "(selected ? -dx : dx) >= 84", "dx >= 84"],
+    ["chat", "(selected ? -dx : dx) >= 84", "(selected ? -dx : dx) > 84"],
     // 8. morning.js: render clean 3-column links instead of chat-only hayateLinks()
     [
       "morning",

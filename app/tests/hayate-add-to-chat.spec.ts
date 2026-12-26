@@ -35,6 +35,58 @@ for (const width of [390, 320, 1280]) {
     const size = await add(1).boundingBox();
     expect(size!.width).toBeGreaterThanOrEqual(44);
     expect(size!.height).toBeGreaterThanOrEqual(44);
+    if (width <= 800) {
+      const card = chat.locator("a.hayate-result").filter({ hasText:"展示会の会場を確認" });
+      const session = await page.context().newCDPSession(page);
+      const swipe = async (dx:number, dy=0, finish:"touchEnd"|"touchCancel"="touchEnd", multi=false) => {
+        const box = (await card.boundingBox())!;
+        const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+        const point = { x:x+dx, y:y+dy, id:0 };
+        await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[{x,y,id:0}]});
+        for (let i=1; i<=6; i++) {
+          await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x:x+dx*i/6,y:y+dy*i/6,id:0}]});
+        }
+        if (dx === 90 && finish === "touchCancel") {
+          await expect(card).toHaveAttribute("data-flick","add");
+          if (width === 320) await expect(card).toHaveCSS("translate","none");
+          await capture(page,"flick-" + width);
+        }
+        if (multi) await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[point,{x:70,y,id:1}]});
+        await session.send("Input.dispatchTouchEvent", {type:finish,touchPoints:[]});
+        await expect(chat.locator(".hayate-workspace[open]")).toHaveCount(0);
+        await expect(card).not.toHaveAttribute("data-flick", /.+/);
+      };
+      // The row is normally inset from the OS back zone. Exercise that guard directly.
+      await card.evaluate(el => {
+        for (const type of ["pointerdown","pointermove","pointerup"]) {
+          el.dispatchEvent(new PointerEvent(type, { bubbles:true, pointerType:"touch", isPrimary:true,
+            clientX:type === "pointerdown" ? 18 : 118, clientY:240 }));
+        }
+      });
+      await expect(chips).toHaveCount(0);
+      await swipe(15,-85);
+      await swipe(40);
+      await card.evaluate(el => getSelection()?.selectAllChildren(el.querySelector("strong")!));
+      await swipe(90);
+      await expect(chips).toHaveCount(0);
+      await page.evaluate(() => getSelection()?.removeAllRanges());
+      await swipe(90,0,"touchCancel");
+      await swipe(90,0,"touchEnd",true);
+      await swipe(-90);
+      await expect(chips).toHaveCount(0);
+      await swipe(90);
+      await expect(chips).toHaveCount(1);
+      await expect(chat.locator(".hayate-pick-feedback")).toContainText("追加");
+      await swipe(90);
+      await expect(chips).toHaveCount(1);
+      await swipe(-90);
+      await expect(chips).toHaveCount(0);
+      await expect(chat.locator(".hayate-pick-feedback")).toContainText("解除");
+      // Chromium can consume a tap to stop a fast native fling without
+      // dispatching click. Model a distinct tap after the gesture settles.
+      await page.waitForTimeout(450);
+      await session.detach();
+    }
     await add(1).tap();
     await expect(chips).toHaveCount(1);
     await expect(chips).toContainText("展示会の会場を確認");
@@ -65,6 +117,44 @@ for (const width of [390, 320, 1280]) {
     await expect(field).toHaveValue("日程について相談したい");
     expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll(".hayate-pick-row, .hayate-pick")].every(row => row.scrollWidth <= row.clientWidth))).toBe(true);
     expect(sent).toHaveLength(1);
+    await chat.locator("a.hayate-result").filter({ hasText:"展示会の会場を確認" }).tap();
+    await expect(chat.locator(".hayate-workspace[open]")).toBeVisible();
     await page.unrouteAll({behavior:"wait"});
   });
 }
+
+test("短い画面でカードから会話を縦スクロールしても追加せず次のタップは有効", async ({ page }) => {
+  await page.setViewportSize({width:390,height:480});
+  const { api } = await setup(page, "chat-scroll");
+  for (let i=1; i<=5; i++) await api("", { title:"展示会の準備 " + i }, 201);
+  const sent = await stubHayate(page, () => call("search_tasks", {}));
+  await page.goto("/app#todo");
+  const chat = await openHayate(page, false);
+  const field = chat.locator(".ask-message textarea");
+  await field.fill("一覧");
+  await field.press("Control+Enter");
+  const history = chat.locator("section[aria-label=会話の履歴]");
+  const row = chat.locator(".hayate-pick-row").nth(2);
+  const card = row.locator("a.hayate-result");
+  await expect(card).toBeVisible();
+  await card.evaluate(el => el.scrollIntoView({block:"center",behavior:"instant"}));
+  const top = await history.evaluate(el => {
+    el.addEventListener("scrollend", () => el.setAttribute("data-settled","yes"), {once:true});
+    return el.scrollTop;
+  });
+  const box = (await card.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  for (let i=0;i<=8;i++) {
+    await session.send("Input.dispatchTouchEvent",{type:i ? "touchMove":"touchStart",touchPoints:[{x:x+i,y:y-i*9}]});
+  }
+  await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBeGreaterThan(top);
+  await expect(chat.locator(".hayate-workspace[open], .hayate-context-inline [data-pinned]")).toHaveCount(0);
+  await expect(history).toHaveAttribute("data-settled","yes");
+  await row.locator(".hayate-pick").tap();
+  await expect(chat.locator(".hayate-context-inline [data-pinned]")).toHaveCount(1);
+  expect(sent).toHaveLength(1);
+  await session.detach();
+  await page.unrouteAll({behavior:"wait"});
+});
