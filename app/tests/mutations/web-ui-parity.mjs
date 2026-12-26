@@ -72,6 +72,7 @@ export default {
       'const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;',
       "const fresh = data;",
     ],
+    ["morning", "playOnOpen: event.isTrusted", "playOnOpen: false"],
     // 4. Desk monitor paused, sleeping delayed-workflow parent, unreplyable question, agentName resolution
     [
       "deskMonitor",
