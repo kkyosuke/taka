@@ -242,6 +242,11 @@ window.takaBoard = (() => {
     if (choices.some(([id]) => id === before)) select.value = before;
   }
   let downstreamByTask = new Map();
+  let projectsById = new Map();
+  function inTodoScope(row) {
+    const pid = row?.raw?.projectId;
+    return !pid || projectsById.get(pid)?.preferences?.showInTodo !== false;
+  }
 
   let historyQuery = null, historyScope = null, historyMatches = new Set(), searchTimer, searchGeneration = 0;
   function invalidateConversationSearch() {
@@ -315,6 +320,7 @@ window.takaBoard = (() => {
     const { agents, sharedAgents = [], projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
     const projectById = new Map(projects.map((p) => [p.id, p]));
+    projectsById = projectById;
     const projectLabel = (id, name = projectById.get(id)?.name) => {
       if (!name) return "";
       const proj = projectById.get(id);
@@ -591,7 +597,7 @@ window.takaBoard = (() => {
         row.raw.blockedBy.length ||
         row.raw.hasPrivateBlocker ||
         row.raw.canEdit === false ||
-        (row.raw.projectId && projectById.get(row.raw.projectId)?.preferences?.showInTodo === false)
+        !inTodoScope(row)
       ) continue;
       if (Number.isFinite(startMs) && startMs > dueNow) continue;
       ownerTodos.push({
@@ -621,7 +627,7 @@ window.takaBoard = (() => {
           r.k === 2 &&
           r.raw.latestKind === "question" &&
           r.raw.canReply !== false &&
-          (!r.raw.projectId || projectById.get(r.raw.projectId)?.preferences?.showInTodo !== false),
+          inTodoScope(r),
         ),
         ...ownerTodos,
       ],
@@ -2489,7 +2495,8 @@ window.takaBoard = (() => {
       const icons = window.takaAgentIcons;
       if (index === ownerIndex) {
         const rev = document.body?.dataset.profileIcon || "";
-        const img = rev && /^[0-9a-f-]{36}$/.test(rev)
+        const revPattern = icons?.revisionPattern ?? /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+        const img = rev && revPattern.test(rev)
           ? `<img class="agent-icon-img" src="/api/account/profile-icon?v=${encodeURIComponent(rev)}" alt="">`
           : "";
         return `<i class="agent" style="background:${colors[index] || "#0c7c66"}" data-agent-icon="owner" aria-hidden="true">自${img}</i>`;
@@ -2551,6 +2558,7 @@ window.takaBoard = (() => {
       if (!name) return "–";
       return escapeHtml(window.takaAgentIcons ? window.takaAgentIcons.initial(name) : Array.from(name)[0].toUpperCase());
     },
+    inTodoScope,
     matches(row) {
       const id = $("#project-filter").value;
       return !id || (row.raw.projectId || "none") === id;

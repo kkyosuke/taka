@@ -8,20 +8,14 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import {
+  stripeSubscriptionStatuses,
+  type StripeSubscriptionStatus,
+} from "../../../shared/billing.ts";
 import { planIds } from "../../../shared/plans.ts";
 import { board } from "./board.ts";
 
-export const stripeSubscriptionStatuses = [
-  "incomplete",
-  "incomplete_expired",
-  "trialing",
-  "active",
-  "past_due",
-  "canceled",
-  "unpaid",
-  "paused",
-] as const;
-export type StripeSubscriptionStatus = (typeof stripeSubscriptionStatuses)[number];
+export { stripeSubscriptionStatuses, type StripeSubscriptionStatus };
 
 // Boards without a row default to the free plan.
 // `plan_id` preserves 0054's ('free', 'pro') CHECK and `tier` preserves 0055's

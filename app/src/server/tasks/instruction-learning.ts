@@ -38,7 +38,13 @@ import { boardPlan } from "../db/schema/plan.ts";
 import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskEvent } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
-import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
+import {
+  boundedJson,
+  googleAiStudioGatewayOptions,
+  hayateAvailable,
+  readGeminiJsonPayload,
+  type IntakeEnv,
+} from "../intake-runner/gemini-gateway.ts";
 import { consentStatus } from "../legal.ts";
 import { resolveBoardPlan, supportsInstructionLearning } from "../plans/policy.ts";
 import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
@@ -388,19 +394,6 @@ function buildApplyPolicySystemPrompt(maxLength: number) {
   ].join("\n");
 }
 
-function readGeminiJsonPayload(value: unknown): unknown {
-  if (!value || typeof value !== "object") return undefined;
-  const candidates = (value as { candidates?: unknown }).candidates;
-  if (!Array.isArray(candidates) || candidates.length !== 1) return undefined;
-  const item = candidates[0] as { finishReason?: unknown; content?: { parts?: unknown } } | undefined;
-  const parts = item?.content?.parts;
-  if (item?.finishReason !== "STOP" || !Array.isArray(parts)) return undefined;
-  const visible = parts.filter((part): part is { text?: unknown; thought?: unknown } =>
-    Boolean(part && typeof part === "object" && !(part as { thought?: unknown }).thought));
-  if (visible.length !== 1 || typeof visible[0]?.text !== "string") return undefined;
-  return JSON.parse(visible[0].text);
-}
-
 async function runGeminiStructured(
   env: IntakeEnv,
   body: Record<string, unknown>,
@@ -419,11 +412,7 @@ async function runGeminiStructured(
       endpoint: `v1beta/models/${gatewayModel}:generateContent`,
       headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
       query: body,
-    }, {
-      gateway: { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: LEARNING_TIMEOUT_MS },
-      extraHeaders: { "cf-aig-collect-log-payload": "false" },
-      signal,
-    });
+    }, googleAiStudioGatewayOptions(LEARNING_TIMEOUT_MS, signal));
     const raw = await Promise.race([
       response.then((res) => {
         if (res.status === 429) outcome = "rate_limit";
@@ -603,6 +592,21 @@ async function finishRun(db: TaskDatabase, taskId: string, status: InstructionLe
   await db.update(instructionLearningRun)
     .set({ status, finishedAt: now })
     .where(eq(instructionLearningRun.taskId, taskId));
+}
+
+export async function runInstructionLearningForTask(
+  db: TaskDatabase,
+  taskId: string,
+  env: IntakeEnv,
+  options?: { now?: Date; observe?: AdviceObserver; lock?: LockOptions },
+): Promise<InstructionLearningOutcome | null> {
+  const [row] = await db
+    .select({ boardId: task.boardId })
+    .from(task)
+    .where(eq(task.id, taskId))
+    .limit(1);
+  if (!row) return null;
+  return runInstructionLearningOnComplete(db, row.boardId, taskId, env, options);
 }
 
 export async function runInstructionLearningOnComplete(

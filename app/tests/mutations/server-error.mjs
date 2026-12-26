@@ -9,7 +9,7 @@ export default {
     ["serverErrorShared", "/^[A-Za-z0-9_-]{1,64}$/", "/^[A-Za-z0-9_-]{1,100}$/"],
     ["serverErrorShared", "typeof digest === \"string\" && safeDigestPattern.test(digest)", "typeof digest === \"string\""],
     ["serverErrorShared", "code: \"500\",", "code: \"200\","],
-    ["serverErrorShared", "href: \"https://kyosuke.dev/about?service=taka#contact\",", "href: \"https://kyosuke.dev/about#contact\","],
+    ["serverErrorShared", "href: TOKUSHOHO_CONTACT_URL,", "href: \"https://kyosuke.dev/about#contact\","],
     ["serverErrorPage", "<meta name=\"robots\" content=\"noindex, nofollow\" />", ""],
     ["serverErrorPage", "router.refresh();", ""],
     ["globalErrorPage", "<meta name=\"robots\" content=\"noindex, nofollow\" />", ""],

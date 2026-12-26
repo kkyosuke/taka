@@ -28,6 +28,14 @@ export type SharedHayateProject = Readonly<{
   role: ProjectAccessRole;
 }>;
 
+const sharedProjectViewTools = ["search_tasks", "aggregate_tasks", "get_task", "ask_user"] as const;
+const sharedProjectEditTools = [...sharedProjectViewTools, "propose_task"] as const;
+
+// Shared projects never access personal GitHub reviews; viewers cannot propose tasks.
+export function sharedProjectHayateTools(editable: boolean) {
+  return editable ? sharedProjectEditTools : sharedProjectViewTools;
+}
+
 const line = (limit: number) => z.string().trim().min(1).max(limit).refine(v => !/\p{Cc}/u.test(v));
 const number = z.int().min(1).describe("タスクの #番号");
 const day = line(10).refine(v => {

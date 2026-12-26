@@ -8,8 +8,11 @@ import {
   type BillingInvoice,
   type BillingInvoicesResponse,
   type BillingMode,
-  type BillingPaymentMethod,
   type BillingPortalFlow,
+  type BillingPaymentMethod,
+  type BoardBillingSummary,
+  type BoardUsage,
+  type StripeSubscriptionStatus,
 } from "@/shared/billing";
 import {
   formatDurationSeconds,
@@ -39,41 +42,25 @@ import {
   PlanPaymentSkeleton,
 } from "@/ui/loading-ui";
 
-export type PlanUsageData = Readonly<{
-  attachmentStorageBytes: number;
-  monthlyAiCalls: number;
-  monthlyAiCallsMonth: string;
-  monthlyLiveSeconds?: number;
-  monthlyLiveSecondsMonth?: string;
-  monthlyScheduledTasks: number;
-  monthlyScheduledTasksMonth: string;
-  activeAgents: number;
-  sharedProjects?: number;
-}>;
+export type PlanUsageData = Readonly<
+  Omit<BoardUsage, "monthlyLiveSeconds" | "monthlyLiveSecondsMonth" | "sharedProjects"> & {
+    monthlyLiveSeconds?: number;
+    monthlyLiveSecondsMonth?: string;
+    sharedProjects?: number;
+  }
+>;
 
 export type PlanBillingMode = BillingMode;
 
-export type PlanBillingStatus =
-  | "incomplete"
-  | "incomplete_expired"
-  | "trialing"
-  | "active"
-  | "past_due"
-  | "canceled"
-  | "unpaid"
-  | "paused";
+export type PlanBillingStatus = StripeSubscriptionStatus;
 
-export type PlanBillingData = Readonly<{
-  mode: PlanBillingMode;
-  status: PlanBillingStatus | null;
-  currentPeriodEnd: string | null;
-  cancelAtPeriodEnd: boolean;
-  hasCustomer: boolean;
-  managedByStripe: boolean;
-  usesPreviousPricing?: boolean;
-  offer?: "eligible" | "intro" | "regular" | "continuing";
-  introEndsAt?: string | null;
-}>;
+export type PlanBillingData = Readonly<
+  Omit<BoardBillingSummary, "usesPreviousPricing" | "offer" | "introEndsAt"> & {
+    usesPreviousPricing?: boolean;
+    offer?: BoardBillingSummary["offer"];
+    introEndsAt?: string | null;
+  }
+>;
 
 export type PlanSummaryData = Readonly<
   {

@@ -1,11 +1,9 @@
-import { eq } from "drizzle-orm";
-import { task } from "@/server/db/schema/task";
 import { getInstructions, listInstructionHistory, listInstructionSummary, updateInstructions } from "@/server/tasks/instructions";
 import {
   decideInstructionProposal,
   getInstructionLearningSetting,
   getInstructionProposalDetail,
-  runInstructionLearningOnComplete,
+  runInstructionLearningForTask,
   setInstructionLearningSetting,
 } from "@/server/tasks/instruction-learning";
 import { readSignal, sampleServer, signal } from "@/server/metrics";
@@ -438,13 +436,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (action === "complete") {
         const env = hayateEnv();
         after(async () => {
-          const [row] = await db
-            .select({ boardId: task.boardId })
-            .from(task)
-            .where(eq(task.id, id))
-            .limit(1);
-          if (!row) return;
-          await runInstructionLearningOnComplete(db, row.boardId, id, env, {
+          await runInstructionLearningForTask(db, id, env, {
             observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
           });
         });

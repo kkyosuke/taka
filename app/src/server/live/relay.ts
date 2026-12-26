@@ -14,6 +14,7 @@ import {
   boardTools,
   linkedChatTools,
   selectHayateTools,
+  sharedProjectHayateTools,
   withLiveReadOnlyWorkspace,
   withLiveWorkspace,
   type SharedHayateProject,
@@ -863,11 +864,7 @@ export async function handleLiveWebSocket(
     let toolsProfile: ReturnType<typeof selectHayateTools>;
     if (sharedProject) {
       const editable = canEditProjectTasks(sharedProject.role);
-      const sharedBase = selectHayateTools(
-        editable
-          ? (["search_tasks", "aggregate_tasks", "get_task", "ask_user", "propose_task"] as const)
-          : (["search_tasks", "aggregate_tasks", "get_task", "ask_user"] as const),
-      );
+      const sharedBase = selectHayateTools(sharedProjectHayateTools(editable));
       toolsProfile = ticket.workspace
         ? editable
           ? withLiveWorkspace(sharedBase)

@@ -64,6 +64,22 @@ export function jpegDimensions(data: Buffer) {
   throw new Error("Missing JPEG dimensions");
 }
 
+export function pngDimensions(data: Buffer) {
+  if (
+    !data.subarray(0, 8).equals(PNG_HEADER) ||
+    data.length < 33 ||
+    data.readUInt32BE(8) !== 13 ||
+    data.toString("ascii", 12, 16) !== "IHDR" ||
+    data[28] !== 0
+  ) {
+    throw new Error("Unsupported PNG header");
+  }
+  const width = data.readUInt32BE(16);
+  const height = data.readUInt32BE(20);
+  boundedImage(width, height);
+  return { width, height };
+}
+
 export function mediaForName(name: string): MediaType {
   if (/\.png$/i.test(name)) return "image/png";
   if (/\.jpe?g$/i.test(name)) return "image/jpeg";
@@ -79,11 +95,7 @@ export function prepareAttachment(input: Buffer, media: MediaType): Buffer {
       const doc = new TextDecoder("utf-8", { fatal: true }).decode(input);
       bytes = Buffer.from(htmlStart + staticMarkup(parse(doc)) + "</body></html>");
     } else if (media === "image/png") {
-      if (!input.subarray(0, 8).equals(PNG_HEADER) ||
-        input.length < 33 || input.readUInt32BE(8) !== 13 ||
-        input.toString("ascii", 12, 16) !== "IHDR" || input[28] !== 0)
-        throw new Error("Unsupported PNG header");
-      boundedImage(input.readUInt32BE(16), input.readUInt32BE(20));
+      pngDimensions(input);
       const { width, height, data } = PNG.sync.read(input, { checkCRC: true });
       boundedImage(width, height);
       const png = new PNG({ width, height });

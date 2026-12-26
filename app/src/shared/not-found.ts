@@ -1,12 +1,12 @@
 // Single source of truth for the custom 404 page metadata and navigation links.
 // Keep this module free of ORM/SDK dependencies.
 
+import { noIndexRobots } from "./seo.ts";
+import { TOKUSHOHO_CONTACT_URL } from "./tokushoho.ts";
+
 export const notFoundMetadata = {
   title: "ページが見つかりません | TAKA",
-  robots: {
-    index: false,
-    follow: false,
-  },
+  robots: noIndexRobots,
 } as const;
 
 export const notFoundContent = Object.freeze({
@@ -22,7 +22,7 @@ export const notFoundContent = Object.freeze({
     Object.freeze({ href: "/login", label: "ログイン" }),
     Object.freeze({ href: "/demo", label: "デモを見る" }),
     Object.freeze({
-      href: "https://kyosuke.dev/about?service=taka#contact",
+      href: TOKUSHOHO_CONTACT_URL,
       label: "お問い合わせ",
     }),
   ]),

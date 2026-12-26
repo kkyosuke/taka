@@ -3,10 +3,11 @@ import { eq } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
 import { profileIcon } from "./db/schema/operations.ts";
 import { jpegDimensions, prepareAttachment, readAttachmentBody } from "./attachments/content.ts";
+import { agentIconRevisionPattern } from "../shared/agent-icons.ts";
 import { TaskError } from "./tasks/validation.ts";
 
 export const PROFILE_ICON_MAX_BYTES = 48 * 1024;
-export const profileIconRevision = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const profileIconRevision = agentIconRevisionPattern;
 
 export function profileIconRevisionQuery(db: TaskDatabase, userId: string) {
   return db.select({ revision: profileIcon.revision }).from(profileIcon)

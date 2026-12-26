@@ -7,6 +7,7 @@ import {
 } from "../shared/agent-icons.ts";
 import {
   jpegDimensions,
+  pngDimensions,
   prepareAttachment,
   readAttachmentBody,
 } from "./attachments/content.ts";
@@ -15,24 +16,6 @@ import { agent, agentIcon } from "./db/schema/board.ts";
 import { missing, TaskError } from "./tasks/validation.ts";
 
 export type AgentIconMedia = "image/jpeg" | "image/png";
-
-const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-function pngDimensions(bytes: Buffer) {
-  if (
-    !bytes.subarray(0, 8).equals(PNG_HEADER) ||
-    bytes.length < 33 ||
-    bytes.readUInt32BE(8) !== 13 ||
-    bytes.toString("ascii", 12, 16) !== "IHDR" ||
-    bytes[28] !== 0
-  ) {
-    throw new Error("Invalid PNG");
-  }
-  return {
-    width: bytes.readUInt32BE(16),
-    height: bytes.readUInt32BE(20),
-  };
-}
 
 export async function getAgentIcon(
   db: TaskDatabase,

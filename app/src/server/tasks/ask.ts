@@ -4,7 +4,12 @@ import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf } from "../ai-usage.ts";
 import { Diagnostic } from "../diagnostics.ts";
 import type { TaskDatabase } from "../db/queries.ts";
-import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
+import {
+  boundedJson,
+  googleAiStudioGatewayOptions,
+  hayateAvailable,
+  type IntakeEnv,
+} from "../intake-runner/gemini-gateway.ts";
 import { jstDate } from "../schedules/clock.ts";
 import { consentStatus } from "../legal.ts";
 import { catalog } from "../../shared/companions.ts";
@@ -12,6 +17,7 @@ import { resolveProjectAccess } from "./access.ts";
 import {
   boardTools,
   linkedChatTools,
+  sharedProjectHayateTools,
   withTaskAction,
   withWorkspaceViews,
   selectHayateTools,
@@ -104,8 +110,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   if (sharedProject) {
     // Shared projects never access personal GitHub reviews; viewers cannot propose tasks.
     const sharedAllowed = canEditProjectTasks(sharedProject.role)
-      ? (["search_tasks", "aggregate_tasks", "get_task", "ask_user", "propose_task"] as const)
-      : (["search_tasks", "aggregate_tasks", "get_task", "ask_user"] as const);
+      ? sharedProjectHayateTools(true)
+      : sharedProjectHayateTools(false);
     tools = selectHayateTools(
       tools === chatTools ? sharedAllowed : sharedAllowed.filter((t) => tools.allows(t)),
     );
@@ -151,11 +157,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
           contents,
           generationConfig: { maxOutputTokens: 1536, candidateCount: 1, thinkingConfig },
         },
-      }, {
-        // Gemini reuses matching input prefixes. Never reuse a personal response at the gateway.
-        gateway: { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: 12000 },
-        extraHeaders: { "cf-aig-collect-log-payload": "false" }, signal,
-      });
+      }, googleAiStudioGatewayOptions(12000, signal));
       trace.upstream = response.status || undefined;
       trace.enter("decode");
       if (!response.ok) trace.reason = response.status === 429 ? "AI_UPSTREAM_429" : "AI_UPSTREAM_HTTP";

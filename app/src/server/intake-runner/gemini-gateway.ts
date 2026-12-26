@@ -85,16 +85,30 @@ export async function boundedJson(
   }
 }
 
-function readGeminiDecision(value: unknown): unknown {
+export function googleAiStudioGatewayOptions(requestTimeoutMs: number, signal: AbortSignal) {
+  return {
+    // Gemini reuses matching input prefixes. Never log or cache personal responses at the gateway.
+    gateway: {
+      collectLog: false as const,
+      skipCache: true as const,
+      retries: { maxAttempts: 1 as const },
+      requestTimeoutMs,
+    },
+    extraHeaders: { "cf-aig-collect-log-payload": "false" },
+    signal,
+  };
+}
+
+export function readGeminiJsonPayload(value: unknown): unknown {
   if (!value || typeof value !== "object") return undefined;
   const candidates = (value as { candidates?: unknown }).candidates;
   if (!Array.isArray(candidates) || candidates.length !== 1) return undefined;
-  const item = candidates[0];
+  const item = candidates[0] as { finishReason?: unknown; content?: { parts?: unknown } } | undefined;
   const parts = item?.content?.parts;
   if (item?.finishReason !== "STOP" || !Array.isArray(parts)) return undefined;
   const visible = parts.filter((part: { thought?: unknown } | null | undefined) => !part?.thought);
-  if (visible.length !== 1 || typeof visible[0]?.text !== "string") return undefined;
-  return JSON.parse(visible[0].text);
+  if (visible.length !== 1 || typeof (visible[0] as { text?: unknown } | undefined)?.text !== "string") return undefined;
+  return JSON.parse((visible[0] as { text: string }).text);
 }
 
 export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayRun, observe?: AdviceObserver): IntakeAdvisor {
@@ -140,11 +154,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
         endpoint: `v1beta/models/${model}:generateContent`,
         headers: { "content-type": "application/json", "x-goog-api-key": geminiApiKey },
         query: body,
-      }, {
-        gateway: { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: 8_000 },
-        extraHeaders: { "cf-aig-collect-log-payload": "false" },
-        signal,
-      });
+      }, googleAiStudioGatewayOptions(8_000, signal));
       const raw = await Promise.race([
         response.then(r=>{
           if (r.status===429) outcome="rate_limit";
@@ -154,7 +164,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
       ]);
       usage=usageOf(raw);
       finish=finishOf((raw as {candidates?:{finishReason?:unknown}[]})?.candidates?.[0]?.finishReason);
-      const decision=readGeminiDecision(raw);
+      const decision=readGeminiJsonPayload(raw);
       if (isRoutingDecision(decision)) outcome=decision.candidate==="abstain"?"abstain":"recommend";
       return decision;
     } catch {

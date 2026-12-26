@@ -2,6 +2,44 @@
 
 export type BillingMode = "stripe" | "direct" | "unavailable";
 
+export const stripeSubscriptionStatuses = [
+  "incomplete",
+  "incomplete_expired",
+  "trialing",
+  "active",
+  "past_due",
+  "canceled",
+  "unpaid",
+  "paused",
+] as const;
+export type StripeSubscriptionStatus = (typeof stripeSubscriptionStatuses)[number];
+
+export type BillingOffer = "eligible" | "intro" | "regular" | "continuing";
+
+export type BoardUsage = Readonly<{
+  attachmentStorageBytes: number;
+  monthlyAiCalls: number;
+  monthlyAiCallsMonth: string;
+  monthlyLiveSeconds: number;
+  monthlyLiveSecondsMonth: string;
+  monthlyScheduledTasks: number;
+  monthlyScheduledTasksMonth: string;
+  activeAgents: number;
+  sharedProjects: number;
+}>;
+
+export type BoardBillingSummary = Readonly<{
+  mode: BillingMode;
+  status: StripeSubscriptionStatus | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  hasCustomer: boolean;
+  managedByStripe: boolean;
+  usesPreviousPricing: boolean;
+  offer: BillingOffer;
+  introEndsAt: string | null;
+}>;
+
 export type BillingPortalFlow = "payment_method_update";
 
 export type BillingInvoiceStatus =

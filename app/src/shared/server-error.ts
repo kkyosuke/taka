@@ -2,6 +2,7 @@
 // Keep this module free of ORM/SDK dependencies.
 
 import { appPath, sitePath } from "./routes.ts";
+import { TOKUSHOHO_CONTACT_URL } from "./tokushoho.ts";
 
 export const serverErrorTitle = "エラーが発生しました | TAKA";
 
@@ -16,7 +17,7 @@ export const serverErrorContent = Object.freeze({
     Object.freeze({ href: sitePath, label: "トップページへ戻る" }),
     Object.freeze({ href: appPath, label: "ボードを開く" }),
     Object.freeze({
-      href: "https://kyosuke.dev/about?service=taka#contact",
+      href: TOKUSHOHO_CONTACT_URL,
       label: "お問い合わせ",
     }),
   ]),

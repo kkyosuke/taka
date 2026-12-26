@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { agentIconRevisionPattern } from "@/shared/agent-icons";
 
 const rotationSafeSize = 8 * 1024 * 1024;
 
@@ -70,7 +71,7 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
       });
       if (!result.ok) throw Error("Profile icon save failed");
       const { revision } = await result.json();
-      if (!(remove ? revision === null : typeof revision === "string" && /^[0-9a-f-]{36}$/.test(revision)))
+      if (!(remove ? revision === null : typeof revision === "string" && agentIconRevisionPattern.test(revision)))
         throw Error("Missing icon revision");
       onSaved(revision);
       setPreview(null);

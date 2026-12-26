@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import type { BoardUsage } from "../../shared/billing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
 import { liveSession } from "../db/schema/live.ts";
@@ -19,17 +20,7 @@ import {
   type PlanLimits,
 } from "./policy.ts";
 
-export type BoardUsage = Readonly<{
-  attachmentStorageBytes: number;
-  monthlyAiCalls: number;
-  monthlyAiCallsMonth: string;
-  monthlyLiveSeconds: number;
-  monthlyLiveSecondsMonth: string;
-  monthlyScheduledTasks: number;
-  monthlyScheduledTasksMonth: string;
-  activeAgents: number;
-  sharedProjects: number;
-}>;
+export type { BoardUsage };
 
 export type BoardPlanOverview = Readonly<{
   plan: BoardPlan;
@@ -62,6 +53,10 @@ export function boardPlanWriteColumns(planId: PlanId): Readonly<{
   };
 }
 
+export function boardPlanTierSql(boardId: SQL | string) {
+  return sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`;
+}
+
 // SQL expressions derived dynamically from planCatalog (SSOT) so atomic INSERT/UPDATE
 // guards always evaluate against the board's live plan, including NULL (unlimited) tiers.
 // Always bind scalar boardId (never an unqualified column reference) so correlated
@@ -74,7 +69,7 @@ export function boardPlanLimitSql(
     .filter((id) => id !== "free")
     .map((id) => sql`WHEN ${id} THEN ${planCatalog[id].limits[field]}`);
   const fallback = planCatalog.free.limits[field];
-  return sql<number | null>`CASE coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free') ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
+  return sql<number | null>`CASE ${boardPlanTierSql(boardId)} ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
 }
 
 // Counts active or executed scheduled occurrences falling in the JST calendar month [startMs, endMs).
@@ -219,7 +214,7 @@ export async function boardPlanOverview(
   const nowMs = now.getTime();
   const [row] = await db
     .select({
-      planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      planId: boardPlanTierSql(boardId),
       updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
       attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
       monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
