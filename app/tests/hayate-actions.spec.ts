@@ -5,6 +5,12 @@ import { capture, setup } from "./workflow";
 import { registerAgent } from "./task-client";
 
 test.use({ reducedMotion: "reduce", hasTouch: true });
+
+// A save can close the dialog before the intercepted board refresh has finished.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 for (const width of [390, 1280]) {
   test(`操作案からの担当変更と成果確認には本人の確定が必要 ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
