@@ -115,6 +115,7 @@ unset TAKA_API_KEY
 | GET /instructions/history | 人 | `project_id` と `before_version` は任意。履歴は新しい順で10件。`next_before_version` が null で終了 |
 | PATCH /agents/:id | 人 | `manageInstructions` を真偽値で指定し、AI の指示更新を許可または取消。既定はオフ |
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |
+| PATCH /agents/:id | ボード所有者 | `{ "assignScheduleSteps": true }` で、対象AIが担当する定期予定の子タスクを同じボードの他のAIへ割り当てることを許可。既定はオフ。`false` で取り消しても保存済みの担当は維持する |
 | DELETE /agents/:id | ボード所有者 | 本文不要。対象の接続と未着手の担当予定・プロジェクトの既定担当を解除し、`{ "deleted": true }` を返す。進行中・確認待ちの担当があれば 409。別ボード・削除済みは 404。タスク・報告・定期予定は保持する |
 | DELETE /agents/:id/oauth | 人 | 本文不要。対象の OAuth 接続だけを解除する |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |

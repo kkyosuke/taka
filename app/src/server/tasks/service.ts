@@ -19,7 +19,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
 import { briefSchema, briefText, inheritReportLinks, reportSchema, reportText } from "@taka/mcp/authoring";
 import { isReviewQuestion } from "@taka/mcp/reply-options";
-import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentsOnBoard, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
@@ -1215,6 +1215,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       manageProjects: agent.manageProjects,
       manageInstructions: agent.manageInstructions,
       routeIntake: agent.routeIntake,
+      assignScheduleSteps: agent.assignScheduleSteps,
       lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: sql`${mcpGrant.expiresAt}`.mapWith(mcpGrant.expiresAt).as("oauth_expires_at"),
@@ -1230,7 +1231,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       and(eq(mcpGrant.agentId, agent.id), isNotNull(mcpGrant.accessHash)),
     )
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
-    .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId)))
+    .where(activeAgentsOnBoard(boardId))
     .orderBy(asc(agent.createdAt), asc(agent.id));
   const boardProjects = ownProjectsQuery(db, boardId, actor.userId);
   const boardReplies = db

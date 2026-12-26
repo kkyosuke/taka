@@ -232,8 +232,8 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 | `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `question_type`、`reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼。`question_type: "review"` では既定で `review_required: true` |
 | `complete_task` | `task_id`、`version`、`summary` または `report` | 確認必須のときは承認済みの本文とリンクを記録する。所有者の承認（`reviewDecision: "approve"`）直後は最新 `version` でそのまま呼ぶと再開と完了を一括記録する。完了時に `artifact_url` を渡しても差し替えられない |
 | `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
-| `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
-| `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
+| `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt`。子タスクの担当変更を許可したAIには `stepAgentCandidates` も返す |
+| `update_schedule` | `schedule_id`、`version` と変更する項目 | 現在の担当 AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
 
 結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled` の 5 種類。
 
@@ -297,6 +297,14 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
 - `list_schedules` から対象の `id` と `version` を取得し、`update_schedule` に `{"schedule_id":"取得したID","version":1770000000000,"enabled":false}` を渡す。版番号は取得した数値に置き換える。再開は停止後の新しい版番号と `enabled: true` で行う。
 - `get_pending_actions`（または `list_tasks` に `{"assigned_only":true}`）で、自分宛てで今着手できる定期分と単発分を確認できる。新しい回は登録した AI が初期担当で、人が各回の担当を変更・解除できる。タスク一覧・詳細・引き受け結果の `taskOrigin` は、定期予定から生成された回なら `scheduled_occurrence`、単発なら `one_off`。定期回の `scheduleId` は元の予定、`scheduledAt` はその回の予定時刻。今回のタスクの `id` を使い、`claim_task(task_id: id)`（既定 `assigned_only: true`）を呼ぶ。
 - 人はボードの「定期タスク」で次回の予定、当日の件数、過去の実行履歴を確認できる。[日次生成の設定と再実行](schedules.md) を参照。
+
+### 定期予定の子タスクを別のAIに任せる
+
+1. ボード所有者が「AIエージェント管理 → Codex → MCP接続設定 → このAIの権限」で「子タスクの担当変更を許可」をオンにする。許可は割り当てを行う側のAIに付ける。
+2. Codex が `list_schedules` で対象の予定の `id`、最新の `version`、`workflow` と、応答直下の `stepAgentCandidates` を取得する。候補は同じボードに直接登録された有効な他のAIの `id` と `name`。権限がなければこの項目はなく、許可済みで候補がいなければ空配列になる。
+3. 例えば「集計」「検算」のうち検算だけをミューゼに任せるには、既存の `workflow` の順序・開始条件を保ち、`step_agent_ids` を `[null, "ミューゼのID"]` にして `update_schedule` に送る。ミューゼのIDは候補から取得する。残りの工程に指定済みの担当がいればそのIDを保持する。新規予定でも `create_schedule` に同じ形式で指定できる。
+
+時刻などを変更して担当を維持するときは、`workflow` ごと省略する。権限を取り消しても保存済みの割り当ては残る。詳しくは[定期タスクの実行と工程](recurring-workflows.md)を参照。
 
 ## 2 つの AI と人でレビューする例
 

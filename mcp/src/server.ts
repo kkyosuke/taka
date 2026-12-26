@@ -68,6 +68,7 @@ export interface TaskOperations {
   projects(): Promise<object[]>;
   saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
+  scheduleStepCandidates?(): Promise<{ id: string; name: string }[] | undefined>;
   saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
   listIntake(after?: string): Promise<object>;
@@ -270,8 +271,10 @@ export function createServer(tasks: TaskOperations) {
       if (kind === "schedule" && [400, 403, 404, 409].includes(status)) {
         text =
           status === 400
-            ? "時刻・曜日・IANA タイムゾーン・タグを確認してください。"
-            : "list_schedules で予定の ID、登録者、最新の version を確認してください。変更は登録した AI のみ可能です。タグの ID は list_projects で確認できます。";
+            ? "時刻・曜日・IANA タイムゾーン・タグ、子タスクの数と担当候補を確認してください。"
+            : status === 403
+              ? "予定の担当AIと編集権限を確認してください。他のAIへの割り当てを含む工程の設定・解除には、MCP接続設定で「子タスクの担当変更を許可」が必要です。工程を維持する更新では workflow を省略してください。"
+              : "list_schedules で予定の ID、担当 AI、最新の version を確認してください。タグの ID は list_projects で確認できます。";
       }
       if (kind === "intake") {
         text = {
@@ -728,7 +731,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: create,
       description:
-        "人が新規登録を明示した予定を鷹に登録します。登録した AI が新しい実行回の初期担当です。目的・作業・完了条件の brief が必要です。先に list_schedules で既存予定を調べます。duplicate=true なら既存の予定と担当を維持します。巡回や実行回の処理中は登録しません。",
+        "人が新規登録を明示した予定を鷹に登録します。子タスクの担当は list_schedules の stepAgentCandidates から workflow.step_agent_ids で指定できます。登録した AI が新しい実行回の初期担当です。目的・作業・完了条件の brief が必要です。先に list_schedules で既存予定を調べます。duplicate=true なら既存の予定と担当を維持します。巡回や実行回の処理中は登録しません。",
       inputSchema: createScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),
@@ -737,19 +740,24 @@ export function createServer(tasks: TaskOperations) {
     "list_schedules",
     {
       description:
-        "定期予定と次回の予定日時を取得します。enabled で有効・停止中を絞り込みます。新規登録の前にこの一覧で既存の予定を調べてください。",
+        "定期予定と次回の予定日時を取得します。子タスクの担当変更が許可されたAIには、自分のボードで指定可能な他のAIの id と name を stepAgentCandidates に返します。enabled で有効・停止中を絞り込みます。新規登録の前にこの一覧で既存の予定を調べてください。",
       inputSchema: z.strictObject({ enabled: z.boolean().optional() }),
       annotations: read,
     },
     ({ enabled }) =>
-      run(async () => ({ schedules: await tasks.schedules(enabled) }), "schedule"),
+      run(async () => {
+        const [schedules, stepAgentCandidates] = await Promise.all([
+          tasks.schedules(enabled), tasks.scheduleStepCandidates?.(),
+        ]);
+        return { schedules, stepAgentCandidates };
+      }, "schedule"),
   );
   register(
     "update_schedule",
     {
       annotations: update,
       description:
-        "登録した AI が予定を変更します。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
+        "現在の担当 AI が予定を変更します。工程を維持する場合は workflow を省略します。子タスクの担当変更は list_schedules の stepAgentCandidates を確認し、他の工程と開始条件を保った workflow 全体に step_agent_ids を指定します。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),

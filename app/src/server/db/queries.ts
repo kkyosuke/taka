@@ -10,13 +10,12 @@ export type TaskDatabase = Pick<
   "select" | "update" | "insert" | "delete" | "batch"
 >;
 
+export function activeAgentsOnBoard(boardId: string) {
+  return and(eq(agent.boardId, boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId));
+}
+
 export function activeAgentOnBoard(boardId: string, id: string) {
-  return and(
-    eq(agent.boardId, boardId),
-    eq(agent.id, id),
-    isNull(agent.disabledAt),
-    isNull(agent.sourceAgentId),
-  );
+  return and(activeAgentsOnBoard(boardId), eq(agent.id, id));
 }
 
 // Only accept identities resolved on the server from a session or an MCP credential.

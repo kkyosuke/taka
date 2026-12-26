@@ -12,6 +12,7 @@ import {
   manageSchedule,
   previewSchedule,
   listSchedules,
+  listScheduleStepCandidates,
 } from "../../src/server/schedules/service.ts";
 import {
   DAY,
@@ -931,4 +932,95 @@ test("指定AIが削除された場合は新しい工程を未割当にする", 
   const [run] = await tasks();
   await recordEvent(db, actor, run.id, "claim", {});
   assert.equal((await tasks()).find(x=>x.parentId===run.id)!.assignedAgentId,null);
+});
+
+test("ボード所有者が許可した担当AIだけが定期予定の子タスクを他のAIに割り当てられる", async t => {
+  const { db, sqlite, tasks } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const reviewer = { boardId: "b", agentId: "c" };
+  const path = ["agents", "a"];
+  const permission = { assignScheduleSteps: true };
+  const workflow = { overlap: "parallel" as const, steps: ["検算", "報告"], depends_on: [] };
+  const delegated = { ...workflow, step_agent_ids: ["c", null] };
+  const plan = await saveSchedule(db, actor, { ...input, workflow }, at(21));
+  const change = { schedule_id: plan.id, version: plan.version, workflow: delegated };
+  const snapshot = async () => (await boardSnapshot(db, owner)).agents.find(a => a.id === "a")!;
+  assert.equal((await snapshot()).assignScheduleSteps, false);
+  await assert.rejects(manage(db, actor, path, "PATCH", permission), { status: 403 });
+  await assert.rejects(manage(db, { boardId: "other", userId: "v" }, path, "PATCH", permission), { status: 404 });
+  await assert.rejects(manage(db, owner, path, "PATCH", { assignScheduleSteps: 1 }), { status: 400 });
+  await manage(db, owner, path, "PATCH", { routeIntake: true, manageProjects: true, manageInstructions: true });
+  await assert.rejects(saveSchedule(db, actor, change, at(21.1)), { status: 403 });
+  assert.deepEqual(await manage(db, owner, path, "PATCH", permission), permission);
+  assert.equal((await snapshot()).assignScheduleSteps, true);
+  assert.equal(await listScheduleStepCandidates(db, reviewer), undefined);
+  assert.deepEqual(await listScheduleStepCandidates(db, actor), [{ id: "c", name: "AI" }]);
+  await assert.rejects(saveSchedule(db, reviewer, change, at(21.2)), { status: 403 });
+  await assert.rejects(saveSchedule(db, actor, { ...change, workflow: { ...workflow, step_agent_ids: ["d", null] } }, at(21.2)), { status: 400 });
+  const updated = await saveSchedule(db, actor, change, at(21.3));
+  assert.deepEqual(updated.workflow, delegated);
+  assert.equal(updated.assigneeAgentId, "a");
+  await assert.rejects(saveSchedule(db, actor, change, at(21.4)), { status: 409 });
+  const revert = { ...change, workflow, version: updated.version };
+  const cleared = await saveSchedule(db, actor, revert, at(21.5));
+  assert.deepEqual(cleared.workflow, workflow);
+  const restored = await saveSchedule(db, actor, { ...change, version: cleared.version }, at(21.6));
+  await manage(db, owner, path, "PATCH", { assignScheduleSteps: false });
+  assert.equal((await snapshot()).assignScheduleSteps, false);
+  assert.equal(await listScheduleStepCandidates(db, actor), undefined);
+  await assert.rejects(saveSchedule(db, actor, { ...revert, version: restored.version }, at(21.7)), { status: 403 });
+  const renamed = await saveSchedule(db, actor, { schedule_id: plan.id, version: restored.version, title: "検算" }, at(21.8));
+  assert.deepEqual(renamed.workflow, delegated);
+  const run = (await tasks()).find(row => row.scheduledAt?.getTime() === +at(22))!;
+  await recordEvent(db, actor, run.id, "claim", {});
+  const child = (await tasks()).find(row => row.parentId === run.id)!;
+  assert.equal(child.assignedAgentId, "c");
+  await assert.rejects(recordEvent(db, actor, child.id, "claim", {}), { status: 409 });
+  await recordEvent(db, reviewer, child.id, "claim", {});
+  await recordEvent(db, reviewer, child.id, "complete", { version: 1, message: "検算済み" });
+  assert.equal((await tasks()).find(row => row.parentId === run.id && row.title === "報告")!.assignedAgentId, "a");
+  assert.equal(sqlite.prepare("SELECT route_intake FROM agent WHERE id='a'").get()?.route_intake, 1);
+});
+
+test("子タスクの担当設定は保存直前の権限取消でも作成・更新をまとめて取り消す", async t => {
+  const { db, sqlite } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const workflow = { overlap: "parallel" as const, steps: ["検算"], depends_on: [], step_agent_ids: ["c"] };
+  const grant = () => manage(db, owner, ["agents", "a"], "PATCH", { assignScheduleSteps: true });
+  const racing = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key === "batch") sqlite.exec("UPDATE agent SET assign_schedule_steps=0 WHERE id='a'");
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  await grant();
+  await assert.rejects(saveSchedule(racing, actor, { ...input, workflow }, at(21.1)), { status: 409 });
+  assert.deepEqual(await listSchedules(db, actor), []);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 0);
+  await grant();
+  const plan = await saveSchedule(db, actor, { ...input, workflow }, at(21.2));
+  assert.deepEqual(plan.workflow, workflow);
+  await assert.rejects(saveSchedule(racing, actor, { schedule_id: plan.id, version: plan.version,
+    workflow: { ...workflow, step_agent_ids: [null] } }, at(21.3)), { status: 409 });
+  assert.equal((await listSchedules(db, actor))[0].version, plan.version);
+  await grant();
+  await manage(db, owner, ["agents", "a"], "DELETE", {});
+  assert.equal(sqlite.prepare("SELECT assign_schedule_steps FROM agent WHERE id='a'").get()?.assign_schedule_steps, 0);
+});
+
+test("工程の担当候補は有効な自ボードの別AIに限り、無効化と権限取消をすぐに反映する", async t => {
+  const { db, sqlite } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const assign = (id: string) => saveSchedule(db, actor, {
+    ...input, workflow: { overlap: "parallel", steps: ["検算"], depends_on: [], step_agent_ids: [id] },
+  }, at(21.5));
+  sqlite.exec("INSERT INTO agent(id, board_id, name, created_at, source_agent_id) VALUES ('proxy','b','代理',0,'d')");
+  await manage(db, owner, ["agents", "a"], "PATCH", { assignScheduleSteps: true });
+  assert.deepEqual(await listScheduleStepCandidates(db, actor), [{ id: "c", name: "AI" }]);
+  await assert.rejects(assign("proxy"), { status: 400 });
+  await manage(db, owner, ["agents", "c"], "DELETE", {});
+  assert.deepEqual(await listScheduleStepCandidates(db, actor), []);
+  await assert.rejects(assign("c"), { status: 400 });
+  await manage(db, owner, ["agents", "a"], "DELETE", {});
+  assert.equal(await listScheduleStepCandidates(db, actor), undefined);
 });

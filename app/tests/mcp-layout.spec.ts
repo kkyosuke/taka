@@ -39,7 +39,8 @@ test("MCP 接続状態と権限をまとめ、操作なしで確認できる（3
     await expect(panel).toContainText("未接続");
     await expect(panel).toContainText("有効な API キーなし");
     const permissions = panel.getByRole("group",{name:"このAIの権限"});
-    await expect(permissions.getByRole("switch")).toHaveCount(3);
+    await expect(permissions.getByRole("switch")).toHaveCount(4);
+    await expect(permissions.getByRole("switch", { name: /子タスクの担当変更を許可/ })).toBeVisible();
     for (const item of await permissions.getByRole("switch").all()) {
       await expect(item).not.toBeChecked();
       await readable(item.locator("..").locator("strong"));

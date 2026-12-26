@@ -97,6 +97,7 @@ function migrationSteps() {
     ["0072_live_sessions", read("0072_live_sessions.sql")],
     ["0073_board_plan_apex", read("0073_board_plan_apex.sql")],
     ["0074_apex_legal_revision", read("0074_apex_legal_revision.sql")],
+    ["0075_assign_schedule_steps", read("0075_assign_schedule_steps.sql")],
   ];
   return cachedSteps;
 }

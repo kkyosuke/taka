@@ -1140,6 +1140,7 @@ function disableInactiveMemberProxyAgents(
         manageProjects: false,
         manageInstructions: false,
         routeIntake: false,
+        assignScheduleSteps: false,
       })
       .where(
         and(
