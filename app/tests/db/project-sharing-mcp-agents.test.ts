@@ -243,20 +243,31 @@ test("Step 5: 閲覧者 AI の読取限定・秘密遮断・書込拒否・割�
     title: "共有タスク（未割当）",
     projectId: sharedProj.id,
   });
-  const sharedSched = await saveSchedule(db, aiOwner, {
-    title: "共有の定期確認",
-    project_id: sharedProj.id,
-    time_zone: "Asia/Tokyo",
-    rule: { frequency: "daily", hour: 9, minute: 0 },
-    brief: { goal: "品質", work: "確認", done: "記録" },
-  });
-  await saveSchedule(db, aiOwner, {
-    title: "非公開の定期確認",
-    project_id: privateProj.id,
-    time_zone: "Asia/Tokyo",
-    rule: { frequency: "daily", hour: 10, minute: 0 },
-    brief: { goal: "非公開", work: "確認", done: "記録" },
-  });
+  const scheduleNow = new Date("2026-06-01T23:00:00Z"); // 08:00 JST (before 09:00/10:00 daily slots)
+  const sharedSched = await saveSchedule(
+    db,
+    aiOwner,
+    {
+      title: "共有の定期確認",
+      project_id: sharedProj.id,
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+      brief: { goal: "品質", work: "確認", done: "記録" },
+    },
+    scheduleNow,
+  );
+  await saveSchedule(
+    db,
+    aiOwner,
+    {
+      title: "非公開の定期確認",
+      project_id: privateProj.id,
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 10, minute: 0 },
+      brief: { goal: "非公開", work: "確認", done: "記録" },
+    },
+    scheduleNow,
+  );
 
   // listProjects includes own + shared (with viewer role), excludes private
   const projects = await listProjects(db, aiViewer);
