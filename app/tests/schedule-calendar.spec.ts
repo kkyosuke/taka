@@ -81,12 +81,23 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await seedDisplay(page, { theme: "light" });
   await page.goto("/app#schedules");
 
-  // Default view is "リスト" (preserving existing behavior).
-  const listBtn = page.locator('.sched-view-toggle button[data-sched-view="list"]');
-  const calBtn = page.locator('.sched-view-toggle button[data-sched-view="calendar"]');
+  // Default view is "リスト" (preserving existing behavior), with compact top-right icon toggle inside .title.
+  const titleBar = page.locator("#page-schedules > .title");
+  const toggle = titleBar.locator(".sched-view-toggle");
+  const listBtn = toggle.locator('button[data-sched-view="list"]');
+  const calBtn = toggle.locator('button[data-sched-view="calendar"]');
+  await expect(toggle).toBeVisible();
   await expect(listBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(listBtn.locator("svg")).toBeVisible();
+  await expect(calBtn.locator("svg")).toBeVisible();
+  const titleHeadingBox = await titleBar.locator("h1").boundingBox();
+  const toggleBox = await toggle.boundingBox();
+  expect(titleHeadingBox && toggleBox).toBeTruthy();
+  expect(toggleBox!.width).toBeLessThanOrEqual(96);
+  expect(toggleBox!.x).toBeGreaterThanOrEqual(titleHeadingBox!.x + titleHeadingBox!.width - 1);
   await expect(page.locator("#plans")).toBeVisible();
   await expect(page.locator("#schedule-calendar")).toBeHidden();
+  await capture(page, "schedule-list-toggle-390");
 
   const tomorrowJst = new Date(Date.now() + (9 + 24) * 3600000).toISOString().slice(0, 10);
   const selectDay = async (ymd: string) => {
@@ -109,29 +120,55 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await expect(page.locator("#schedule-calendar")).toBeVisible();
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "month");
   await selectDay(tomorrowJst);
-  await expect(page.locator(".sched-cal-event", { hasText: "毎朝ブリーフィング準備" })).toBeVisible();
+  const monthEvent = page.locator(".sched-cal-event", { hasText: "毎朝ブリーフィング準備" });
+  await expect(monthEvent).toBeVisible();
+  await expect(monthEvent).toHaveCSS("border-left-width", "0px");
+  await expect(monthEvent).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.locator(".sched-cal-event", { hasText: "夕方の進捗まとめ" })).toBeVisible();
   await expect(page.locator(".sched-cal-hourly-pill", { hasText: "毎時システム監視" })).toBeVisible();
+  const monthCellBox = await page.locator(".sched-cal-grid .sched-cal-cell").first().boundingBox();
+  expect(monthCellBox).toBeTruthy();
+  expect(monthCellBox!.height).toBeCloseTo(54, 0);
   await capture(page, "schedule-calendar-month-390");
 
-  // Two-finger pinch-out smoothly transitions Month -> Week strip.
+  // Two-finger pinch-out smoothly transitions Month -> Week strip with unified 54px date cells.
   await dispatchPinch(page, 80, 120);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
-  await expect(page.locator(".sched-cal-week-strip .sched-cal-week-day")).toHaveCount(7);
+  await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
+  const weekCells = page.locator(".sched-cal-week-strip .sched-cal-week-day");
+  await expect(weekCells).toHaveCount(7);
+  const weekCellBox = await weekCells.first().boundingBox();
+  expect(weekCellBox).toBeTruthy();
+  expect(Math.abs(weekCellBox!.height - monthCellBox!.height)).toBeLessThanOrEqual(1);
+  await expect(page.locator(".sched-cal-event", { hasText: "毎朝ブリーフィング準備" })).toHaveCSS("border-left-width", "0px");
   await capture(page, "schedule-calendar-week-390");
 
-  // Two-finger pinch-out again transitions Week -> Day Timeline.
+  // Two-finger pinch-out again transitions Week -> Day Timeline with unified 54px top week strip and flat rows.
   await dispatchPinch(page, 80, 120);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "day");
+  await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
   await expect(page.locator(".sched-cal-timeline")).toBeVisible();
+  const dayCells = page.locator(".sched-cal-day-strip .sched-cal-week-day");
+  await expect(dayCells).toHaveCount(7);
+  const dayCellBox = await dayCells.first().boundingBox();
+  expect(dayCellBox).toBeTruthy();
+  expect(Math.abs(dayCellBox!.height - monthCellBox!.height)).toBeLessThanOrEqual(1);
+  await expect(page.locator(".sched-cal-timeline .sched-cal-event").first()).toHaveCSS("border-left-width", "0px");
 
-  // Toggle "毎時をまとめる" off -> expands hourly cards in timeline, then re-collapse.
+  // Toggle "毎時をまとめる" off -> expands hourly rows in timeline, then re-collapse.
   const hourlyToggle = page.locator(".sched-cal-hourly-toggle input");
   await hourlyToggle.uncheck();
   await expect(page.locator(".sched-cal-hourly-pill")).toHaveCount(0);
   await expect(page.locator(".sched-cal-event", { hasText: "毎時システム監視" }).first()).toBeVisible();
   await hourlyToggle.check();
   await expect(page.locator(".sched-cal-hourly-pill")).toHaveCount(1);
+
+  // Pinch back out smoothly: Day -> Week -> Month.
+  await dispatchPinch(page, 120, 80);
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
+  await dispatchPinch(page, 120, 80);
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "month");
+  await page.locator('button[data-cal-zoom="day"]').click();
 
   // Tap "+ この日に予定を追加" -> opens editPlan pre-seeded with weekly rule.
   await page.locator(".sched-cal-add-day").click();
@@ -147,7 +184,9 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await expect(page.locator("#schedule-calendar")).toBeVisible();
   await selectDay(tomorrowJst);
   await page.locator('button[data-cal-zoom="day"]').click();
+  await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
   await expect(page.locator(".sched-cal-timeline")).toBeVisible();
+  await expect(page.locator(`.sched-cal-day-strip .sched-cal-week-day[data-date="${tomorrowJst}"]`)).toHaveAttribute("aria-pressed", "true");
   await capture(page, "schedule-calendar-day-dark-390");
 
   // Desktop 1280px 2-column Month + Agenda view & Ctrl+Wheel pinch zoom.
@@ -158,6 +197,7 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "month");
   await selectDay(tomorrowJst);
   await expect(page.locator(".sched-cal-agenda")).toBeVisible();
+  await expect(page.locator(".sched-cal-event").first()).toHaveCSS("border-left-width", "0px");
   await capture(page, "schedule-calendar-pc-1280");
 
   // Ctrl+Wheel zooms smoothly on desktop too (Month -> Week -> Month).

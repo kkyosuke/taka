@@ -216,6 +216,7 @@ function loadCalendarClient() {
     PINCH_ZOOM_IN_SCALE: number;
     PINCH_ZOOM_OUT_SCALE: number;
     nextZoomLevel: (current: string, scale: number) => string;
+    smoothPinchVisualScale: (ratio: number) => number;
     buildMonthGrid: (month: string) => Array<{ date: string; day: number; inMonth: boolean; isoWeekday: number }>;
     buildWeekDays: (anchor: string) => Array<{ date: string; day: number; isoWeekday: number; weekdayLabel: string }>;
     groupDayEvents: (
@@ -239,6 +240,14 @@ test("クライアントのカレンダー計算（ピンチズーム遷移・�
   assert.equal(cal.nextZoomLevel("month", 0.5), "month");
   assert.equal(cal.nextZoomLevel("week", 1.05), "week");
   assert.equal(cal.nextZoomLevel("month", NaN), "month");
+
+  // Smooth damped pinch visual scale
+  assert.equal(cal.smoothPinchVisualScale(1), 1);
+  assert.equal(cal.smoothPinchVisualScale(NaN), 1);
+  assert.equal(cal.smoothPinchVisualScale(0), 1);
+  assert.ok(cal.smoothPinchVisualScale(1.3) > 1 && cal.smoothPinchVisualScale(1.3) < 1.22);
+  assert.ok(cal.smoothPinchVisualScale(0.7) < 1 && cal.smoothPinchVisualScale(0.7) > 0.78);
+  assert.ok(cal.smoothPinchVisualScale(1.6) > cal.smoothPinchVisualScale(1.2));
 
   // Month grid (2025-02 starts on Saturday -> Monday leading cell is 2025-01-27, 35 cells)
   const grid = Array.from(cal.buildMonthGrid("2025-02")).map((c) => ({ ...c }));
@@ -288,3 +297,33 @@ test("クライアントのカレンダー計算（ピンチズーム遷移・�
   assert.equal(cal.shiftDateByZoom("2025-02-05", "week", 1), "2025-02-12");
   assert.equal(cal.shiftDateByZoom("2025-02-05", "day", -1), "2025-02-04");
 });
+
+test("定期タスク画面の予定一覧は左太枠カードを使わないシンプル行表示で、右上アイコン切替と月／週／日の日付セル寸法が統一されている", () => {
+  const js = readFileSync("public/live/schedule-calendar.js", "utf8");
+  const css = readFileSync("public/live/board.css", "utf8");
+
+  // 右上のコンパクトなリスト／カレンダーアイコン切替
+  assert.match(js, /const titleEl = page\?\.querySelector\(":scope > \.title"\);/);
+  assert.match(js, /data-sched-view="list"[^>]*aria-label="リスト表示"/);
+  assert.match(js, /data-sched-view="calendar"[^>]*aria-label="カレンダー表示"/);
+  assert.match(css, /#page-schedules\[data-plan-detail\] :is\(\.sched-view-toggle, #schedule-calendar\)/);
+
+  // 月・週・日の日付セル寸法を 54px で統一し、日タイムライン上端にも週ストリップを配置
+  assert.match(js, /dayStrip\.className = "sched-cal-day-strip";/);
+  assert.match(css, /\.sched-cal-cell,\s*\.sched-cal-week-day\s*\{[^}]*height:\s*54px;/s);
+  assert.doesNotMatch(css, /\.sched-cal-week-day__bar\b/, "週表示の縦棒バーカードは廃止済み");
+
+  // 予定一覧は左太枠カードをやめてドット付きフラット行表示にする
+  assert.match(js, /class="sched-cal-event__dot"/);
+  const eventCss = css.match(/\.sched-cal-event\s*\{([^}]*)\}/);
+  assert.ok(eventCss, ".sched-cal-event CSS が存在する");
+  assert.match(eventCss[1], /border:\s*0;/);
+  assert.match(eventCss[1], /background:\s*transparent;/);
+  assert.doesNotMatch(eventCss[1], /border-left:\s*4px/, "左太枠カード装飾を廃止している");
+
+  // スムーズなピンチズーム（中点 transform-origin と復帰トランジション）
+  assert.match(js, /setPinchOrigin\(t1, t2\)/);
+  assert.match(css, /transform-origin:\s*var\(--cal-pinch-ox, 50%\)\s+var\(--cal-pinch-oy, 20%\);/);
+  assert.match(css, /\.sched-cal-stage:not\(\[data-pinching="true"\]\)\s*\{[^}]*transition:\s*transform 220ms/s);
+});
+

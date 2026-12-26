@@ -511,32 +511,27 @@ html:has(.account-section) {
 }
 
 /* ---- Schedule Calendar Skeleton (exact match to .sched-cal-* box model) ---- */
-.taka-sk-cal-cell {
+.taka-sk-cal-cell,
+.taka-sk-cal-week-day {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 48px;
+  height: 54px;
+  min-height: 54px;
   padding: 5px 2px;
   border-radius: 13px;
   border: 1px solid transparent;
 }
 .taka-sk-cal-week-day {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 4px;
-  border-radius: 15px;
-  border: 1px solid var(--taka-sk-edge);
+  border-color: var(--taka-sk-edge);
   background: var(--taka-sk-surface-soft);
 }
 .taka-sk-cal-agenda {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .taka-sk-cal-agenda-head {
   display: flex;
@@ -546,16 +541,19 @@ html:has(.account-section) {
 }
 .taka-sk-cal-event {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-columns: 8px 44px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: 14px;
-  border: 1px solid var(--taka-sk-edge);
-  background: var(--taka-sk-surface);
+  gap: 8px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--taka-sk-edge);
+  background: transparent;
+}
+.taka-sk-cal-event:last-child {
+  border-bottom: 0;
 }
 .taka-sk-cal-event-main {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }

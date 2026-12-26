@@ -221,13 +221,17 @@
   ) {
     let body = "";
     if (zoom === "week") {
-      const cols = Array.from({ length: 7 }, () => `<div class="taka-sk-cal-week-day">
-        ${bar("18px", 10)}
-        ${bar("22px", 16, "taka-sk--strong")}
-        ${bar("8px", 44)}
-        ${bar("22px", 10)}
+      const weekdays = ["月", "火", "水", "木", "金", "土", "日"]
+        .map((w, i) => `<span${i === 5 ? ' class="is-sat"' : i === 6 ? ' class="is-sun"' : ""}>${w}</span>`)
+        .join("");
+      const cols = Array.from({ length: 7 }, (_, i) => `<div class="taka-sk-cal-week-day">
+        ${bar("18px", 13, "taka-sk--strong")}
+        ${bar(i % 2 === 0 ? "18px" : "8px", 6)}
       </div>`).join("");
-      body = `<div class="sched-cal-week-strip taka-sk-cal-week" aria-hidden="true">${cols}</div>`;
+      body = `<div class="taka-sk-cal-week" aria-hidden="true">
+        <div class="sched-cal-weekdays">${weekdays}</div>
+        <div class="sched-cal-week-strip">${cols}</div>
+      </div>`;
     } else if (zoom === "day") {
       const rows = Array.from({ length: 6 }, (_, i) => `<div class="sched-cal-tl-row">
         ${bar("36px", 11)}
@@ -256,9 +260,10 @@
     const events = widths
       .map(
         (w) => `<div class="taka-sk-cal-event">
-        ${bar("40px", 13, "taka-sk--strong")}
-        <div class="taka-sk-cal-event-main">${bar(w, 14, "taka-sk--strong")}${bar("44%", 11)}</div>
-        ${bar("46px", 20)}
+        ${bar("8px", 8)}
+        ${bar("38px", 12, "taka-sk--strong")}
+        <div class="taka-sk-cal-event-main">${bar(w, 13, "taka-sk--strong")}${bar("44%", 11)}</div>
+        ${bar("40px", 18)}
       </div>`,
       )
       .join("");
