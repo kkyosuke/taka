@@ -13,6 +13,9 @@ export default {
     "settingsLandingJs": "public/live/settings-landing.js",
   },
   cases: [
+    ["settingsLandingJs", 'detailSections.has(currentKey) && link.closest("#settings-menu")', "false"],
+    ["settingsLandingJs", 'detailSections.has(currentKey) && link.closest("#settings-menu")', "detailSections.has(currentKey)"],
+    ["settingsLandingJs", 'detailSections.has(currentKey) && link.closest("#settings-menu")', 'link.closest("#settings-menu")'],
     ["settingsLandingJs", "icon(\"M15 18l-6-6 6-6\")", "icon(\"M5 15l7-7 7 7\")"],
     ["settingsLandingJs", "if (dx <= 0 || dx <= Math.abs(dy) * BACK_SWIPE_RATIO) return false;", "if (dx <= 0) return false;"],
     ["settingsLandingJs", "return dx >= BACK_SWIPE_FLING_DISTANCE && velocity >= BACK_SWIPE_FLING_VELOCITY;", "return false;"],

@@ -97,21 +97,23 @@ test("表示と振動・共有・フィルタ・依頼作成の各セレクト�
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/choice-icons-display-desktop-1280.png` });
   }
 
-  // 共有モーダル（権限・有効期限・利用回数上限）も汎用アイコンでないこと
+  // 詳細の共有タブ（権限・有効期限・利用回数上限）も汎用アイコンでないこと
   await page.goto("/app#projects");
-  await page.getByRole("button", { name: "共有" }).first().click();
-  const shareDialog = page.getByRole("dialog", { name: /共有/ });
-  await expect(shareDialog).toBeVisible();
-  const inviteRolePath = await shareDialog.getByRole("combobox", { name: "招待する権限" }).locator(".ask-project-icon svg path").getAttribute("d");
+  await page.getByRole("link", { name: /アイコン確認プロジェクト/ }).click();
+  const detail = page.locator("#project-detail");
+  await detail.getByRole("tab", { name: /^共有/ }).click();
+  const sharePanel = detail.locator("#project-panel-share");
+  await expect(sharePanel).toBeVisible();
+  const inviteRolePath = await sharePanel.getByRole("combobox", { name: "招待する権限" }).locator(".ask-project-icon svg path").getAttribute("d");
   expect(inviteRolePath).not.toBe(GENERIC_LIST_ICON);
-  const linkTab = shareDialog.getByRole("tab", { name: "招待リンクを発行" });
-  if (await linkTab.count()) await linkTab.click();
-  const expiryPath = await shareDialog.getByRole("combobox", { name: "リンクの有効期限" }).locator(".ask-project-icon svg path").getAttribute("d");
-  const maxUsesPath = await shareDialog.getByRole("combobox", { name: "利用回数上限" }).locator(".ask-project-icon svg path").getAttribute("d");
+  await sharePanel.getByRole("tab", { name: "招待リンクを発行" }).click();
+  const expiryPath = await sharePanel.getByRole("combobox", { name: "リンクの有効期限" }).locator(".ask-project-icon svg path").getAttribute("d");
+  const maxUsesPath = await sharePanel.getByRole("combobox", { name: "利用回数上限" }).locator(".ask-project-icon svg path").getAttribute("d");
   expect(expiryPath).not.toBe(GENERIC_LIST_ICON);
   expect(maxUsesPath).not.toBe(GENERIC_LIST_ICON);
   expect(new Set([inviteRolePath, expiryPath, maxUsesPath]).size).toBe(3);
-  await shareDialog.getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+  await expect(page).toHaveURL(/#projects$/);
 
   // タスク作成画面（優先度・親タスク・受付方法）も汎用アイコンでないこと
   await page.setViewportSize({ width: 390, height: 844 });

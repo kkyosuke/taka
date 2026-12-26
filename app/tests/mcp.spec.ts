@@ -80,11 +80,14 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計" }], ...emptyInbox });
     await page.goto("/app#projects");
     await page.reload();
-    await page.getByRole("button", { name: /設計/ }).click();
-    await expect(page.getByLabel("その他の色")).toHaveValue(attrs.color);
-    await page.getByLabel("プロジェクト名").fill("設計レビュー");
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
+    await page.getByRole("link", { name: /設計/ }).click();
+    const project = page.locator("#project-detail");
+    await expect(project.getByLabel("その他の色")).toHaveValue(attrs.color);
+    await project.getByRole("textbox", { name: "プロジェクト名" }).fill("設計レビュー");
+    await project.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(project.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+    await expect(page.getByRole("link", { name: /設計レビュー/ })).toBeVisible();
     expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }], ...emptyInbox });
     await page.goto("/app#todo");
 

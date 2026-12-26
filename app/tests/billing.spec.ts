@@ -976,3 +976,33 @@ test("既存契約の旧料金が現在のプランと変更先に表示され�
   await verifyLayout("plan-billing-desktop-1280", 1280, 820, "light");
 });
 
+
+test("プロジェクト詳細からプランを確認し、同じ詳細に戻れる", async ({ page, baseURL }) => {
+  await loginByAPI(page.request, "plan-return@example.test");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const res = await page.request.post("/api/tasks/projects", {
+    headers: { origin: new URL(baseURL!).origin },
+    data: { name: "料金の確認", color: "#205bda" },
+  });
+  expect(res.ok()).toBe(true);
+  const project = await res.json();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/app#projects");
+    await page.getByRole("link", { name: /料金の確認/ }).click();
+    await expect(page).toHaveURL(`${baseURL}/app#project/${project.id}`);
+    await expect(page.locator(".settings-detail-head h1")).toHaveText("料金の確認");
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    const menu = page.getByRole("dialog", { name: "設定" });
+    await menu.locator('a[href="#plan"]').click();
+    await expect(page.locator("#settings-content")).toContainText("現在のプラン");
+    await capture(page, `from-detail-plan-${width}`);
+    await page.getByRole("link", { name: "元の画面に戻る" }).click();
+    await expect(page).toHaveURL(`${baseURL}/app#project/${project.id}`);
+    await expect(page.locator(".settings-detail-head h1")).toHaveText("料金の確認");
+    await expect(menu).toBeHidden();
+    await capture(page, `returned-project-${width}`);
+    await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+    await expect(page).toHaveURL(/#projects$/);
+  }
+});
