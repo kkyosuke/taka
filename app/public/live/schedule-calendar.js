@@ -45,6 +45,11 @@
     return current;
   }
 
+  function smoothPinchVisualScale(ratio) {
+    if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio <= 0) return 1;
+    return Number((1 + Math.tanh((ratio - 1) * 1.45) * 0.22).toFixed(3));
+  }
+
   function buildMonthGrid(monthStr) {
     if (typeof monthStr !== "string" || !/^\d{4}-\d{2}$/.test(monthStr)) return [];
     const [y, m] = monthStr.split("-").map(Number);
@@ -264,7 +269,8 @@
     btn.dataset.kind = item.kind || "planned";
     btn.dataset.status = item.status || "planned";
     if (item.sharedProject) btn.dataset.shared = "true";
-    btn.innerHTML = `<span class="sched-cal-event__time"></span>
+    btn.innerHTML = `<span class="sched-cal-event__dot" aria-hidden="true"></span>
+      <span class="sched-cal-event__time"></span>
       <span class="sched-cal-event__main">
         <strong class="sched-cal-event__title"></strong>
         <small class="sched-cal-event__meta"></small>
@@ -496,8 +502,7 @@
 
     const dayItems = daysMap[selectedDate] || [];
 
-    if (zoom === "month") {
-      agenda.hidden = false;
+    const buildWeekdayHeader = () => {
       const head = document.createElement("div");
       head.className = "sched-cal-weekdays";
       for (const [i, wd] of WEEKDAY_LABELS.entries()) {
@@ -507,6 +512,52 @@
         if (i === 6) s.className = "is-sun";
         head.append(s);
       }
+      return head;
+    };
+
+    const buildDots = (total) => {
+      const dots = document.createElement("span");
+      dots.className = "sched-cal-cell__dots";
+      const dotCount = Math.min(3, total);
+      for (let i = 0; i < dotCount; i++) {
+        dots.append(document.createElement("i"));
+      }
+      if (total > 3) {
+        const more = document.createElement("em");
+        more.textContent = `+${total - 3}`;
+        dots.append(more);
+      }
+      return dots;
+    };
+
+    const buildWeekStrip = () => {
+      const strip = document.createElement("div");
+      strip.className = "sched-cal-week-strip";
+      const weekDays = buildWeekDays(selectedDate);
+      for (const wd of weekDays) {
+        const items = daysMap[wd.date] || [];
+        const { regular, hourlyGroups } = groupDayEvents(items, collapseHourly);
+        const total = regular.length + hourlyGroups.length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sched-cal-week-day";
+        btn.dataset.date = wd.date;
+        if (wd.date === today) btn.dataset.today = "true";
+        if (wd.date === selectedDate) btn.setAttribute("aria-pressed", "true");
+        btn.setAttribute("aria-label", `${wd.date}（${wd.weekdayLabel}） ${total}件`);
+        const num = document.createElement("span");
+        num.className = "sched-cal-week-day__num";
+        num.textContent = String(wd.day);
+        btn.append(num, buildDots(total));
+        btn.onclick = () => selectDate(wd.date);
+        strip.append(btn);
+      }
+      return strip;
+    };
+
+    if (zoom === "month") {
+      agenda.hidden = false;
+      const head = buildWeekdayHeader();
       const grid = document.createElement("div");
       grid.className = "sched-cal-grid";
       const cells = buildMonthGrid(selectedDate.slice(0, 7));
@@ -525,19 +576,7 @@
         const num = document.createElement("span");
         num.className = "sched-cal-cell__num";
         num.textContent = String(cell.day);
-        const dots = document.createElement("span");
-        dots.className = "sched-cal-cell__dots";
-        const dotCount = Math.min(3, total);
-        for (let i = 0; i < dotCount; i++) {
-          const dot = document.createElement("i");
-          dots.append(dot);
-        }
-        if (total > 3) {
-          const more = document.createElement("em");
-          more.textContent = `+${total - 3}`;
-          dots.append(more);
-        }
-        btn.append(num, dots);
+        btn.append(num, buildDots(total));
         btn.onclick = () => selectDate(cell.date);
         grid.append(btn);
       }
@@ -545,31 +584,14 @@
       renderAgenda(agenda, dayItems);
     } else if (zoom === "week") {
       agenda.hidden = false;
-      const strip = document.createElement("div");
-      strip.className = "sched-cal-week-strip";
-      const weekDays = buildWeekDays(selectedDate);
-      for (const wd of weekDays) {
-        const items = daysMap[wd.date] || [];
-        const { regular, hourlyGroups } = groupDayEvents(items, collapseHourly);
-        const total = regular.length + hourlyGroups.length;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "sched-cal-week-day";
-        btn.dataset.date = wd.date;
-        if (wd.date === today) btn.dataset.today = "true";
-        if (wd.date === selectedDate) btn.setAttribute("aria-pressed", "true");
-        const barH = Math.min(100, total * 25);
-        btn.innerHTML = `<span class="sched-cal-week-day__wd">${wd.weekdayLabel}</span>
-          <strong class="sched-cal-week-day__num">${wd.day}</strong>
-          <span class="sched-cal-week-day__bar"><i style="height:${barH}%"></i></span>
-          <small class="sched-cal-week-day__cnt">${total ? total + "件" : "—"}</small>`;
-        btn.onclick = () => selectDate(wd.date);
-        strip.append(btn);
-      }
-      stage.append(strip);
+      stage.append(buildWeekdayHeader(), buildWeekStrip());
       renderAgenda(agenda, dayItems);
     } else {
       agenda.hidden = true;
+      const dayStrip = document.createElement("div");
+      dayStrip.className = "sched-cal-day-strip";
+      dayStrip.append(buildWeekdayHeader(), buildWeekStrip());
+      stage.append(dayStrip);
       renderDayTimeline(stage, dayItems);
     }
   }
@@ -579,6 +601,8 @@
     let lastScale = 1;
     let wheelAccum = 0;
     let wheelTimer = null;
+    let lastWheelDir = 0;
+    let wheelLockUntil = 0;
     const pill = stage.querySelector(".sched-cal-pinch-pill");
     const zoomLabels = { month: "月表示", week: "週表示", day: "日タイムライン" };
 
@@ -586,14 +610,26 @@
       return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
     }
 
+    function setPinchOrigin(t1, t2) {
+      const rect = stage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const ox = Math.max(0, Math.min(100, (((t1.clientX + t2.clientX) / 2 - rect.left) / rect.width) * 100));
+      const oy = Math.max(0, Math.min(100, (((t1.clientY + t2.clientY) / 2 - rect.top) / rect.height) * 100));
+      stage.style.setProperty("--cal-pinch-ox", ox.toFixed(1) + "%");
+      stage.style.setProperty("--cal-pinch-oy", oy.toFixed(1) + "%");
+    }
+
+    function startPinch(t1, t2) {
+      pinchStartDist = Math.max(10, touchDistance(t1, t2));
+      lastScale = 1;
+      setPinchOrigin(t1, t2);
+      stage.dataset.pinching = "true";
+    }
+
     stage.addEventListener(
       "touchstart",
       (e) => {
-        if (e.touches.length === 2) {
-          pinchStartDist = Math.max(10, touchDistance(e.touches[0], e.touches[1]));
-          lastScale = 1;
-          stage.dataset.pinching = "true";
-        }
+        if (e.touches.length === 2) startPinch(e.touches[0], e.touches[1]);
       },
       { passive: true },
     );
@@ -601,12 +637,13 @@
     stage.addEventListener(
       "touchmove",
       (e) => {
-        if (e.touches.length !== 2 || !pinchStartDist) return;
+        if (e.touches.length !== 2) return;
+        if (!pinchStartDist) startPinch(e.touches[0], e.touches[1]);
         e.preventDefault();
         const dist = touchDistance(e.touches[0], e.touches[1]);
-        lastScale = Math.max(0.65, Math.min(1.5, dist / pinchStartDist));
-        const visualScale = 1 + (lastScale - 1) * 0.35;
-        stage.style.setProperty("--cal-pinch-scale", visualScale.toFixed(3));
+        lastScale = Math.max(0.55, Math.min(1.8, dist / pinchStartDist));
+        const visualScale = smoothPinchVisualScale(lastScale);
+        stage.style.setProperty("--cal-pinch-scale", String(visualScale));
         if (pill) {
           const target = nextZoomLevel(zoom, lastScale);
           if (target !== zoom) {
@@ -627,6 +664,8 @@
       lastScale = 1;
       delete stage.dataset.pinching;
       stage.style.removeProperty("--cal-pinch-scale");
+      stage.style.removeProperty("--cal-pinch-ox");
+      stage.style.removeProperty("--cal-pinch-oy");
       if (pill) pill.hidden = true;
       if (committed !== zoom) applyZoom(committed);
     };
@@ -639,16 +678,24 @@
       (e) => {
         if (!e.ctrlKey) return;
         e.preventDefault();
+        const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
+        if (!dir) return;
+        const now = Date.now();
+        if (dir === lastWheelDir && now < wheelLockUntil) return;
         wheelAccum += -e.deltaY;
         clearTimeout(wheelTimer);
         wheelTimer = setTimeout(() => {
           wheelAccum = 0;
-        }, 250);
+        }, 240);
         if (wheelAccum >= 45) {
           wheelAccum = 0;
+          lastWheelDir = 1;
+          wheelLockUntil = now + 260;
           applyZoom(nextZoomLevel(zoom, PINCH_ZOOM_IN_SCALE + 0.1));
         } else if (wheelAccum <= -45) {
           wheelAccum = 0;
+          lastWheelDir = -1;
+          wheelLockUntil = now + 260;
           applyZoom(nextZoomLevel(zoom, PINCH_ZOOM_OUT_SCALE - 0.1));
         }
       },
@@ -659,6 +706,7 @@
   function mount() {
     if (typeof document === "undefined" || !document.body?.hasAttribute("data-authenticated")) return;
     const page = document.getElementById("page-schedules");
+    const titleEl = page?.querySelector(":scope > .title");
     const activeEl = document.getElementById("active");
     const plansEl = document.getElementById("plans");
     if (!page || !plansEl) return;
@@ -669,8 +717,10 @@
       toggleEl.className = "sched-view-toggle";
       toggleEl.setAttribute("role", "group");
       toggleEl.setAttribute("aria-label", "定期タスクの表示切替");
-      toggleEl.innerHTML = `<button type="button" data-sched-view="list" aria-pressed="true">リスト</button>
-        <button type="button" data-sched-view="calendar" aria-pressed="false">カレンダー</button>`;
+      const listIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
+      const calIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>';
+      toggleEl.innerHTML = `<button type="button" data-sched-view="list" aria-pressed="true" aria-label="リスト表示" title="リスト表示">${listIcon}<span class="sr-only">リスト</span></button>
+        <button type="button" data-sched-view="calendar" aria-pressed="false" aria-label="カレンダー表示" title="カレンダー表示">${calIcon}<span class="sr-only">カレンダー</span></button>`;
       for (const b of toggleEl.querySelectorAll("button")) {
         b.onclick = () => {
           saveView(b.dataset.schedView);
@@ -678,7 +728,13 @@
           if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7));
         };
       }
-      (activeEl || plansEl).before(toggleEl);
+      if (titleEl) {
+        const newPlanBtn = titleEl.querySelector("#new-plan");
+        if (newPlanBtn) newPlanBtn.before(toggleEl);
+        else titleEl.append(toggleEl);
+      } else {
+        (activeEl || plansEl).before(toggleEl);
+      }
     }
 
     if (!hostEl) {
@@ -698,6 +754,7 @@
     PINCH_ZOOM_IN_SCALE,
     PINCH_ZOOM_OUT_SCALE,
     nextZoomLevel,
+    smoothPinchVisualScale,
     buildMonthGrid,
     buildWeekDays,
     groupDayEvents,
