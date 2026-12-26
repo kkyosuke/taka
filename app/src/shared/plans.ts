@@ -265,8 +265,8 @@ export function formatDurationSeconds(seconds: number | null): string {
 export function formatStorageBytes(bytes: number | null): string {
   if (bytes === null) return "未設定";
   if (bytes >= GiB && bytes % GiB === 0) return `${bytes / GiB} GB`;
-  if (bytes >= MiB && bytes % MiB === 0) return `${bytes / MiB} MB`;
   if (bytes >= GiB) return `${(Math.floor((bytes * 10) / GiB) / 10).toFixed(1)} GB`;
+  if (bytes >= MiB && bytes % MiB === 0) return `${bytes / MiB} MB`;
   if (bytes >= MiB) return `${(Math.floor((bytes * 10) / MiB) / 10).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.floor(bytes / 1024)} KB`;
   return `${bytes.toLocaleString("ja-JP")} バイト`;

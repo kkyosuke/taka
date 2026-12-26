@@ -197,13 +197,15 @@ const guardCases = [
   ["release-tag", "artifact?.expired !== false", "false"],
   ["release-tag", "attempt > run.run_attempt", "false"],
   ["e2e-report", "basename(spec.file)", "spec.file"],
+  ["e2e-failure.sh", "if [[ ! -d app/test-results ]]; then", "if false; then"],
 ];
 const guardSources = new Map();
 for (const [file, from] of guardCases) {
-  let original = guardSources.get(file);
+  const filename = file.includes(".") ? file : file + ".mjs";
+  let original = guardSources.get(filename);
   if (original === undefined) {
-    original = readFileSync("ci/" + file + ".mjs", "utf8");
-    guardSources.set(file, original);
+    original = readFileSync("ci/" + filename, "utf8");
+    guardSources.set(filename, original);
   }
   if (!original.includes(from)) throw Error("Missing mutation " + from);
 }
@@ -230,6 +232,7 @@ try {
       "ci/notify.mjs",
       "ci/migrations.mjs",
       "ci/e2e-report.mjs",
+      "ci/e2e-failure.sh",
       "ci/release-tag.mjs",
       "tests/guard.test.mjs",
       "tests/e2e-report.test.mjs",
@@ -250,8 +253,9 @@ try {
         const index = next++;
         if (index >= guardCases.length) break;
         const [file, from, to] = guardCases[index];
-        const target = join(project, "ci", file + ".mjs");
-        const original = guardSources.get(file);
+        const filename = file.includes(".") ? file : file + ".mjs";
+        const target = join(project, "ci", filename);
+        const original = guardSources.get(filename);
         writeFileSync(target, original.replace(from, to));
         let result;
         try {

@@ -8,6 +8,10 @@ if [[ -z "${TAKA_E2E_RECIPIENT:-}" ]]; then
   exit 0
 fi
 [[ "$TAKA_E2E_RECIPIENT" =~ ^age1[a-z0-9]+$ ]] || { echo "::error::Invalid age recipient"; exit 1; }
+if [[ ! -d app/test-results ]]; then
+  echo "::notice::No test-results directory. Only the redacted test summary is available."
+  exit 0
+fi
 # Only the public key reaches the runner. Publish ciphertext after successful encryption.
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

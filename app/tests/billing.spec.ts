@@ -1006,3 +1006,34 @@ test("プロジェクト詳細からプランを確認し、同じ詳細に戻�
     await expect(page).toHaveURL(/#projects$/);
   }
 });
+
+test("使用量画面は 1 GiB 以上の正確な MiB 使用量・残量を MB に戻さず GB で表示する", async ({ page }) => {
+  await loginByAPI(page.request, "storage-gb-display@example.test");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const MiB = 1024 * 1024;
+  const GiB = 1024 * MiB;
+  await page.route("**/api/account/plan", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.plan = {
+      ...json.plan,
+      id: "premium",
+      name: "Premium",
+      attachmentStorageLimitBytes: 5 * GiB,
+    };
+    json.usage = { ...json.usage, attachmentStorageBytes: 1536 * MiB };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(json) });
+  });
+  for (const [width, height] of [[1280, 860], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/app#usage");
+    const content = page.locator("#settings-content");
+    const storageRow = content.getByText("1.5 GB / 5 GB");
+    await expect(storageRow).toBeVisible();
+    await expect(content.getByText("上限まで残り 3.5 GB")).toBeVisible();
+    await expect(content).not.toContainText("1536 MB");
+    await expect(content).not.toContainText("3584 MB");
+    await storageRow.scrollIntoViewIfNeeded();
+    await capture(page, `storage-gb-usage-${width}`);
+  }
+});
