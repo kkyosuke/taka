@@ -132,7 +132,17 @@ const ruleSchema = z.discriminatedUnion("frequency", [
 const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),
   depends_on: z.array(id).max(10).describe("完了を待つ通常タスクのID"),
-  steps: z.array(z.string().trim().min(1).max(160)).max(20).describe("順番に作成する子タスクのタイトル"),
+  steps: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .refine((s) => !s.includes("\0"), "工程名に無効な文字が含まれています。"),
+    )
+    .max(20)
+    .describe("順番に作成する子タスクのタイトル"),
   step_agent_ids: z.array(id.nullable()).max(20).optional()
     .describe("steps と同じ順の担当AI ID。null は親の初回担当。別AIの指定には所有者の許可が必要。list_schedules の stepAgentCandidates の id を使う"),
   step_starts: z.array(stepStartSchema.nullable()).max(20).optional()

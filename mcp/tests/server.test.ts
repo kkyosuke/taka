@@ -1105,4 +1105,117 @@ test("引き受け: report_progress は getState があれば詳細取得せず�
   assert.equal(result.structuredContent.agent_inbox?.has_pending_replies, false);
 });
 
+test("プロトコル・入力検証: 空バッチ・重複IDバッチを400拒否し、JSON Schema・brief長・steps制御文字・artifact_urlを厳密に検証する", async () => {
+  const sendRaw = (body: string) =>
+    handleMcp(
+      new Request("https://example.test/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body,
+      }),
+      tasks,
+    );
+
+  // 1. JSON-RPC 空バッチ [] は 400 + Cache-Control: private, no-store + error.code -32600
+  const emptyBatch = await sendRaw("[]");
+  assert.equal(emptyBatch.status, 400);
+  assert.equal(emptyBatch.headers.get("cache-control"), "private, no-store");
+  assert.equal((await emptyBatch.json()).error?.code, -32600);
+
+  // 2. 重複リクエスト ID を含むバッチは 400 + private, no-store + -32600（型違いの 1 と "1" や通知は重複扱いしない）
+  const dupBatch = await sendRaw(
+    JSON.stringify([
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    ]),
+  );
+  assert.equal(dupBatch.status, 400);
+  assert.equal(dupBatch.headers.get("cache-control"), "private, no-store");
+  assert.equal((await dupBatch.json()).error?.code, -32600);
+
+  const distinctBatch = await sendRaw(
+    JSON.stringify([
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      { jsonrpc: "2.0", id: "1", method: "tools/list" },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+    ]),
+  );
+  assert.equal(distinctBatch.status, 200);
+
+  // 3. tools/list の公開 JSON Schema に NUL 文字の pattern を出さず、project color は大文字16進も受理する
+  const listRes = await post({ method: "tools/list" });
+  assert.equal(listRes.status, 200);
+  const { result: listed } = await listRes.json();
+  const createProject = listed.tools.find((t: { name: string }) => t.name === "create_project");
+  assert.ok(createProject);
+  const namePattern: string | undefined = createProject.inputSchema?.properties?.name?.pattern;
+  assert.ok(!namePattern || !namePattern.includes("\0"));
+  const colorPattern: string | undefined = createProject.inputSchema?.properties?.color?.pattern;
+  assert.ok(colorPattern);
+  assert.equal(new RegExp(colorPattern).test("#205BDA"), true);
+  assert.equal(new RegExp(colorPattern).test("#205bda"), true);
+  assert.equal(new RegExp(colorPattern).test("#205bdg"), false);
+
+  // create_project は依然として NUL 文字を含む名前を拒否する
+  const nulProj = await call("create_project", { name: "bad\0name", color: "#205BDA" });
+  assert.equal(nulProj.isError, true);
+  const okProj = await call("create_project", { name: "正常案件", color: "#205BDA" });
+  assert.equal(okProj.isError, undefined);
+
+  // 4. briefSchema はグラフェム数が上限内でも結合後コード単位が 10000 を超える入力を拒否する
+  const hugeCluster = "a" + "\u0301".repeat(99);
+  assert.equal(hugeCluster.length, 100);
+  const overBrief = await call("create_schedule", {
+    title: "長大ブリーフ",
+    brief: {
+      goal: hugeCluster.repeat(40), // 40 graphemes, 4000 code units
+      work: hugeCluster.repeat(40), // 40 graphemes, 4000 code units
+      done: hugeCluster.repeat(40), // 40 graphemes, 4000 code units -> total > 12000 > 10000
+    },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  });
+  assert.equal(overBrief.isError, true);
+
+  // 5. workflow.steps は NUL 文字を拒否する
+  const nulStep = await call("create_schedule", {
+    title: "NUL工程",
+    brief: { goal: "目的", work: "作業", done: "完了" },
+    workflow: { overlap: "parallel", depends_on: [], steps: ["工程\0不正"] },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  });
+  assert.equal(nulStep.isError, true);
+
+  // 6. complete_task の artifact_url は空白・バックスラッシュ・制御文字・認証情報付きURLを拒否し、通常の https URL を受理する
+  for (const badUrl of [
+    " https://example.org/a",
+    "https://example.org/a ",
+    "https://example.org/a b",
+    "https://example.org/a\\b",
+    "https://example.org/a\nb",
+    "https://example.org/a\tb",
+    "https://user:pass@example.org/a",
+  ]) {
+    const res = await call("complete_task", {
+      task_id: "t-1",
+      version: 1,
+      summary: "完了",
+      artifact_url: badUrl,
+    });
+    assert.equal(res.isError, true, `expected rejection for ${JSON.stringify(badUrl)}`);
+  }
+  const okComplete = await call("complete_task", {
+    task_id: "t-1",
+    version: 1,
+    summary: "完了",
+    artifact_url: "https://example.org/ok",
+  });
+  assert.equal(okComplete.isError, undefined);
+});
+
 

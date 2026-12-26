@@ -123,6 +123,15 @@ const cases = [
   ["MCP", "所有者のボード全体ルールは参照できません", ""],
   ["MCP", "共有役割（shared / role）", ""],
   ["MCP", "参加中の共有プロジェクトも参照可、所有者の全体ルールは非公開", ""],
+  ["プロトコル・入力検証", "if (parsed.length === 0) return invalidRequest();", "if (false) return invalidRequest();"],
+  ["プロトコル・入力検証", "if (ids.has(key)) return invalidRequest();", "if (false) return invalidRequest();"],
+  ["プロトコル・入力検証", "const key = `${typeof item.id}:${String(item.id)}`;", "const key = String(item.id);"],
+  ["プロトコル・入力検証", '.refine((v) => !v.includes("\\0"), "プロジェクト名に無効な文字が含まれています。")', ""],
+  ["プロトコル・入力検証", "/^#[0-9a-fA-F]{6}$/", "/^#[0-9a-f]{6}$/"],
+  ["プロトコル・入力検証", "briefText(value).length <= 10000", "true", "authoring.ts"],
+  ["プロトコル・入力検証", '.refine((s) => !s.includes("\\0"), "工程名に無効な文字が含まれています。")', "", "schedules.ts"],
+  ["プロトコル・入力検証", "!hasUnsafeUrlChar(v)", "true"],
+  ["プロトコル・入力検証", "!u.username &&\n                !u.password &&", ""],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

@@ -35,9 +35,20 @@ export function value(raw: unknown, max: number, optional = false) {
     bad();
   return raw.trim();
 }
+function hasUnsafeUrlChar(text: string) {
+  if (/[\s\\]/.test(text)) return true;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 export function artifact(raw: unknown) {
   if (raw == null) return null;
-  const url = URL.parse(value(raw, 2048));
+  const text = value(raw, 2048);
+  if (hasUnsafeUrlChar(text) || !/^https:\/\/[^\s\\/?#]/.test(text))
+    bad("成果物には HTTPS の URL を指定してください。");
+  const url = URL.parse(text);
   if (!url || url.protocol !== "https:" || url.username || url.password)
     bad("成果物には HTTPS の URL を指定してください。");
   return url.href;

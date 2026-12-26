@@ -52,6 +52,11 @@ test("入力値の境界と成果物リンク", async () => {
     "file:///tmp",
     "https://a:b@example.org",
     "http://example.org",
+    "https://example.org/a b",
+    "https://example.org/a\\b",
+    "https://example.org/a\nb",
+    "https://example.org/a\tb",
+    "https://example.org/a\x1fb",
     "invalid",
   ])
     assert.throws(() => artifact(url));
