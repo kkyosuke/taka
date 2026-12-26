@@ -1135,38 +1135,39 @@ export async function reconcileBillingSubscriptions(
     or(urgentCondition, lte(boardBilling.updatedAt, staleBefore)),
   );
 
-  const [countRow] = await db
-    .select({ n: sql<number>`count(*)`.as("n") })
-    .from(boardBilling)
-    .innerJoin(board, eq(board.id, boardBilling.boardId))
-    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
-    .where(eligibleCondition);
+  const [[countRow], rows] = await db.batch([
+    db
+      .select({ n: sql<number>`count(*)`.as("n") })
+      .from(boardBilling)
+      .innerJoin(board, eq(board.id, boardBilling.boardId))
+      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+      .where(eligibleCondition),
+    db
+      .select({
+        boardId: boardBilling.boardId,
+        restrictionKind: userRestriction.kind,
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+        stripePriceId: boardBilling.stripePriceId,
+        subscriptionStatus: boardBilling.subscriptionStatus,
+        currentPeriodEnd: boardBilling.currentPeriodEnd,
+        cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+      })
+      .from(boardBilling)
+      .innerJoin(board, eq(board.id, boardBilling.boardId))
+      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+      .where(eligibleCondition)
+      .orderBy(
+        sql`CASE WHEN ${urgentCondition} THEN 0 ELSE 1 END`,
+        asc(boardBilling.updatedAt),
+      )
+      .limit(safeLimit),
+  ]);
 
   const totalEligible = Number(countRow?.n ?? 0);
   if (totalEligible === 0) {
     return { checked: 0, updated: 0, failed: 0, remaining: 0 };
   }
-
-  const rows = await db
-    .select({
-      boardId: boardBilling.boardId,
-      restrictionKind: userRestriction.kind,
-      stripeCustomerId: boardBilling.stripeCustomerId,
-      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
-      stripePriceId: boardBilling.stripePriceId,
-      subscriptionStatus: boardBilling.subscriptionStatus,
-      currentPeriodEnd: boardBilling.currentPeriodEnd,
-      cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
-    })
-    .from(boardBilling)
-    .innerJoin(board, eq(board.id, boardBilling.boardId))
-    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
-    .where(eligibleCondition)
-    .orderBy(
-      sql`CASE WHEN ${urgentCondition} THEN 0 ELSE 1 END`,
-      asc(boardBilling.updatedAt),
-    )
-    .limit(safeLimit);
 
   let checked = 0;
   let updated = 0;

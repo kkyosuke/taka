@@ -69,7 +69,9 @@ export function healthQueries(db:TaskDatabase, now=new Date()) {
       status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
       paused:state.paused, stallAt:state.stallAt,
       pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
-      waitingScheduledChild: waitingScheduledChild(now).as("waiting_scheduled_child"),
+      waitingScheduledChild: sql<boolean>`CASE WHEN ${state.status} = 'in_progress' AND ${state.paused} = 0 AND coalesce(${state.stallAt}, ${state.updatedAt} + ${HOUR}) <= ${now.getTime()} THEN ${waitingScheduledChild(now)} ELSE 0 END`
+        .mapWith(Boolean)
+        .as("waiting_scheduled_child"),
     }).from(state)
       .innerJoin(board, eq(board.id, state.boardId))
       .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))

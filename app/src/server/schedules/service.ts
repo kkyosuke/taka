@@ -24,8 +24,10 @@ import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/servic
 import {
   assignableMemberExistsSql,
   ensureProxyAgent,
-  listAgentSharedProjects,
-  listUserSharedProjects,
+  hydrateAgentSharedProjects,
+  hydrateSharedProjects,
+  listAgentSharedProjectsQuery,
+  listUserSharedProjectsQuery,
   projectAccessExistsSql,
   proxyAgentActiveSql,
   proxyRowValidSql,
@@ -392,14 +394,17 @@ export async function listSchedules(
   enabled?: boolean,
   now = new Date(),
 ) {
-  const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
   if (!actor.userId) {
     if (!actor.agentId) {
+      const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
       const activeMemberKeys = await loadActiveScheduleMemberKeys(db, ownRows);
       return summarizeScheduleRows(ownRows, enabled, now, undefined, undefined, undefined, undefined, undefined, undefined, activeMemberKeys);
     }
-    const sharedAgent = await listAgentSharedProjects(db, actor);
-    const shared = sharedAgent?.projects ?? [];
+    const [ownRows, sharedAgentRows] = await db.batch([
+      scheduleHistoriesQuery(db, { boardId: actor.boardId }),
+      listAgentSharedProjectsQuery(db, actor),
+    ]);
+    const shared = hydrateAgentSharedProjects(sharedAgentRows, actor.agentId)?.projects ?? [];
     if (!shared.length) {
       const activeMemberKeys = await loadActiveScheduleMemberKeys(db, ownRows);
       return summarizeScheduleRows(ownRows, enabled, now, undefined, undefined, undefined, undefined, undefined, undefined, activeMemberKeys);
@@ -424,7 +429,11 @@ export async function listSchedules(
       activeMemberKeys,
     );
   }
-  const shared = await listUserSharedProjects(db, actor.userId);
+  const [ownRows, sharedProjectRows] = await db.batch([
+    scheduleHistoriesQuery(db, { boardId: actor.boardId }),
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const shared = hydrateSharedProjects(sharedProjectRows);
   if (!shared.length) {
     const [names, activeMemberKeys] = await Promise.all([
       resolveUserDisplayNames(
@@ -1574,8 +1583,11 @@ export async function scheduleCalendar(
   const rangeStart = monthStart - 7 * DAY;
   const rangeEnd = nextMonthStart + 7 * DAY;
 
-  const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
-  const shared = await listUserSharedProjects(db, actor.userId);
+  const [ownRows, sharedProjectRows] = await db.batch([
+    scheduleHistoriesQuery(db, { boardId: actor.boardId }),
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const shared = hydrateSharedProjects(sharedProjectRows);
   const sharedRows = shared.length ? await sharedScheduleHistoriesQuery(db, shared) : [];
   const sharedProjectIds = new Set(shared.map((s) => s.projectId));
   const sharedRoleByProject = new Map(shared.map((s) => [s.projectId, s.role]));
@@ -1591,48 +1603,49 @@ export async function scheduleCalendar(
 
   if (scheduleIds.length) {
     const boardIds = [...new Set([actor.boardId, ...shared.map((s) => s.boardId)])];
-    const agentRows = await db
-      .select({
-        id: agent.id,
-        name: agent.name,
-        proxyProjectId: agent.proxyProjectId,
-        active: sql<number>`CASE WHEN ${agent.disabledAt} IS NULL AND ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("agent_active"),
-      })
-      .from(agent)
-      .where(inJsonArray(agent.boardId, boardIds));
+    const [agentRows, taskRows] = await db.batch([
+      db
+        .select({
+          id: agent.id,
+          name: agent.name,
+          proxyProjectId: agent.proxyProjectId,
+          active: sql<number>`CASE WHEN ${agent.disabledAt} IS NULL AND ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("agent_active"),
+        })
+        .from(agent)
+        .where(inJsonArray(agent.boardId, boardIds)),
+      db
+        .select({
+          id: task.id,
+          boardId: task.boardId,
+          projectId: task.projectId,
+          scheduleId: task.scheduleId,
+          scheduledAt: task.scheduledAt,
+          title: task.title,
+          assignedToOwner: task.assignedToOwner,
+          assignedUserId: task.assignedUserId,
+          assignedAgentId: task.assignedAgentId,
+          ownerCompletedAt: task.ownerCompletedAt,
+          cancelledAt: task.cancelledAt,
+          status: taskState.status,
+          candidateTaskId: taskCandidate.taskId,
+        })
+        .from(task)
+        .innerJoin(taskState, eq(taskState.taskId, task.id))
+        .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+        .where(
+          and(
+            inJsonArray(task.scheduleId, scheduleIds),
+            gte(task.scheduledAt, new Date(rangeStart)),
+            lt(task.scheduledAt, new Date(rangeEnd)),
+          ),
+        ),
+    ]);
     const agentNames = new Map(agentRows.map((a) => [a.id, a.name]));
     const activeAgents = new Map(
       agentRows
         .filter((a) => Boolean(a.active))
         .map((a) => [a.id, { name: a.name, proxyProjectId: a.proxyProjectId }]),
     );
-
-    const taskRows = await db
-      .select({
-        id: task.id,
-        boardId: task.boardId,
-        projectId: task.projectId,
-        scheduleId: task.scheduleId,
-        scheduledAt: task.scheduledAt,
-        title: task.title,
-        assignedToOwner: task.assignedToOwner,
-        assignedUserId: task.assignedUserId,
-        assignedAgentId: task.assignedAgentId,
-        ownerCompletedAt: task.ownerCompletedAt,
-        cancelledAt: task.cancelledAt,
-        status: taskState.status,
-        candidateTaskId: taskCandidate.taskId,
-      })
-      .from(task)
-      .innerJoin(taskState, eq(taskState.taskId, task.id))
-      .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
-      .where(
-        and(
-          inJsonArray(task.scheduleId, scheduleIds),
-          gte(task.scheduledAt, new Date(rangeStart)),
-          lt(task.scheduledAt, new Date(rangeEnd)),
-        ),
-      );
 
     const [userNames, activeMemberKeys] = await Promise.all([
       resolveUserDisplayNames(db, [

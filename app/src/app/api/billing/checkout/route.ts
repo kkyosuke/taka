@@ -1,7 +1,7 @@
 import { billingEnv, getSession, getTaskDatabase } from "@/lib/auth";
 import { createBoardCheckout } from "@/server/billing/service";
-import { accepted, consentRequired } from "@/server/legal";
-import { resolveActor } from "@/server/tasks/identity";
+import { consentRequired } from "@/server/legal";
+import { resolveSessionAccess } from "@/server/tasks/identity";
 import { forbidden, parseBody, TaskError } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
@@ -20,10 +20,11 @@ export async function POST(request: Request) {
     const session = await getSession();
     if (!session) return json({ error: "認証が必要です。" }, 401);
     const db = getTaskDatabase();
-    if (!(await accepted(db, { userId: session.user.id }))) {
+    const access = await resolveSessionAccess(db, session.user.id);
+    if (!access.accepted) {
       return consentRequired();
     }
-    const actor = await resolveActor(db, null, async () => session.user.id);
+    const { actor } = access;
     const body = await parseBody(request);
     const result = await createBoardCheckout(
       db,

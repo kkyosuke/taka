@@ -399,42 +399,13 @@ export async function reclaimExpiredLiveSessions(
       ),
     );
 
+  if (!expired.length) return;
+  const statements = [];
   for (const row of expired) {
     const reserved = row.reservedSeconds ?? 0;
     if (row.consumedAt === null) {
-      if (reserved > 0 && row.usageMonth) {
-        await db.batch([
-          db
-            .update(liveSession)
-            .set({
-              actualSeconds: 0,
-              settledAt: safeNow,
-              endedAt: sql`coalesce(${liveSession.endedAt}, ${liveSession.expiresAt})`,
-            })
-            .where(
-              and(
-                eq(liveSession.id, row.id),
-                isNull(liveSession.settledAt),
-                isNull(liveSession.consumedAt),
-                lte(liveSession.expiresAt, safeNow),
-              ),
-            ),
-          db
-            .update(boardLiveUsage)
-            .set({
-              usedSeconds: sql`CASE WHEN ${boardLiveUsage.usedSeconds} > ${reserved} THEN ${boardLiveUsage.usedSeconds} - ${reserved} ELSE 0 END`,
-              updatedAt: new Date(safeNow),
-            })
-            .where(
-              and(
-                eq(boardLiveUsage.boardId, boardId),
-                eq(boardLiveUsage.month, row.usageMonth),
-                sql`changes() = 1`,
-              ),
-            ),
-        ]);
-      } else {
-        await db
+      statements.push(
+        db
           .update(liveSession)
           .set({
             actualSeconds: 0,
@@ -448,26 +419,47 @@ export async function reclaimExpiredLiveSessions(
               isNull(liveSession.consumedAt),
               lte(liveSession.expiresAt, safeNow),
             ),
-          );
+          ),
+      );
+      if (reserved > 0 && row.usageMonth) {
+        // SQLite changes() reflects the immediately preceding UPDATE in this batch.
+        statements.push(
+          db
+            .update(boardLiveUsage)
+            .set({
+              usedSeconds: sql`CASE WHEN ${boardLiveUsage.usedSeconds} > ${reserved} THEN ${boardLiveUsage.usedSeconds} - ${reserved} ELSE 0 END`,
+              updatedAt: new Date(safeNow),
+            })
+            .where(
+              and(
+                eq(boardLiveUsage.boardId, boardId),
+                eq(boardLiveUsage.month, row.usageMonth),
+                sql`changes() = 1`,
+              ),
+            ),
+        );
       }
     } else {
-      await db
-        .update(liveSession)
-        .set({
-          actualSeconds: reserved,
-          settledAt: safeNow,
-          endedAt: sql`coalesce(${liveSession.endedAt}, ${liveSession.leaseUntil})`,
-        })
-        .where(
-          and(
-            eq(liveSession.id, row.id),
-            isNull(liveSession.settledAt),
-            isNotNull(liveSession.consumedAt),
-            lte(liveSession.leaseUntil, safeNow),
+      statements.push(
+        db
+          .update(liveSession)
+          .set({
+            actualSeconds: reserved,
+            settledAt: safeNow,
+            endedAt: sql`coalesce(${liveSession.endedAt}, ${liveSession.leaseUntil})`,
+          })
+          .where(
+            and(
+              eq(liveSession.id, row.id),
+              isNull(liveSession.settledAt),
+              isNotNull(liveSession.consumedAt),
+              lte(liveSession.leaseUntil, safeNow),
+            ),
           ),
-        );
+      );
     }
   }
+  await db.batch(statements as [typeof statements[0], ...typeof statements[0][]]);
 }
 
 export type ReserveLiveSecondsResult =

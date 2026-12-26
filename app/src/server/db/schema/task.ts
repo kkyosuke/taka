@@ -197,6 +197,9 @@ export const taskEvent = sqliteTable(
     index("event_reply_task_idx")
       .on(t.taskId, sql`${t.occurredAt} DESC`)
       .where(sql`${t.kind} = 'reply'`),
+    index("event_kind_time_idx")
+      .on(t.kind, t.occurredAt)
+      .where(sql`${t.kind} IN ('question','complete','claim')`),
     check(
       "event_kind",
       sql`${t.kind} IN ('claim','progress','question','reply','resume','complete')`,

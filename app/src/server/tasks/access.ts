@@ -687,8 +687,9 @@ export async function resolveAgentProjectAccess(
   db: TaskDatabase,
   actor: Actor,
   projectId: string,
+  ownerCtx?: AgentOwnerContext,
 ): Promise<AgentProjectAccess | null> {
-  const owner = await resolveAgentOwner(db, actor);
+  const owner = ownerCtx ?? (await resolveAgentOwner(db, actor));
   if (!owner) return null;
   const userAccess = await resolveProjectAccess(
     db,

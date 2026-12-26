@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
 import { pushSubscription as sub, schedulePush as queue, userRestriction } from "../db/schema/operations.ts";
@@ -16,14 +16,28 @@ export const pushTtlSeconds = 900;
 // subtasks (stepStartAt, with 1h grace from max(stepStartAt, createdAt)).
 export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: string) {
   const effectiveAt = sql<number>`CASE WHEN ${task.scheduleId} IS NOT NULL THEN ${task.scheduledAt} ELSE max(${task.stepStartAt}, ${task.createdAt}) END`;
+  const windowStart = new Date(now - HOUR - DAY);
+  const windowEnd = new Date(now - HOUR);
+  // Keep both branches index-sargable so SQLite uses MULTI-INDEX OR over
+  // task_schedule_due_idx (scheduled_at) and task_step_start_idx (step_start_at).
+  // task_source CHECK guarantees (schedule_id IS NULL) <=> (scheduled_at IS NULL).
   const scope = and(
     taskId ? eq(task.id, taskId) : undefined,
     or(
-      isNotNull(task.scheduleId),
-      and(isNotNull(task.stepStartAt), isNotNull(task.flowStep)),
+      and(
+        isNotNull(task.scheduledAt),
+        gt(task.scheduledAt, windowStart),
+        lte(task.scheduledAt, windowEnd),
+      ),
+      and(
+        isNull(task.scheduledAt),
+        isNotNull(task.stepStartAt),
+        lte(task.stepStartAt, windowEnd),
+        isNotNull(task.flowStep),
+        sql`max(${task.stepStartAt}, ${task.createdAt}) > ${now - HOUR - DAY}`,
+        sql`max(${task.stepStartAt}, ${task.createdAt}) <= ${now - HOUR}`,
+      ),
     ),
-    sql`${effectiveAt} > ${now - HOUR - DAY}`,
-    sql`${effectiveAt} <= ${now - HOUR}`,
   );
   return db.select({
     taskId: task.id,
@@ -64,7 +78,6 @@ function occurrences(db: TaskDatabase, now: number, taskId?: string) {
 // Catch up after missed ticks, including across JST midnight. Receipts expire
 // only once their slot is outside the discovery window.
 export async function pendingSchedulePush(db: TaskDatabase, now: number) {
-  await db.delete(queue).where(lte(queue.dueAt, now - DAY));
   // Select and insert in a single statement so unsubscribe cannot race the FK.
   const slot = occurrences(db, now);
   const unseen = db.select({
@@ -80,13 +93,17 @@ export async function pendingSchedulePush(db: TaskDatabase, now: number) {
     .where(isNull(queue.taskId))
     .orderBy(asc(slot.dueAt), asc(slot.taskId), asc(slot.endpoint))
     .limit(10);
-  await db.insert(queue).select(unseen).onConflictDoNothing();
-  return db.select({ job: queue, userId: sub.userId })
-    .from(queue)
-    .innerJoin(sub, eq(sub.endpoint, queue.endpoint))
-    .where(lte(queue.nextAt, now))
-    .orderBy(asc(queue.nextAt), asc(queue.taskId), asc(queue.endpoint))
-    .limit(5);
+  const [, , rows] = await db.batch([
+    db.delete(queue).where(lte(queue.dueAt, now - DAY)),
+    db.insert(queue).select(unseen).onConflictDoNothing(),
+    db.select({ job: queue, userId: sub.userId })
+      .from(queue)
+      .innerJoin(sub, eq(sub.endpoint, queue.endpoint))
+      .where(lte(queue.nextAt, now))
+      .orderBy(asc(queue.nextAt), asc(queue.taskId), asc(queue.endpoint))
+      .limit(5),
+  ]);
+  return rows;
 }
 
 type Pending = Awaited<ReturnType<typeof pendingSchedulePush>>[number];

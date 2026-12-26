@@ -43,7 +43,7 @@ import {
 import { projectTodoVisible } from "../notifications/preferences.ts";
 import { resolveLiveVoicePolicy } from "../plans/policy.ts";
 import { boardPlanLiveUsageQuery, planIdFromRow } from "../plans/service.ts";
-import { jstDate, dayStart, resolveStepStartAt } from "../schedules/clock.ts";
+import { HOUR, jstDate, dayStart, resolveStepStartAt } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
   sharedScheduleHistoriesQuery,
@@ -306,7 +306,9 @@ export function listTasksQuery(
       controlKind: taskState.controlKind,
       stallAt: taskState.stallAt,
       pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
-      waitingScheduledChild: waitingScheduledChild(now).as("waiting_scheduled_child"),
+      waitingScheduledChild: sql<boolean>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NULL AND ${taskState.status} = 'in_progress' AND ${taskState.paused} = 0 AND coalesce(${taskState.stallAt}, ${taskState.updatedAt} + ${HOUR}) <= ${now.getTime()} THEN ${waitingScheduledChild(now)} ELSE 0 END`
+        .mapWith(Boolean)
+        .as("waiting_scheduled_child"),
       ...(actor.userId ? {
         hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
@@ -504,12 +506,23 @@ export async function maskSharedRowsWithDb<T extends ListedTaskRow>(
   if (missingRefIds.size && targetProjectIds.size) {
     const projectIds = [...targetProjectIds];
     const refList = [...missingRefIds];
+    const chunkQueries = [];
     for (let i = 0; i < refList.length; i += 50) {
       const chunk = refList.slice(i, i + 50);
-      const found = await db
-        .select({ id: task.id, projectId: task.projectId })
-        .from(task)
-        .where(and(inJsonArray(task.projectId, projectIds), inJsonArray(task.id, chunk)));
+      chunkQueries.push(
+        db
+          .select({ id: task.id, projectId: task.projectId })
+          .from(task)
+          .where(and(inJsonArray(task.projectId, projectIds), inJsonArray(task.id, chunk))),
+      );
+    }
+    const chunkResults =
+      chunkQueries.length === 1
+        ? [await chunkQueries[0]!]
+        : await db.batch(
+            chunkQueries as [typeof chunkQueries[0], ...typeof chunkQueries[0][]],
+          );
+    for (const found of chunkResults) {
       for (const row of found) {
         if (!row.projectId) continue;
         idsByProject.get(row.projectId)?.add(row.id);
@@ -934,13 +947,15 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     const [history, controls, proposals, baseHandoffCandidates] = await db.batch([
       historyQuery, work.controls, work.proposals, work.handoffCandidates,
     ]);
-    const handoffCandidates = await appendMemberHandoffCandidates(baseHandoffCandidates);
-    const actorNames = actor.userId
-      ? await resolveUserDisplayNames(db, [
-          ...history.map((h) => h.event.actedByUserId),
-          assignedLookupId,
-        ])
-      : undefined;
+    const [handoffCandidates, actorNames] = await Promise.all([
+      appendMemberHandoffCandidates(baseHandoffCandidates),
+      actor.userId
+        ? resolveUserDisplayNames(db, [
+            ...history.map((h) => h.event.actedByUserId),
+            assignedLookupId,
+          ])
+        : Promise.resolve(undefined),
+    ]);
     return {
       ...enrichItem(actorNames), events: formatHistory(history, actorNames), controls, proposals, handoffCandidates,
       ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
@@ -998,15 +1013,17 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
   const controls = results[cursor++] as Awaited<typeof work.controls>;
   const proposals = results[cursor++] as Awaited<typeof work.proposals>;
   const baseHandoffCandidates = hasHandoff ? (results[cursor++] as Awaited<NonNullable<typeof work.handoffCandidates>>) : [];
-  const handoffCandidates = hasHandoff ? await appendMemberHandoffCandidates(baseHandoffCandidates) : [];
   const representative = hasRep ? (results[cursor++] as Awaited<NonNullable<typeof dup.representative>>)[0] : undefined;
   const members = results[cursor++] as Awaited<typeof dup.members>;
   const entries = results[cursor++] as Awaited<typeof fu.entries>;
   const origin = (results[cursor++] as Awaited<typeof fu.origin>)[0];
   const visibleRepresentative = representative ?? null;
-  const actorNames = await resolveUserDisplayNames(db, [
-    ...history.map((h) => h.event.actedByUserId),
-    assignedLookupId,
+  const [handoffCandidates, actorNames] = await Promise.all([
+    hasHandoff ? appendMemberHandoffCandidates(baseHandoffCandidates) : Promise.resolve([]),
+    resolveUserDisplayNames(db, [
+      ...history.map((h) => h.event.actedByUserId),
+      assignedLookupId,
+    ]),
   ]);
   return {
     ...enrichItem(actorNames),
@@ -1403,6 +1420,22 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
   let sharedRoles: Map<string, ProjectAccessRole> | undefined;
   let sharedMemberRoles: Map<string, ProjectMemberRole> | undefined;
 
+  const collaborativeSpecs = [
+    ...ownProjectRows
+      .filter((p) => p.memberCount > 0)
+      .map((p) => ({ projectId: p.id, boardId, ownerId: actor.userId! })),
+    ...sharedAccess.map((s) => ({ projectId: s.projectId, boardId: s.boardId, ownerId: s.ownerId })),
+  ];
+  const visibleProjectIds = new Set([
+    ...ownProjectRows.map((p) => p.id),
+    ...sharedAccess.map((s) => s.projectId),
+  ]);
+  const collaborativeBoardIds = [...new Set(collaborativeSpecs.map((c) => c.boardId))];
+
+  let membersByProject: Awaited<ReturnType<typeof listAssignableMembersByProject>> | undefined;
+  let agentsByProject: Awaited<ReturnType<typeof listAssignableAgentsByProject>> | undefined;
+  let proxyRows: Awaited<ReturnType<typeof proxyAgentsForBoardsQuery>> = [];
+
   if (sharedAccess.length) {
     const sharedBoardIds = [...new Set(sharedAccess.map((s) => s.boardId))];
     const sharedProjectIds = sharedAccess.map((s) => s.projectId);
@@ -1480,13 +1513,18 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
             eq(taskState.status, "waiting_for_input"),
           ),
         ),
+      proxyAgentsForBoardsQuery(db, collaborativeBoardIds),
       ...(extraNotices.stalled ? [extraNotices.stalled] : []),
       ...(extraNotices.dependencies ? [extraNotices.dependencies] : []),
       ...(extraNotices.learning ? [extraNotices.learning] : []),
     ] as const;
-    const batchResults: unknown[] = await db.batch(
-      sharedBatch as unknown as [typeof boardTasks, ...typeof boardTasks[]],
-    );
+    const [batchResults, resolvedMembers, resolvedAgents] = await Promise.all([
+      db.batch(sharedBatch as unknown as [typeof boardTasks, ...typeof boardTasks[]]) as Promise<unknown[]>,
+      listAssignableMembersByProject(db, collaborativeSpecs, actor.userId),
+      listAssignableAgentsByProject(db, collaborativeSpecs, actor.userId),
+    ]);
+    membersByProject = resolvedMembers;
+    agentsByProject = resolvedAgents;
     let idx = 0;
     sharedTaskRows = batchResults[idx++] as Awaited<typeof boardTasks>;
     sharedProjectRows = batchResults[idx++] as Awaited<ReturnType<typeof sharedProjectsRowsQuery>>;
@@ -1495,6 +1533,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     const sharedScheduleRows = batchResults[idx++] as Awaited<typeof boardSchedules>;
     const sharedAgentRows = batchResults[idx++] as SnapshotSharedAgent[];
     const sharedSnoozedRows = batchResults[idx++] as Awaited<typeof boardSnoozed>;
+    proxyRows = batchResults[idx++] as Awaited<ReturnType<typeof proxyAgentsForBoardsQuery>>;
     const extraStalled = extraNotices.stalled
       ? (batchResults[idx++] as Awaited<typeof notices.stalled>)
       : [];
@@ -1520,25 +1559,13 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     dependencyNotices = [...ownDependencyNotices, ...extraDeps];
     learningNotices = [...ownLearningNotices, ...extraLearning];
     sharedAgents = sharedAgentRows;
+  } else if (collaborativeSpecs.length) {
+    [membersByProject, agentsByProject, proxyRows] = await Promise.all([
+      listAssignableMembersByProject(db, collaborativeSpecs, actor.userId),
+      listAssignableAgentsByProject(db, collaborativeSpecs, actor.userId),
+      proxyAgentsForBoardsQuery(db, collaborativeBoardIds),
+    ]);
   }
-
-  const collaborativeSpecs = [
-    ...ownProjectRows
-      .filter((p) => p.memberCount > 0)
-      .map((p) => ({ projectId: p.id, boardId, ownerId: actor.userId! })),
-    ...sharedAccess.map((s) => ({ projectId: s.projectId, boardId: s.boardId, ownerId: s.ownerId })),
-  ];
-  const visibleProjectIds = new Set([
-    ...ownProjectRows.map((p) => p.id),
-    ...sharedAccess.map((s) => s.projectId),
-  ]);
-  const [membersByProject, agentsByProject, proxyRows] = collaborativeSpecs.length
-    ? await Promise.all([
-        listAssignableMembersByProject(db, collaborativeSpecs, actor.userId),
-        listAssignableAgentsByProject(db, collaborativeSpecs, actor.userId),
-        proxyAgentsForBoardsQuery(db, [...new Set(collaborativeSpecs.map((c) => c.boardId))]),
-      ])
-    : [undefined, undefined, [] as Awaited<ReturnType<typeof proxyAgentsForBoardsQuery>>];
   const projects = formatBoardProjects(
     ownProjectRows,
     sharedProjectRows,
@@ -1550,7 +1577,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     sharedProjectRows.map((p) => [p.id, memberDisplayName(p.ownerName, p.ownerEmail, "所有者")]),
   );
 
-  // Seed user names from already-loaded assignable members, then resolve any remaining IDs in 1 query (0 queries for solo boards).
+  // Seed user names from already-loaded assignable members, then resolve any remaining IDs
+  // concurrently with shared-task link masking.
   const knownNames = new Map<string, string>();
   if (membersByProject) {
     for (const members of membersByProject.values()) {
@@ -1565,7 +1593,10 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     ...dependencyNotices.map((d) => d.assignedUserId),
     ...proxyRows.map((p) => p.proxyUserId),
   ].filter((uid): uid is string => Boolean(uid && !knownNames.has(uid)));
-  const extraNames = await resolveUserDisplayNames(db, unresolvedUserIds);
+  const [extraNames, maskedSharedTasks] = await Promise.all([
+    resolveUserDisplayNames(db, unresolvedUserIds),
+    sharedTaskRows.length ? maskSharedRowsWithDb(db, sharedTaskRows) : Promise.resolve(undefined),
+  ]);
   for (const [uid, name] of extraNames) knownNames.set(uid, name);
 
   // Merge active member AI agents and persisted proxy rows (for visible projects only) into sharedAgents
@@ -1610,8 +1641,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
   }
 
   let tasks = hydrateListedTasks(taskRows, actor, now, undefined, knownNames);
-  if (sharedTaskRows.length) {
-    const maskedSharedTasks = await maskSharedRowsWithDb(db, sharedTaskRows);
+  if (maskedSharedTasks?.length) {
     tasks = [
       ...tasks,
       ...hydrateListedTasks(maskedSharedTasks, actor, now, sharedRoles, knownNames, sharedOwnerNames),

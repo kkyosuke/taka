@@ -1,6 +1,12 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { accepted } from "@/server/legal";
-import { getProfileIcon, profileIconRevision, removeProfileIcon, saveProfileIcon } from "@/server/profile-icon";
+import { accepted, acceptedQuery, isAccepted } from "@/server/legal";
+import {
+  decodeProfileIcon,
+  profileIconQuery,
+  profileIconRevision,
+  removeProfileIcon,
+  saveProfileIcon,
+} from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
 
 const headers = {
@@ -19,15 +25,22 @@ async function handle(request: Request) {
   if (!session) return empty(401);
   const db = getTaskDatabase();
   const userId = session.user.id;
-  if (!(await accepted(db, { userId }))) return empty(403);
   if (request.method === "GET") {
     const revision = new URL(request.url).searchParams.get("v") ?? "";
-    if (!profileIconRevision.test(revision)) return empty(404);
-    const icon = await getProfileIcon(db, userId, revision);
+    if (!profileIconRevision.test(revision)) {
+      return (await accepted(db, { userId })) ? empty(404) : empty(403);
+    }
+    const [acceptedRows, [row]] = await db.batch([
+      acceptedQuery(db, { userId }),
+      profileIconQuery(db, userId),
+    ]);
+    if (!isAccepted(acceptedRows)) return empty(403);
+    const icon = decodeProfileIcon(row, revision);
     return icon
       ? new Response(new Uint8Array(icon), { headers: { ...headers, "Content-Type": "image/jpeg" } })
       : empty(404);
   }
+  if (!(await accepted(db, { userId }))) return empty(403);
   if (request.method === "DELETE") {
     await removeProfileIcon(db, userId);
     return Response.json({ revision: null }, { headers });

@@ -213,10 +213,13 @@ export async function resolveHayateInput(
   }
   const missingProjectIds = projectIds.filter((pid) => !projectNames.has(pid));
   if (missingProjectIds.length) {
-    for (const pid of missingProjectIds) {
-      const access = await resolveProjectAccess(db, actor, pid);
+    const resolvedAccesses = await Promise.all(
+      missingProjectIds.map((pid) => resolveProjectAccess(db, actor, pid)),
+    );
+    for (let i = 0; i < missingProjectIds.length; i++) {
+      const access = resolvedAccesses[i];
       if (!access || access.boardId === actor.boardId) missing();
-      sharedProjects.set(pid, access);
+      sharedProjects.set(missingProjectIds[i]!, access);
     }
     const sharedProjRows = await db
       .select({ id: project.id, boardId: project.boardId, name: project.name })
@@ -251,46 +254,51 @@ export async function resolveHayateInput(
       .limit(6);
   }
 
+  const missingSharedTaskRefs: Array<{ index: number; taskId: string }> = [];
   for (let i = 0; i < refs.length; i++) {
     const ref = refs[i]!;
     const slot = refSlots[i]!;
     if (ref.kind === "task" && slot.kind === "task") {
       const [rawMatch] = results[slot.index] as Awaited<ReturnType<typeof listTasksQuery>>;
-      let match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
-      let shared = false;
-      let boardId = actor.boardId;
-      let scopedProjectId: string | null = null;
-      if (!match) {
-        const access = await resolveTaskAccess(db, actor, ref.taskId);
-        if (access && access.boardId !== actor.boardId) {
-          match = await loadAccessibleTask(db, actor, ref.taskId, access, true);
-          shared = Boolean(match);
-          boardId = access.boardId;
-          scopedProjectId = access.projectId;
-        }
+      const match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
+      if (match) {
+        matchedTasks.set(i, { task: match, shared: false, boardId: actor.boardId, projectId: null });
+      } else {
+        missingSharedTaskRefs.push({ index: i, taskId: ref.taskId });
       }
-      if (!match) missing();
-      matchedTasks.set(i, { task: match, shared, boardId, projectId: scopedProjectId });
-      eventRefIndices.push(i);
-      eventQueries.push(eventHistoryQuery(match.id, match.version));
     } else if (ref.kind !== "task" && ref.projectId) {
       projectNameFor(ref.projectId);
     }
   }
-
-  const taskEvents = new Map<number, Awaited<ReturnType<typeof eventHistoryQuery>>>();
-  if (eventQueries.length) {
-    const eventResults = eventQueries.length === 1
-      ? [await eventQueries[0]!]
-      : await db.batch(eventQueries as [typeof eventQueries[0], ...typeof eventQueries[0][]]);
-    for (let i = 0; i < eventRefIndices.length; i++) {
-      taskEvents.set(eventRefIndices[i]!, eventResults[i]!);
+  if (missingSharedTaskRefs.length) {
+    const sharedTaskLookups = await Promise.all(
+      missingSharedTaskRefs.map(async ({ index, taskId }) => {
+        const access = await resolveTaskAccess(db, actor, taskId);
+        if (!access || access.boardId === actor.boardId) return { index, entry: null };
+        const match = await loadAccessibleTask(db, actor, taskId, access, true);
+        if (!match) return { index, entry: null };
+        return {
+          index,
+          entry: {
+            task: match,
+            shared: true,
+            boardId: access.boardId,
+            projectId: access.projectId,
+          },
+        };
+      }),
+    );
+    for (const { index, entry } of sharedTaskLookups) {
+      if (!entry) missing();
+      matchedTasks.set(index, entry);
     }
   }
-  const assignedNames = await resolveUserDisplayNames(
-    db,
-    [...matchedTasks.values()].map(({ task }) => task.assignedUserId),
-  );
+  for (let i = 0; i < refs.length; i++) {
+    const entry = matchedTasks.get(i);
+    if (!entry) continue;
+    eventRefIndices.push(i);
+    eventQueries.push(eventHistoryQuery(entry.task.id, entry.task.version));
+  }
 
   const relatedIds = [
     ...new Set(
@@ -300,23 +308,52 @@ export async function resolveHayateInput(
     ),
   ];
   const relatedBoardIds = [...new Set([...matchedTasks.values()].map((entry) => entry.boardId))];
+  const relatedQuery =
+    relatedIds.length && relatedBoardIds.length
+      ? db
+          .select({
+            taskId: task.id,
+            boardId: task.boardId,
+            projectId: task.projectId,
+            number: taskNumber.number,
+          })
+          .from(task)
+          .innerJoin(taskNumber, eq(taskNumber.taskId, task.id))
+          .where(
+            and(
+              inArray(task.boardId, relatedBoardIds),
+              sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(relatedIds)}))`,
+            ),
+          )
+      : null;
+
+  const taskEvents = new Map<number, Awaited<ReturnType<typeof eventHistoryQuery>>>();
   const relatedById = new Map<string, { boardId: string; projectId: string | null; number: number }>();
-  if (relatedIds.length && relatedBoardIds.length) {
-    const relatedRows = await db
-      .select({
-        taskId: task.id,
-        boardId: task.boardId,
-        projectId: task.projectId,
-        number: taskNumber.number,
-      })
-      .from(task)
-      .innerJoin(taskNumber, eq(taskNumber.taskId, task.id))
-      .where(
-        and(
-          inArray(task.boardId, relatedBoardIds),
-          sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(relatedIds)}))`,
-        ),
-      );
+  const postBatch = [
+    ...eventQueries,
+    ...(relatedQuery ? [relatedQuery] : []),
+  ];
+  const [postBatchResults, assignedNames] = await Promise.all([
+    postBatch.length === 0
+      ? Promise.resolve([] as unknown[])
+      : postBatch.length === 1
+        ? Promise.resolve(postBatch[0]!).then((row) => [row])
+        : (db.batch(postBatch as [typeof postBatch[0], ...typeof postBatch[0][]]) as Promise<unknown[]>),
+    resolveUserDisplayNames(
+      db,
+      [...matchedTasks.values()].map(({ task }) => task.assignedUserId),
+    ),
+  ]);
+  for (let i = 0; i < eventRefIndices.length; i++) {
+    taskEvents.set(eventRefIndices[i]!, postBatchResults[i] as Awaited<ReturnType<typeof eventHistoryQuery>>);
+  }
+  if (relatedQuery) {
+    const relatedRows = postBatchResults[eventQueries.length] as Array<{
+      taskId: string;
+      boardId: string;
+      projectId: string | null;
+      number: number;
+    }>;
     for (const row of relatedRows) {
       relatedById.set(row.taskId, {
         boardId: row.boardId,

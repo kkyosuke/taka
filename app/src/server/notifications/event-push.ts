@@ -40,14 +40,17 @@ function eligible(db: TaskDatabase, scope: SQL | undefined) {
 export async function pendingEventPush(db: TaskDatabase, now: number) {
   // Publication receipts prevent duplicate delivery after republishing. Task
   // events cannot repeat, so only retain those for the delivery and signal TTL.
-  await db.delete(queue).where(and(
-    isNotNull(queue.eventId), lte(queue.dueAt, now - DAY - pushTtlSeconds * 1000),
-  ));
-  return db.select({ job: queue, userId: queue.userId }).from(queue)
-    .leftJoin(taskEvent, eq(taskEvent.id, queue.eventId))
-    .where(lte(queue.nextAt, now))
-    .orderBy(asc(queue.nextAt), asc(queue.dueAt), asc(taskEvent.sequence), asc(queue.id))
-    .limit(5);
+  const [, rows] = await db.batch([
+    db.delete(queue).where(and(
+      isNotNull(queue.eventId), lte(queue.dueAt, now - DAY - pushTtlSeconds * 1000),
+    )),
+    db.select({ job: queue }).from(queue)
+      .leftJoin(taskEvent, eq(taskEvent.id, queue.eventId))
+      .where(lte(queue.nextAt, now))
+      .orderBy(asc(queue.nextAt), asc(queue.dueAt), asc(taskEvent.sequence), asc(queue.id))
+      .limit(5),
+  ]);
+  return rows.map((row) => ({ job: row.job, userId: row.job.userId }));
 }
 
 type Pending = Awaited<ReturnType<typeof pendingEventPush>>[number];
