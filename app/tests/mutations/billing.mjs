@@ -39,6 +39,7 @@ export default {
     ["billingService", "status !== \"incomplete_expired\"", "true"],
     ["billingService", "sub.discountEnds?.[config.releaseCouponId]", "undefined"],
     ["stripeClient", "input.couponId ? \"intro\" : \"regular\"", "\"regular\""],
+    ["stripeClient", 'throw new StripeApiError(502, "Invalid Stripe subscription list");', "return [];"],
     ["stripeClient", "expand[]=data.discounts", "expand[]=data.default_payment_method"],
     ["introNotice", "introNoticeDays * 86_400_000", "29 * 86_400_000"],
     ["introNotice", "eq(billing.cancelAtPeriodEnd, false)", "undefined"],

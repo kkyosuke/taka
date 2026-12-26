@@ -34,6 +34,7 @@ import {
   type Input,
 } from "../tasks/validation.ts";
 import {
+  activeStripeStatuses,
   effectivePlanForSubscription,
   isActiveStripeSubscription,
   isLegacyPriceId,
@@ -1079,11 +1080,7 @@ export async function reconcileBillingSubscriptions(
 
   const urgentCondition = or(
     and(
-      inArray(boardBilling.subscriptionStatus, [
-        "active",
-        "trialing",
-        "past_due",
-      ]),
+      inArray(boardBilling.subscriptionStatus, activeStripeStatuses),
       or(
         isNull(boardBilling.currentPeriodEnd),
         lte(boardBilling.currentPeriodEnd, now),
@@ -1096,11 +1093,7 @@ export async function reconcileBillingSubscriptions(
     ]),
     and(
       eq(userRestriction.kind, "withdrawn"),
-      inArray(boardBilling.subscriptionStatus, [
-        "active",
-        "trialing",
-        "past_due",
-      ]),
+      inArray(boardBilling.subscriptionStatus, activeStripeStatuses),
     ),
   );
 

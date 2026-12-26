@@ -2074,6 +2074,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
   await assert.rejects(exec("UPDATE board_billing SET stripe_subscription_id='sub_dup' WHERE board_id='b2'"));
   // CHECK constraints reject invalid status, non-boolean cancel_at_period_end, and negative last_event_created.
   await assert.rejects(exec("UPDATE board_billing SET subscription_status='invalid' WHERE board_id='b2'"));
+  await assert.rejects(exec("UPDATE board_billing SET paid_offer='invalid' WHERE board_id='b2'"));
   await assert.rejects(exec("UPDATE board_billing SET cancel_at_period_end=2 WHERE board_id='b2'"));
   await assert.rejects(exec("UPDATE board_billing SET last_event_created=-1 WHERE board_id='b2'"));
 

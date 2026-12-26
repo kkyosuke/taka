@@ -8,7 +8,7 @@ import { board } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { boardBilling as billing } from "../db/schema/plan.ts";
 import type { Mail } from "../notifications/delivery.ts";
-import { planIdForPriceId, resolveBillingConfig, type BillingEnv } from "./config.ts";
+import { activeStripeStatuses, planIdForPriceId, resolveBillingConfig, type BillingEnv } from "./config.ts";
 
 // Billing mail is a transactional notice. Never send it to project members
 // or to the address stored on a payment method.
@@ -33,7 +33,7 @@ export async function deliverIntroNotices(
   const due = and(
     eq(billing.paidOffer, "intro"),
     isNotNull(billing.stripeSubscriptionId),
-    inArray(billing.subscriptionStatus, ["active", "trialing", "past_due"]),
+    inArray(billing.subscriptionStatus, activeStripeStatuses),
     eq(billing.cancelAtPeriodEnd, false),
     isNull(billing.introNoticeSentAt),
     gt(billing.introEndsAt, now),

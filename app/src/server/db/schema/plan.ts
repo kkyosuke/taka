@@ -105,6 +105,7 @@ export const boardBilling = sqliteTable(
       "board_billing_status",
       sql`${t.subscriptionStatus} IS NULL OR ${t.subscriptionStatus} IN ('incomplete','incomplete_expired','trialing','active','past_due','canceled','unpaid','paused')`,
     ),
+    check("board_billing_offer", sql`${t.paidOffer} IS NULL OR ${t.paidOffer} IN ('continuing','intro','regular')`),
     check("board_billing_cancel", sql`${t.cancelAtPeriodEnd} IN (0, 1)`),
     check(
       "board_billing_event_created",

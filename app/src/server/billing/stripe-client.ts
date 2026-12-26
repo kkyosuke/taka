@@ -441,7 +441,9 @@ export async function listCustomerSubscriptions(
     undefined,
     fetchImpl,
   );
-  if (!Array.isArray(raw?.data)) return [];
+  if (!Array.isArray(raw?.data)) {
+    throw new StripeApiError(502, "Invalid Stripe subscription list");
+  }
   return raw.data
     .map(parseStripeSubscription)
     .filter(

@@ -226,10 +226,14 @@ export function isLegacyReleaseCouponId(
   return config.legacyReleaseCouponIds.includes(couponId);
 }
 
+export const activeStripeStatuses: readonly StripeSubscriptionStatus[] = [
+  "active", "trialing", "past_due",
+];
+
 export function isActiveStripeSubscription(
   status: StripeSubscriptionStatus | null | undefined,
 ): boolean {
-  return status === "active" || status === "trialing" || status === "past_due";
+  return status != null && activeStripeStatuses.includes(status);
 }
 
 // Determines the effective board plan from an authoritative Stripe subscription state.
