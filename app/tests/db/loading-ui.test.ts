@@ -147,6 +147,15 @@ test("loading-ui.js の setButtonBusy はラベルを保持したまま幅不変
   assert.equal(button.disabled, false);
   assert.equal(attrs.has("aria-busy"), false);
   assert.equal(attrs.has("aria-label"), false);
+
+  // Pre-existing aria-label (e.g. icon-only reply button) must be restored after busy ends.
+  attrs.set("aria-label", "返信");
+  localApi.setButtonBusy(button, true, "送信しています…");
+  assert.equal(attrs.get("aria-label"), "送信しています…");
+  assert.equal(button.dataset.busyPrevAriaLabel, "返信");
+  localApi.setButtonBusy(button, false, "送信しています…");
+  assert.equal(attrs.get("aria-label"), "返信");
+  assert.equal(button.dataset.busyPrevAriaLabel, undefined);
 });
 
 test("CLS ゼロの構造不変条件が全入口（ボード・詳細・設定・React・管理画面）で保たれている", () => {

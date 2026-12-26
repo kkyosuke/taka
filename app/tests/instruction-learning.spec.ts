@@ -132,12 +132,21 @@ for (const width of [390, 1280]) {
 
     // 承認時の AI 同期反映テスト用トランスポート（hayate-provider.ts と同じ実 DB・実サーバー実行方式）
     let simulateApproveFailOnce = true;
+    let releaseSlowApprove: () => void = () => {};
+    let slowApproveStarted: () => void = () => {};
+    const slowApproveReady = new Promise<void>((resolve) => { slowApproveStarted = resolve; });
+    let holdFirstApprove = true;
     const expectedAppliedRule = "結論を先に書く。\n確認依頼には検証結果とテスト件数を必ず添える。";
     await page.route("**/api/tasks/instructions/learning/proposals/*/decision", async (route) => {
       const input = route.request().postDataJSON();
       if (input?.decision !== "approve") {
         await route.continue();
         return;
+      }
+      if (holdFirstApprove) {
+        holdFirstApprove = false;
+        slowApproveStarted();
+        await new Promise<void>((resolve) => { releaseSlowApprove = resolve; });
       }
       const match = route.request().url().match(/proposals\/([^/]+)\/decision/);
       const proposalId = decodeURIComponent(match?.[1] || "");
@@ -219,7 +228,7 @@ for (const width of [390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await capture(page, "instruction-learning-notices-" + width);
 
-    // 5) ボード全体の修正方針ダイアログ（差分ではなく方針のみ表示）を確認
+    // 5) ボード全体の修正方針ダイアログ（タスク画面と統一された「却下」「承認」2ボタンのみの直接操作UI）を確認
     await boardNoticeRow.locator("button[data-instruction-review]").click();
     const dialog = page.locator("#instruction-learning-dialog[open]");
     await expect(dialog).toBeVisible();
@@ -230,32 +239,75 @@ for (const width of [390, 1280]) {
     await expect(dialog).not.toContainText("現在のルール");
     const textarea = dialog.locator("textarea#learning-policy-text");
     await expect(textarea).toHaveValue("確認依頼を出すときは実行したテスト件数と検証結果を必ず添えるルールを追加する。");
-    const approveBox = await dialog.getByRole("button", { name: "承認して反映" }).boundingBox();
+
+    const decisionGroup = dialog.getByRole("group", { name: "方針の確認", exact: true });
+    const rejectBtn = decisionGroup.locator('button[data-learning-decision="reject"]');
+    const approveBtn = decisionGroup.locator('button[data-learning-decision="approve"]');
+    // フッターには「却下」「承認」の2ボタンのみを配置（余分な送信・閉じるボタンやラジオを重ねない）
+    await expect(dialog.locator(".learning-dialog-actions button")).toHaveCount(2);
+    await expect(dialog.locator('input[type="radio"]')).toHaveCount(0);
+    await expect(rejectBtn).toHaveAccessibleName("却下");
+    await expect(approveBtn).toHaveAccessibleName("承認");
+    await expect(rejectBtn).toBeEnabled();
+    await expect(approveBtn).toBeEnabled();
+    for (const btn of [rejectBtn, approveBtn]) {
+      const box = (await btn.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    const approveBox = await approveBtn.boundingBox();
     const dialogBox = await dialog.boundingBox();
     expect(approveBox && dialogBox && approveBox.y + approveBox.height <= dialogBox.y + dialogBox.height + 1).toBe(true);
     await capture(page, "instruction-learning-confirm-dialog-" + width);
 
-    // Esc で閉じてから再オープンし、方針を編集 → 初回エラー時に下書きが消えないことを検証 → 再押下でAI反映成功
+    // Esc で閉じてから再オープンし、方針を編集 → 「承認」1タップで処理中スピナー（サイズ不変＋Esc抑止）→ 初回エラー時に下書き保持 → 再押下でAI反映成功
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await boardNoticeRow.locator("button[data-instruction-review]").click();
     await expect(dialog).toBeVisible();
     const editedPolicy = "確認依頼には検証結果とテスト件数を必ず添えるルールを追記する。";
     await textarea.fill(editedPolicy);
-    await dialog.getByRole("button", { name: "承認して反映" }).click();
+    const beforeBusyBox = (await approveBtn.boundingBox())!;
+    const beforeDialogBox = (await dialog.boundingBox())!;
+
+    await approveBtn.click();
+    await slowApproveReady;
+    await expect(approveBtn).toHaveAttribute("data-busy", "true");
+    await expect(approveBtn).toHaveAttribute("aria-busy", "true");
+    await expect(approveBtn).toHaveAccessibleName("AIが方針に合わせてルールを更新しています…");
+    await expect(approveBtn).toBeDisabled();
+    await expect(rejectBtn).toBeDisabled();
+    await expect(textarea).toBeDisabled();
+    await expect(dialog.locator("[data-learning-progress]")).toContainText("AIが方針に合わせてルールを更新しています…");
+
+    // 処理中もボタン・ダイアログの寸法が変わらない（CLSゼロ）かつ Esc で閉じない
+    const duringBusyBox = (await approveBtn.boundingBox())!;
+    const duringDialogBox = (await dialog.boundingBox())!;
+    expect(Math.abs(duringBusyBox.width - beforeBusyBox.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(duringBusyBox.height - beforeBusyBox.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(duringDialogBox.height - beforeDialogBox.height)).toBeLessThanOrEqual(1);
+    await capture(page, "instruction-learning-busy-dialog-" + width);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+
+    releaseSlowApprove();
     await expect(dialog.locator("[data-learning-error]")).toBeVisible();
+    await expect(approveBtn).toHaveAttribute("data-busy", "false");
+    await expect(approveBtn).toBeEnabled();
+    await expect(rejectBtn).toBeEnabled();
+    await expect(approveBtn).toHaveAccessibleName("承認");
     await expect(textarea).toHaveValue(editedPolicy);
 
-    await dialog.getByRole("button", { name: "承認して反映" }).click();
+    await approveBtn.click();
     await expect(dialog).toHaveCount(0);
     await expect(boardNoticeRow).toHaveCount(0);
 
-    // 6) プロジェクト別の修正方針を却下（他案に影響しない）
+    // 6) プロジェクト別の修正方針を「却下」1タップで却下（他案に影響しない）
     await projectNoticeRow.locator("button[data-instruction-review]").click();
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("決済アプリ");
     await expect(dialog).toContainText("タスクを始めるとき");
-    await dialog.getByRole("button", { name: "却下" }).click();
+    await expect(dialog.locator(".learning-dialog-actions button")).toHaveCount(2);
+    await rejectBtn.click();
     await expect(dialog).toHaveCount(0);
     await expect(projectNoticeRow).toHaveCount(0);
 
@@ -294,3 +346,72 @@ for (const width of [390, 1280]) {
     await expect(historyDialog).toContainText("相棒AI（自動反映）");
   });
 }
+
+test("Freeプラン時の未処理方針モーダルでは承認ボタンのみ無効化され、320px狭幅でも却下でき、タスク詳細の送信ローディングと統一される", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "learning-blocked-320@example.test");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+
+  const agent = await registerAgent(page, "確認AI");
+  const aiApi = agentClient(page, agent.token);
+  const { boardId } = await (await page.request.get("/api/tasks/instructions")).json();
+
+  const taskRes = await aiApi("", { title: "狭幅での方針却下確認" }, 201);
+  await aiApi("/" + taskRes.id + "/claim", { assignedOnly: false });
+  await aiApi("/" + taskRes.id + "/questions", { version: 1, questionType: "review", message: "確認をお願いします。" });
+
+  const proposalId = randomUUID();
+  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+  try {
+    sqlite.prepare(`
+      INSERT INTO instruction_learning_proposal
+        (id, board_id, task_id, project_id, hook, reason, policy, previous_instructions, applied_instructions, base_version, applied_version, status, created_at)
+      VALUES (?, ?, ?, NULL, 'before_review', 'プラン変更前の未処理方針。', '変更前の方針を保持する。', NULL, NULL, 0, NULL, 'pending', ?)
+    `).run(proposalId, boardId, taskRes.id, Date.now());
+  } finally {
+    sqlite.close();
+  }
+
+  // 1) タスク側の承認送信でも .taka-busy-btn スピナーと幅不変を確認
+  await page.goto("/app?blocked-todo#todo");
+  const todoSubmit = page.locator('#cards .reply button[type="submit"]');
+  await page.locator("#cards .review-decision__choices label").filter({ hasText: "承認" }).click();
+  await expect(todoSubmit).toBeEnabled();
+  const todoBeforeBox = (await todoSubmit.boundingBox())!;
+  let releaseTodoReply: () => void = () => {};
+  let todoReplyHit: () => void = () => {};
+  const todoReplyWait = new Promise<void>((resolve) => { todoReplyHit = resolve; });
+  await page.route("**/api/tasks/" + taskRes.id + "/replies", async (route) => {
+    todoReplyHit();
+    await new Promise<void>((resolve) => { releaseTodoReply = resolve; });
+    await route.continue();
+  }, { times: 1 });
+  await todoSubmit.click();
+  await todoReplyWait;
+  await expect(todoSubmit).toHaveAttribute("data-busy", "true");
+  const todoDuringBox = (await todoSubmit.boundingBox())!;
+  expect(Math.abs(todoDuringBox.width - todoBeforeBox.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(todoDuringBox.height - todoBeforeBox.height)).toBeLessThanOrEqual(1);
+  releaseTodoReply();
+  await expect(page.locator("#cards form.reply")).toHaveCount(0);
+
+  // 2) お知らせから320pxライトで開いた修正方針モーダル（Freeプラン）
+  await page.locator("#mobile-notices-link").click();
+  const row = page.locator(`#todo-notices li[data-notice-key="instruction_proposal:${taskRes.id}:${proposalId}"]`);
+  await expect(row).toBeVisible();
+  await row.locator("button[data-instruction-review]").click();
+  const dialog = page.locator("#instruction-learning-dialog[open]");
+  await expect(dialog).toBeVisible();
+  const group = dialog.getByRole("group", { name: "方針の確認", exact: true });
+  const approveBtn = group.getByRole("button", { name: "承認", exact: true });
+  const rejectBtn = group.getByRole("button", { name: "却下", exact: true });
+  await expect(dialog.locator(".learning-dialog-actions button")).toHaveCount(2);
+  await expect(approveBtn).toBeDisabled();
+  await expect(rejectBtn).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await capture(page, "instruction-learning-blocked-light-320");
+  await rejectBtn.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+});

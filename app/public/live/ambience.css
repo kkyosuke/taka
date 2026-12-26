@@ -307,7 +307,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .review-decision__choices label {
         --choice-ink:#c8dcf8; --choice-soft:#172b4d; --choice-edge:#2c4670; --choice-active:#1f3d6c;
       }
-      & .review-decision__choices label:hover { background:#1f3761; }
+      & .review-decision__choices label:not(:has(input:checked, input:disabled)):hover { background:#1f3761; }
       & .review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {
         --choice-ink:#ffd494; --choice-soft:#2c2218; --choice-edge:#6c4c29; --choice-active:#493115;
       }
@@ -315,6 +315,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         --choice-ink:#7ee8be; --choice-soft:#122e2a; --choice-edge:#265e53; --choice-active:#15473c;
       }
       & .review-decision__choices label:has(input:checked) {
+        background:var(--choice-active);
         box-shadow:inset 0 0 0 1px var(--choice-ink), 0 2px 8px rgba(4, 12, 28, 0.38);
       }
       & .reply-options button {
@@ -335,7 +336,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         color:#ffffff;
         box-shadow:0 4px 12px rgba(8, 26, 72, 0.42);
       }
-      & .reply button[type=submit]:disabled {
+      & .reply button[type=submit]:disabled:not([data-busy="true"]) {
         background-color:#233b64; background-image:none; color:#c8dcf8; box-shadow:none;
       }
       & .owner-complete-form button[type=submit].owner-complete-submit {
