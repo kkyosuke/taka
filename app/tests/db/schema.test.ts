@@ -27,6 +27,7 @@ import { saveProject } from "../../src/server/tasks/projects.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
   saveSchedule,
+  listScheduleStepCandidates,
   generateDay,
 } from "../../src/server/schedules/service.ts";
 import {
@@ -67,7 +68,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -124,9 +125,6 @@ test("D1 の初期担当は作成時刻を使い、過去の割り振り時刻�
            ('stopped','b','中止','',1,'a','a',1,2)`);
   const before = Date.now();
   await migrate(binding, 42, Infinity);
-  // These agents predate the per-agent permission. No other existing permission grants it.
-  assert.equal(await binding.prepare("SELECT sum(assign_schedule_steps) AS n FROM agent").first("n"), 0);
-  await assert.rejects(exec("UPDATE agent SET assign_schedule_steps = 2 WHERE id = 'a'"));
   const stamp = await binding.prepare("SELECT assigned_at FROM task WHERE id='changed'").first<number>("assigned_at");
   assert.ok(stamp && stamp >= before && stamp <= Date.now());
   const store = createAppDatabase(binding);
@@ -1187,6 +1185,41 @@ test("D1 で先行タスクと階層を一括検証し、中止・再実行後�
   });
   assert.deepEqual(retry.blockedBy, [before.id]);
   assert.equal((await detail(appDb, actor, child.id)).retryId, retry.id);
+});
+
+test("D1 0075 は受付の振り分け権限を引き継がず、子タスクの担当変更を個別に許可・取消できる", async () => {
+  const binding = await mf.getD1Database("STEP_PERMISSION_UPGRADE");
+  await migrate(binding, 0, 74);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','steps@example.test',0,0)");
+  await exec("INSERT INTO board(id,owner_id,created_at) VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at,route_intake) VALUES ('a','b','集計',0,1),('c','b','検算',0,0)");
+  await migrate(binding, 75, Infinity);
+  assert.equal(await binding.prepare("SELECT sum(assign_schedule_steps) AS n FROM agent").first("n"), 0);
+  await assert.rejects(exec("UPDATE agent SET assign_schedule_steps = 2 WHERE id = 'a'"), /CHECK constraint failed/);
+
+  const store = createAppDatabase(binding);
+  const owner = { boardId: "b", userId: "u" };
+  const actor = { boardId: "b", agentId: "a" };
+  const permit = (assignScheduleSteps: boolean) =>
+    manage(store, owner, ["agents", actor.agentId], "PATCH", { assignScheduleSteps });
+  const input = {
+    title: "朝の集計", brief: { goal: "売上の確認", work: "集計する", done: "結果を共有" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "daily" as const, hour: 9, minute: 0 },
+    workflow: { overlap: "serial" as const, depends_on: [], steps: ["検算"], step_agent_ids: ["c"] },
+  };
+  const now = new Date("2025-01-01T00:00:00+09:00");
+  await assert.rejects(saveSchedule(store, actor, input, now), { status: 403 });
+  await permit(true);
+  assert.deepEqual(await listScheduleStepCandidates(store, actor), [{ id: "c", name: "検算" }]);
+  const plan = await saveSchedule(store, actor, input, now);
+  assert.deepEqual(plan.workflow, input.workflow);
+  await permit(false);
+  assert.equal(await listScheduleStepCandidates(store, actor), undefined);
+  await assert.rejects(saveSchedule(store, actor, {
+    schedule_id: plan.id, version: plan.version, workflow: { ...input.workflow, step_agent_ids: [null] },
+  }, new Date(+now + 1)), { status: 403 });
+  assert.equal(await binding.prepare("SELECT route_intake FROM agent WHERE id='a'").first("route_intake"), 1);
 });
 
 test("D1 の既存エージェントには権限を付与せず、同じボードの許可後だけ保存する", async () => {

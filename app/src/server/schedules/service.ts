@@ -11,7 +11,7 @@ import {
   type ScheduleChange,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
-import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, activeAgentsOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
@@ -256,9 +256,6 @@ export function summarizeScheduleRows(
       summary(h, now, ownBoardId, sharedRoles, currentUserId, assignedUserNames, sharedOwnerNames),
     );
 }
-function stepAgentScope(boardId: string) {
-  return and(eq(agent.boardId, boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId));
-}
 
 function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
   return db.select({ id: agent.id }).from(agent).where(and(
@@ -271,7 +268,7 @@ function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
 export async function listScheduleStepCandidates(db: TaskDatabase, actor: Actor) {
   if (!actor.agentId) forbidden();
   const rows = await db.select({ id: agent.id, name: agent.name }).from(agent)
-    .where(and(stepAgentScope(actor.boardId), exists(stepPermission(db, actor.boardId, actor.agentId))))
+    .where(and(activeAgentsOnBoard(actor.boardId), exists(stepPermission(db, actor.boardId, actor.agentId))))
     .orderBy(asc(agent.name), asc(agent.id));
   return rows.length ? rows.filter(row => row.id !== actor.agentId) : undefined;
 }
@@ -713,7 +710,7 @@ export async function saveSchedule(
     }
     if (ids.length) {
       const eligible = db.select({ id: agent.id }).from(agent).where(and(
-        stepAgentScope(boardId), inArray(agent.id, ids),
+        activeAgentsOnBoard(boardId), inArray(agent.id, ids),
       ));
       const active = await eligible;
       stepGuard = sql`(SELECT count(*) FROM (${eligible})) = ${ids.length}`;

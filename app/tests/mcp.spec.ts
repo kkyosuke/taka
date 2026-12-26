@@ -645,12 +645,32 @@ test.describe("定期予定の子タスクの担当権限", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(settings);
       await expect(toggle).not.toBeChecked();
+      await toggle.scrollIntoViewIfNeeded();
+      const position = await toggle.boundingBox();
+      const layout = await page.evaluateHandle(() => {
+        const shifts: number[] = [];
+        const observer = new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) {
+            const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+            if (!shift.hadRecentInput) shifts.push(shift.value);
+          }
+        });
+        observer.observe({ type: "layout-shift" });
+        return { observer, shifts };
+      });
       await page.route("**" + permission, route => route.fulfill({ status: 503 }), { times: 1 });
       await toggle.tap();
       await expect(status).toContainText("保存を確認できませんでした");
       await expect(toggle).not.toBeChecked();
+      expect(await toggle.boundingBox()).toEqual(position);
       await toggle.tap();
       await expect(status).toHaveText("許可しました。");
+      expect(await toggle.boundingBox()).toEqual(position);
+      expect(await layout.evaluate(async ({ observer, shifts }) => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        observer.disconnect();
+        return shifts.reduce((sum, n) => sum + n, 0);
+      })).toBeLessThan(0.001);
       await page.reload();
       await expect(toggle).toBeChecked();
       await expect(page.getByRole("switch", { name: /受付依頼の振り分けを許可/ })).not.toBeChecked();
