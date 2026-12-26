@@ -16,7 +16,7 @@ export default {
     ["weekdayMaskSql", "AND (weekday_mask & (weekday_mask - 1)) <> 0", "AND 1 = 1"],
     ["weekdayMaskSql", "AND month_day IS NULL", "AND 1 = 1"],
     ["weekdayMaskSql", "BETWEEN 1 AND 126", "BETWEEN 0 AND 127"],
-    ["service", "kind === \"complete\" && current.parentId", "false && current.parentId"],
+    ["service", "if (kind === \"complete\") {\n    const [rawSelf] = await db", "if (false && kind === \"complete\") {\n    const [rawSelf] = await db"],
     ["schedules", "prior?.assigneeKind === \"owner\"", "false"],
     ["schedules", "if (assigneeKind === \"owner\" && effectiveWorkflow?.steps.length)", "if (false && effectiveWorkflow?.steps.length)"],
     ["schedules", "isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),", "isNull(task.cancelledAt), isNull(task.parentId),"],

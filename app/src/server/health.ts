@@ -1,6 +1,7 @@
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
-import { notificationDelivery as mail, pushSubscription as push, schedulePush } from "./db/schema/operations.ts";
+import { board } from "./db/schema/board.ts";
+import { notificationDelivery as mail, pushSubscription as push, schedulePush, userRestriction } from "./db/schema/operations.ts";
 import { scheduleEmail } from "./db/schema/schedule-email.ts";
 import { eventPush } from "./db/schema/event-push.ts";
 import { heartbeat as beats } from "./db/schema/telemetry.ts";
@@ -69,11 +70,15 @@ export function healthQueries(db:TaskDatabase, now=new Date()) {
       paused:state.paused, stallAt:state.stallAt,
       pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
       waitingScheduledChild: waitingScheduledChild(now).as("waiting_scheduled_child"),
-    }).from(state).where(and(
-      sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
-      sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
-      inArray(state.status,["in_progress","waiting_for_input"]),
-    )),
+    }).from(state)
+      .innerJoin(board, eq(board.id, state.boardId))
+      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+      .where(and(
+        isNull(userRestriction.userId),
+        sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
+        inArray(state.status,["in_progress","waiting_for_input"]),
+      )),
     emails: db.select({n}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
     web: db.select({n}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
     reminders: db.select({n}).from(schedulePush).where(lte(schedulePush.nextAt, cutoff)),

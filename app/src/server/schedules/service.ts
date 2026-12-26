@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, exists, gt, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -40,7 +40,7 @@ import {
 } from "../tasks/access.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { ensureOwnerAgent, ownerAgentId } from "../tasks/owner-agent.ts";
-import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
+import { bad, conflict, fields, forbidden, missing, TaskError, value } from "../tasks/validation.ts";
 import {
   DAY,
   HOUR,
@@ -1038,11 +1038,19 @@ export async function saveSchedule(
           latest.monthDay === revision.monthDay &&
           latest.weekdayMask === revision.weekdayMask
         ) {
+          const sharedOwnerId =
+            effectiveSharedScope && latest.assigneeKind === "owner" && !latest.assigneeUserId
+              ? (await db.select({ ownerId: board.ownerId }).from(board).where(eq(board.id, boardId)).limit(1))[0]?.ownerId
+              : undefined;
           const [names, visibleDependsOn, activeMemberKeys] = await Promise.all([
-            resolveUserDisplayNames(db, [latest.assigneeUserId]),
+            resolveUserDisplayNames(db, [latest.assigneeUserId, sharedOwnerId]),
             loadVisibleScheduleDependsOn(db, [existing], summaryBoardId),
             loadActiveScheduleMemberKeys(db, [{ revision: latest }]),
           ]);
+          const sharedOwnerNames =
+            sharedOwnerId && latest.projectId && names.has(sharedOwnerId)
+              ? new Map([[latest.projectId, names.get(sharedOwnerId)!]])
+              : undefined;
           return {
             ...summary(
               existing,
@@ -1051,7 +1059,7 @@ export async function saveSchedule(
               sharedRoles,
               actor.userId,
               names,
-              undefined,
+              sharedOwnerNames,
               visibleDependsOn,
               activeMemberKeys,
             ),
@@ -1064,11 +1072,19 @@ export async function saveSchedule(
     }
     throw error;
   }
+  const sharedOwnerId =
+    effectiveSharedScope && assigneeKind === "owner" && !assigneeUserId
+      ? (await db.select({ ownerId: board.ownerId }).from(board).where(eq(board.id, boardId)).limit(1))[0]?.ownerId
+      : undefined;
   const [names, visibleDependsOn, activeMemberKeys] = await Promise.all([
-    resolveUserDisplayNames(db, [assigneeUserId]),
+    resolveUserDisplayNames(db, [assigneeUserId, sharedOwnerId]),
     loadVisibleScheduleDependsOn(db, [history], summaryBoardId),
     loadActiveScheduleMemberKeys(db, [{ revision }]),
   ]);
+  const sharedOwnerNames =
+    sharedOwnerId && projectId && names.has(sharedOwnerId)
+      ? new Map([[projectId, names.get(sharedOwnerId)!]])
+      : undefined;
   return summary(
     history,
     now,
@@ -1076,7 +1092,7 @@ export async function saveSchedule(
     sharedRoles,
     actor.userId,
     names,
-    undefined,
+    sharedOwnerNames,
     visibleDependsOn,
     activeMemberKeys,
   );
@@ -1162,6 +1178,7 @@ export async function manageSchedule(
     bad("担当の設定を確認してください。");
   if (agentId === null && assignee !== "owner" && !hasRequestedUserId)
     bad("有効な担当 AI を選択してください。");
+  const toHuman = assignee === "owner" || hasRequestedUserId;
   const edit = "schedule_id" in rest;
   const parsed = (edit ? ownerEditScheduleSchema : createScheduleSchema).safeParse(rest);
   if (!parsed.success) {
@@ -1216,8 +1233,6 @@ export async function manageSchedule(
       checkAssigneeGuard: !resolved.isBoardOwner,
     };
   }
-
-  const toHuman = assignee === "owner" || hasRequestedUserId;
 
   if ("schedule_id" in input) {
     let current = (await histories(db, { boardId: actor.boardId, id: input.schedule_id })).get(input.schedule_id);
@@ -1284,6 +1299,28 @@ export async function manageSchedule(
         }
       }
       target = { assigneeKind: "agent", assigneeAgentId: id, assigneeUserId: null, changedBy: prior.changedBy };
+    }
+    const nextOverlap = input.workflow ? input.workflow.overlap : prior.workflow?.overlap;
+    if (prior.assigneeKind === "owner" && target.assigneeKind === "agent" && nextOverlap === "serial") {
+      const [blockingOwnerRun] = await db
+        .select({ id: task.id })
+        .from(task)
+        .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+        .where(
+          and(
+            eq(task.boardId, targetBoardId),
+            eq(task.scheduleId, input.schedule_id),
+            isNotNull(task.ownerCompletedAt),
+            sql`${task.scheduledAt} <= ${now.getTime()}`,
+          ),
+        )
+        .limit(1);
+      if (blockingOwnerRun) {
+        throw new TaskError(
+          409,
+          "完了済みの人担当回が残っている直列定期タスクは、そのまま AI 担当へ切り替えられません。実行順を「並行」に変更するか、新しい定期予定を作成してください。",
+        );
+      }
     }
     const saved = await saveSchedule(
       db,

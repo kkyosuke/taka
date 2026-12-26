@@ -2,29 +2,32 @@ import { snapshotEligibility } from "../../shared/dependency-eligibility.ts";
 
 type SnapshotTask = {
   id: string;
+  boardId?: string;
+  projectId?: string | null;
   status: string;
   blockedBy: string[];
   hasPrivateBlocker?: boolean;
-  boardId?: string;
-  projectId?: string | null;
   scheduledAt: Date | null;
   stepStartAt?: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
+  assignedToOwner?: boolean;
+  canEdit?: boolean;
 };
 
-type ReadyAgent = {
+type SnapshotAgent = {
   id: string;
   name: string;
   boardId?: string;
   proxyProjectId?: string | null;
 };
 
-// Snapshot already excludes withdrawn pending occurrences and is board-scoped.
-// Count only individually visible pending children currently blocked by this ID.
+// Snapshot already excludes withdrawn pending occurrences.
+// Count only individually visible pending children currently blocked by this ID,
+// and evaluate active-agent availability within each task's own board/project scope.
 export function readyPrerequisites(
   tasks: readonly SnapshotTask[],
-  agents: readonly ReadyAgent[],
+  agents: readonly SnapshotAgent[],
   now: Date,
 ) {
   const allActive = new Map(agents.map((a) => [a.id, a.name]));
@@ -37,6 +40,7 @@ export function readyPrerequisites(
   return tasks.flatMap((task) => {
     const count = counts.get(task.id);
     if (!count || task.status !== "pending" || task.blockedBy.length || task.hasPrivateBlocker) return [];
+    if (task.canEdit === false) return [];
     const active = scopedAgents && task.boardId !== undefined
       ? new Map(
           agents

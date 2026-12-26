@@ -77,7 +77,8 @@ export function boardPlanLimitSql(
   return sql<number | null>`CASE coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free') ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
 }
 
-// Counts scheduled child tasks created for occurrences falling in the JST calendar month [startMs, endMs).
+// Counts active or executed scheduled occurrences falling in the JST calendar month [startMs, endMs).
+// Withdrawn unstarted occurrences (superseded by schedule edits or pause) do not consume quota.
 export function monthlyScheduledTaskCountSql(
   boardId: string,
   startMs: number,
@@ -90,6 +91,12 @@ export function monthlyScheduledTaskCountSql(
       AND t.schedule_id IS NOT NULL
       AND t.scheduled_at >= ${startMs}
       AND t.scheduled_at < ${endMs}
+      AND (
+        t.cancelled_at IS NOT NULL
+        OR t.owner_completed_at IS NOT NULL
+        OR EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+        OR EXISTS (SELECT 1 FROM task_candidate c WHERE c.task_id = t.id)
+      )
   )`;
 }
 

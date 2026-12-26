@@ -189,7 +189,7 @@ function inboxQueries(
 
   const work = db.select({
     id: task.id, title: task.title, priority: task.priority, version: taskState.version,
-    scheduleId: task.scheduleId, scheduledAt: task.scheduledAt,
+    scheduleId: task.scheduleId, scheduledAt: task.scheduledAt, stepStartAt: task.stepStartAt,
     reason: reason.as("reason"), since: since.as("since"), rank: priorityOrder.as("priority_rank"),
   }).from(task)
     .innerJoin(taskState, eq(taskState.taskId, task.id))
@@ -257,7 +257,8 @@ export async function getPendingActions(
     )})`.inlineParams();
     const rows = db.select({
       id: work.id, title: work.title, priority: work.priority, version: work.version,
-      reason: work.reason, since: work.since, scheduleId: work.scheduleId, scheduledAt: work.scheduledAt,
+      reason: work.reason, since: work.since, scheduleId: work.scheduleId,
+      scheduledAt: work.scheduledAt, stepStartAt: work.stepStartAt,
     }).from(work).where(actionFilter)
       .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(limit + 1).offset(offset);
     return { counts, rows };

@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, gt, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
 import { pushSubscription as sub, schedulePush as queue, userRestriction } from "../db/schema/operations.ts";
@@ -12,16 +12,23 @@ import { channelEnabled, projectChannelEnabled } from "./preferences.ts";
 export const pushTtlSeconds = 900;
 
 // Use the same revision, cancellation, dependency and serial-run rules as the
-// agent inbox. Only occurrences have a scheduled time. Assignment is not a claim.
+// agent inbox. Covers both parent occurrences (scheduledAt) and delayed workflow
+// subtasks (stepStartAt, with 1h grace from max(stepStartAt, createdAt)).
 export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: string) {
+  const effectiveAt = sql<number>`CASE WHEN ${task.scheduleId} IS NOT NULL THEN ${task.scheduledAt} ELSE max(${task.stepStartAt}, ${task.createdAt}) END`;
   const scope = and(
     taskId ? eq(task.id, taskId) : undefined,
-    gt(task.scheduledAt, new Date(now - HOUR - DAY)),
-    lte(task.scheduledAt, new Date(now - HOUR)),
+    or(
+      isNotNull(task.scheduleId),
+      and(isNotNull(task.stepStartAt), isNotNull(task.flowStep)),
+    ),
+    sql`${effectiveAt} > ${now - HOUR - DAY}`,
+    sql`${effectiveAt} <= ${now - HOUR}`,
   );
   return db.select({
-    taskId: task.id, scheduledAt: task.scheduledAt,
-    dueAt: sql<number>`${task.scheduledAt} + ${HOUR}`.as("remind_at"),
+    taskId: task.id,
+    scheduledAt: sql<Date>`${effectiveAt}`.mapWith(task.scheduledAt).as("scheduled_at"),
+    dueAt: sql<number>`${effectiveAt} + ${HOUR}`.as("remind_at"),
     boardId: task.boardId, userId: board.ownerId,
     projectId: task.projectId,
     assignedToOwner: task.assignedToOwner,
@@ -33,7 +40,6 @@ export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: strin
     .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
     .where(and(
       isNull(userRestriction.userId),
-      isNotNull(task.scheduleId),
       readyCandidate(new Date(now), scope),
     )).as("overdue");
 }

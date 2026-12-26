@@ -114,6 +114,22 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
   if (target && !targetRow) missing();
   // The version predicate and the trigger are checked in one write. Linking
   // cannot race with an undo, moving another root, or linking another member.
+  const idVisible = sql`EXISTS (
+    SELECT 1 FROM task_state ts
+    LEFT JOIN task_candidate tc ON tc.task_id = ts.task_id
+    WHERE ts.task_id = ${task.id}
+      AND (ts.status <> 'pending' OR ${task.ownerCompletedAt} IS NOT NULL OR tc.task_id IS NOT NULL)
+  )`;
+  const targetValid = target
+    ? sql`EXISTS (
+        SELECT 1 FROM task tgt
+        JOIN task_state tts ON tts.task_id = tgt.id
+        LEFT JOIN task_candidate ttc ON ttc.task_id = tgt.id
+        WHERE tgt.id = ${target}
+          AND tgt.board_id = ${effectiveActor.boardId}
+          AND (tts.status <> 'pending' OR tgt.owner_completed_at IS NOT NULL OR ttc.task_id IS NOT NULL)
+      )`
+    : undefined;
   try {
     const [saved] = await db
       .update(task)
@@ -128,6 +144,8 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
             ? sql`EXISTS (SELECT 1 FROM task r WHERE r.id = ${target} AND r.board_id = ${effectiveActor.boardId} AND r.project_id = ${projectScope!})`
             : undefined,
           shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, projectScope!, "edit") : undefined,
+          idVisible,
+          targetValid,
         ),
       )
       .returning({ id: task.id });

@@ -10,6 +10,7 @@ import { task, taskState } from "../db/schema/task.ts";
 import {
   projectAccessExistsSql,
   proxyAgentActiveSql,
+  proxyRowValidSql,
   resolveAgentTaskAccess,
   resolveAssignableProjectAgent,
   resolveTaskAccess,
@@ -352,6 +353,15 @@ export async function decideWork(
               sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${taskAccess.boardId} AND t.project_id = ${taskAccess.projectId!})`,
               projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
             )
+          : undefined,
+        decision === "approve"
+          ? sql`(${proposal.targetId} IS NULL OR EXISTS (
+              SELECT 1 FROM agent a
+              WHERE a.id = ${proposal.targetId}
+                AND a.board_id = ${taskAccess.boardId}
+                AND a.disabled_at IS NULL
+                AND ${proxyRowValidSql("a", sql`${taskAccess.boardId}`, sql`${taskAccess.projectId}`)}
+            ))`
           : undefined,
       ),
     )
