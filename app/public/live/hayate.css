@@ -1485,32 +1485,12 @@ nav .home-icon.asking .ask-ring { display:block; }
   width:auto; height:auto; background:var(--surface,#fff); color:var(--accent,#204bc4);
   font-size:13px; font-weight:650; white-space:nowrap;
 }
-/* Reserve the same space for both actions, including at large text sizes. */
 .hayate-ask button.hayate-pick {
-  display:inline-flex; justify-content:center; align-items:center; gap:.5em;
-  width:10em; min-height:44px; padding:4px .35em;
-  white-space:normal; line-height:1.25;
+  width:44px; min-width:44px; height:44px; padding:0; border-radius:50%;
 }
-.hayate-ask button.hayate-pick::before {
-  content:""; flex:none; width:.85em; height:.85em;
-  background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,
-             linear-gradient(currentColor,currentColor) center/2px 100% no-repeat;
-}
-.hayate-ask button.hayate-pick[aria-pressed=true]::before {
-  height:.45em; background:none; border:solid currentColor; border-width:0 0 2px 2px;
-  transform:translateY(-.12em) rotate(-45deg);
-}
-@media (max-width:480px) {
-  .hayate-ask .hayate-pick-row:has(.hayate-pick) {
-    grid-template-columns:minmax(0,1fr); gap:0; margin-block:12px;
-  }
-  .hayate-ask .hayate-pick-row:has(.hayate-pick) a.hayate-result {
-    margin:0; border-radius:14px 14px 0 0;
-  }
-  .hayate-ask button.hayate-pick {
-    width:100%; border-radius:0 0 14px 14px; border-top:0;
-  }
-}
+.hayate-ask .hayate-pick svg { width:20px; height:20px; }
+.hayate-ask .hayate-pick[aria-pressed=false] .pick-check,
+.hayate-ask .hayate-pick[aria-pressed=true] .pick-add { display:none; }
 .hayate-ask button.hayate-pick:focus-visible {
   outline:2px solid var(--accent,#2454b6); outline-offset:2px;
 }

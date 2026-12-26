@@ -39,7 +39,8 @@ for (const width of [390, 1280, 320]) {
     await expect(chat.locator(".hayate-result[aria-current]")).toHaveCount(2);
     for (const item of await chat.locator(".hayate-context-inline [data-pinned]").all())
       await expect(item).toBeInViewport({ratio:1});
-    await expect(pick(1)).toHaveText("解除");
+    await expect(pick(1)).toHaveAccessibleName("タスク #1 は追加済み、チャットから解除");
+    await expect(pick(1).locator(".pick-check")).toBeVisible();
     await expect(pick(1)).toHaveAttribute("aria-pressed", "true");
     for (const row of await chat.locator(".hayate-result[aria-current]").all()) {
       await expect(row).not.toHaveCSS("box-shadow", /inset/);

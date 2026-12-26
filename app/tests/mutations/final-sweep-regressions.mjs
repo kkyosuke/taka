@@ -90,7 +90,8 @@ export default {
       "    const json = await response.json();\n    if (!response.ok)\n      throw Error(json.error || \"管理情報を取得できませんでした。\");",
     ],
 
-    ["chat", 'aria-pressed="false">チャットに追加</button>', 'aria-pressed="false">選択</button>'],
+    ["chat", 'title="チャットに追加" aria-pressed="false">', 'title="チャットに追加" aria-pressed="false">選択'],
+    ["chat", 'class="pick-check"', 'class="pick-add"'],
     // 8. morning.js: render clean 3-column links instead of chat-only hayateLinks()
     [
       "morning",

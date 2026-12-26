@@ -51,7 +51,12 @@ function hayateLinks(items) {
     <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(timing)}</small>
     <span aria-hidden="true">›</span></a>
-    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} をチャットに追加" aria-pressed="false">チャットに追加</button></div>`;
+    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} をチャットに追加" title="チャットに追加" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path class="pick-add" d="M5 12h14M12 5v14"/>
+        <path class="pick-check" d="m5 12 4 4 10-10"/>
+      </svg>
+    </button></div>`;
   }).join("");
 }
 
@@ -1400,7 +1405,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       const pick = result.parentElement.querySelector(".hayate-pick");
       if (pick && pick.getAttribute("aria-pressed") !== String(checked)) {
         pick.setAttribute("aria-pressed", String(checked));
-        pick.textContent = checked ? "解除" : "チャットに追加";
+        pick.title = checked ? "チャットから解除" : "チャットに追加";
         pick.setAttribute("aria-label", "タスク #" + result.dataset.number +
           (checked ? " は追加済み、チャットから解除" : " をチャットに追加"));
       }

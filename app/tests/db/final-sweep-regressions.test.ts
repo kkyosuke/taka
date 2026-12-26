@@ -563,7 +563,9 @@ test("morning.js は朝の報告に未配線の .hayate-pick ボタンを出力�
   ]);
   assert.match(chatHtml, /class="hayate-pick"/, "hayateLinks default must preserve bulk-select .hayate-pick button in chat");
 
-  assert.match(chatHtml, /aria-label="タスク #7 をチャットに追加" aria-pressed="false">チャットに追加<\/button>/);
+  assert.match(chatHtml, /aria-label="タスク #7 をチャットに追加" title="チャットに追加" aria-pressed="false">\s*<svg aria-hidden="true"/);
+  assert.match(chatHtml, /class="pick-add"/);
+  assert.match(chatHtml, /class="pick-check"/);
 
   const morningHtml = morningText({});
   assert.match(morningHtml, /href="#tasks\/t1"/, "morningText must still render task link");
