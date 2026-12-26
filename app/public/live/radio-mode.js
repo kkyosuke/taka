@@ -83,7 +83,7 @@
 
   let activeDialog = null;
 
-  function openRadioMode(sourceOverview) {
+  function openRadioMode(sourceOverview, { playOnOpen = false } = {}) {
     if (typeof document === "undefined") return null;
     if (activeDialog?.open) {
       activeDialog.focus?.();
@@ -98,7 +98,7 @@
     const segments = buildBriefingSegments(overview, snoozedIds);
     const speechSupported =
       typeof window !== "undefined" &&
-      typeof window.speechSynthesis !== "undefined" &&
+      typeof window.speechSynthesis?.speak === "function" &&
       typeof window.SpeechSynthesisUtterance === "function";
 
     let index = 0;
@@ -127,7 +127,7 @@
       <div class="radio-briefing__card">
         <strong class="radio-briefing__seg-title"></strong>
         <p class="radio-briefing__caption"></p>
-        <p class="radio-briefing__fallback" hidden>このブラウザは音声読み上げに未対応のため、字幕表示で進行します。</p>
+        <p class="radio-briefing__fallback" role="status" hidden>このブラウザは音声読み上げに未対応のため、字幕表示で進行します。</p>
       </div>
       <div class="radio-briefing__controls">
         <button type="button" data-radio-prev aria-label="前の項目">前へ</button>
@@ -175,13 +175,18 @@
     let selectedDecision = "";
     let speechToken = 0;
 
+    let startTimer;
     fallbackEl.hidden = speechSupported;
+    playBtn.disabled = !speechSupported;
+    playBtn.setAttribute("aria-pressed", "false");
 
     function stopSpeech() {
       speechToken++;
+      clearTimeout(startTimer);
       playing = false;
       try {
-        window.speechSynthesis?.cancel();
+        // A delayed close event must not cancel a freshly reopened briefing.
+        if (activeDialog === dialog) window.speechSynthesis?.cancel();
       } catch {
         /* Ignore synthesis cancel failures. */
       }
@@ -250,41 +255,45 @@
     }
 
     function speakCurrent() {
+      if (!speechSupported || !dialog.open || activeDialog !== dialog) return;
       stopSpeech();
       const seg = segments[index];
       if (!seg) return;
-      if (!speechSupported) {
+      const token = speechToken;
+      fallbackEl.hidden = true;
+      function failed() {
+        if (token !== speechToken) return;
+        stopSpeech();
+        fallbackEl.textContent = "読み上げを開始できないか、中断されました。「再生」で再試行するか、字幕でご確認ください。";
+        fallbackEl.hidden = false;
+      }
+      try {
+        const utter = new window.SpeechSynthesisUtterance(seg.text);
+        utter.lang = "ja-JP";
+        utter.rate = rate;
         playing = true;
         playBtn.textContent = "停止";
         playBtn.setAttribute("aria-pressed", "true");
-        return;
-      }
-      const token = ++speechToken;
-      const utter = new window.SpeechSynthesisUtterance(seg.text);
-      utter.lang = "ja-JP";
-      utter.rate = rate;
-      playing = true;
-      playBtn.textContent = "停止";
-      playBtn.setAttribute("aria-pressed", "true");
-      utter.onend = () => {
-        if (token !== speechToken || !playing || !dialog.open) return;
-        if (index < segments.length - 1) {
-          index++;
-          pendingReplyText = "";
-          renderSegment();
-          speakCurrent();
-        } else {
-          stopSpeech();
-        }
-      };
-      utter.onerror = () => {
-        if (token !== speechToken) return;
-        stopSpeech();
-      };
-      try {
+        utter.onstart = () => {
+          if (token === speechToken) clearTimeout(startTimer);
+        };
+        utter.onend = () => {
+          if (token !== speechToken || !playing || !dialog.open) return;
+          if (index < segments.length - 1) {
+            index++;
+            pendingReplyText = "";
+            renderSegment();
+            speakCurrent();
+          } else {
+            stopSpeech();
+          }
+        };
+        utter.onerror = failed;
+        // Some engines silently ignore speak() when playback is restricted.
+        startTimer = setTimeout(failed, 8000);
         window.speechSynthesis.speak(utter);
       } catch {
-        stopSpeech();
+        failed();
       }
     }
 
@@ -430,6 +439,7 @@
     renderSegment();
     dialog.showModal();
     dialog.querySelector("#radio-briefing-title")?.focus({ preventScroll: true });
+    if (playOnOpen) speakCurrent();
     return dialog;
   }
 
