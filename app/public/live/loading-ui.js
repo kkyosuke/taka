@@ -155,6 +155,15 @@
       </div>`;
     } else if (variant === "image") {
       inner = `<div class="taka-sk-dialog taka-sk-dialog--image" aria-hidden="true">${bar("min(280px, 86%)", 180, "taka-sk--rect")}</div>`;
+    } else if (variant === "learning") {
+      inner = `<div class="taka-sk-dialog taka-sk-dialog--learning" aria-hidden="true">
+        <div class="taka-sk-row-flex">${bar("84px", 24)}${bar("126px", 24)}</div>
+        ${bar("64%", 12)}
+        ${bar("94%", 12)}
+        ${bar("80%", 12)}
+        ${bar("100%", 108, "taka-sk--rect")}
+        <div class="taka-sk-dialog-choices">${bar("100%", 46, "taka-sk--rect")}${bar("100%", 46, "taka-sk--rect taka-sk--strong")}</div>
+      </div>`;
     } else {
       inner = `<div class="taka-sk-dialog" aria-hidden="true">
         ${bar("56%", 16, "taka-sk--strong")}
@@ -287,10 +296,21 @@
     button.disabled = Boolean(busy);
     if (busy) {
       button.setAttribute("aria-busy", "true");
-      if (busyLabel) button.setAttribute("aria-label", busyLabel);
+      if (busyLabel) {
+        if (button.dataset.busyPrevAriaLabel === undefined) {
+          const prev = button.getAttribute("aria-label");
+          if (prev !== null && prev !== busyLabel) {
+            button.dataset.busyPrevAriaLabel = prev;
+          }
+        }
+        button.setAttribute("aria-label", busyLabel);
+      }
     } else {
       button.removeAttribute("aria-busy");
-      if (busyLabel && button.getAttribute("aria-label") === busyLabel) {
+      if (button.dataset.busyPrevAriaLabel !== undefined) {
+        button.setAttribute("aria-label", button.dataset.busyPrevAriaLabel);
+        delete button.dataset.busyPrevAriaLabel;
+      } else if (busyLabel && button.getAttribute("aria-label") === busyLabel) {
         button.removeAttribute("aria-label");
       }
     }
