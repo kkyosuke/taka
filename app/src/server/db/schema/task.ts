@@ -1,5 +1,6 @@
-import { permissionDecisions, priorities, questionTypes, reviewDecisions, statuses } from "@taka/mcp/task-values";
+import { priorities, permissionDecisions, questionTypes, reviewDecisions, statuses } from "@taka/mcp/task-values";
 import type { StructuredBrief, StructuredReport } from "@taka/mcp/authoring";
+import type { TaskWorkflow } from "@taka/mcp/schedule-values";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -80,6 +81,7 @@ export const task = sqliteTable(
     assignedUserId: text("assigned_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    workflow: text("workflow", { mode: "json" }).$type<TaskWorkflow>(),
   },
   (t) => [
     foreignKey({

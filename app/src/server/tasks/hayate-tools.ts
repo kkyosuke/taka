@@ -114,10 +114,15 @@ export function isWaitingForStartTime(
   return gate > now.getTime();
 }
 
-export function sanitizeWorkflowForHayate(workflow: Item["runWorkflow"]) {
+export function sanitizeWorkflowForHayate(
+  workflow:
+    | (NonNullable<Item["runWorkflow"]> & Record<string, unknown>)
+    | null
+    | undefined,
+) {
   if (!workflow) return undefined;
   return {
-    overlap: workflow.overlap,
+    ...(workflow.overlap ? { overlap: workflow.overlap } : {}),
     steps: workflow.steps,
     ...(workflow.step_starts?.length ? { stepStarts: workflow.step_starts } : {}),
   };

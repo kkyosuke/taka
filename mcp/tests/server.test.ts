@@ -1316,4 +1316,143 @@ test("定期: workflow.depends_on 重複・step_agent_ids 件数不一致・毎�
   assert.match(sched403.content[0].text, /step_starts のみ変更する場合は steps と step_agent_ids を変えずに指定してください/);
 });
 
+test("単発ワークフロー: create_task / update_task の workflow 検証・転送・null解除・案内とエラーヒント", async () => {
+  const writes: Array<{ change: unknown; id?: string }> = [];
+  const recorder = {
+    ...tasks,
+    write: async (change: unknown, id?: string) => {
+      writes.push({ change, id });
+      return { id: id ?? "task-wf", workflow: (change as { workflow?: unknown }).workflow ?? null };
+    },
+  };
 
+  // Valid create_task with steps, step_agent_ids, and relative step_starts
+  const created = await call(
+    "create_task",
+    {
+      title: "リリース作業",
+      description: "手順通りに実施",
+      workflow: {
+        steps: ["調査", "実装", "翌朝確認"],
+        step_agent_ids: [null, "agent-b", null],
+        step_starts: [null, { day_offset: 0, hour: 21, minute: 0 }, { day_offset: 1, hour: 9, minute: 0 }],
+      },
+    },
+    recorder,
+  );
+  assert.equal(created.isError, undefined);
+  assert.deepEqual(writes[0], {
+    id: undefined,
+    change: {
+      title: "リリース作業",
+      description: "手順通りに実施",
+      projectId: null,
+      workflow: {
+        steps: ["調査", "実装", "翌朝確認"],
+        step_agent_ids: [null, "agent-b", null],
+        step_starts: [null, { day_offset: 0, hour: 21, minute: 0 }, { day_offset: 1, hour: 9, minute: 0 }],
+      },
+    },
+  });
+
+  // Valid update_task updating workflow and clearing via null
+  const updated = await call(
+    "update_task",
+    {
+      task_id: "task-wf",
+      workflow: {
+        steps: ["調査", "実装"],
+        step_starts: [null, { day_offset: 2 }],
+      },
+    },
+    recorder,
+  );
+  assert.equal(updated.isError, undefined);
+  assert.deepEqual(writes[1], {
+    id: "task-wf",
+    change: {
+      workflow: {
+        steps: ["調査", "実装"],
+        step_starts: [null, { day_offset: 2 }],
+      },
+    },
+  });
+
+  const cleared = await call("update_task", { task_id: "task-wf", workflow: null }, recorder);
+  assert.equal(cleared.isError, undefined);
+  assert.deepEqual(writes[2], { id: "task-wf", change: { workflow: null } });
+
+  // Schema boundary rejections
+  const emptySteps = await call("create_task", { title: "空工程", workflow: { steps: [] } }, recorder);
+  assert.equal(emptySteps.isError, true);
+
+  const mismatchedAgents = await call(
+    "create_task",
+    { title: "担当件数ズレ", workflow: { steps: ["A", "B"], step_agent_ids: [null] } },
+    recorder,
+  );
+  assert.equal(mismatchedAgents.isError, true);
+
+  const mismatchedStarts = await call(
+    "create_task",
+    { title: "時刻件数ズレ", workflow: { steps: ["A", "B"], step_starts: [null] } },
+    recorder,
+  );
+  assert.equal(mismatchedStarts.isError, true);
+
+  const reversedStarts = await call(
+    "create_task",
+    {
+      title: "逆転時刻",
+      workflow: {
+        steps: ["A", "B"],
+        step_starts: [{ day_offset: 1, hour: 10, minute: 0 }, { day_offset: 1, hour: 9, minute: 0 }],
+      },
+    },
+    recorder,
+  );
+  assert.equal(reversedStarts.isError, true);
+
+  const nullCharStep = await call(
+    "create_task",
+    { title: "不正文字", workflow: { steps: ["工程\0A"] } },
+    recorder,
+  );
+  assert.equal(nullCharStep.isError, true);
+
+  // 400 and 403 hints mention workflow.step_starts and step_agent_ids permission
+  const err400 = await call(
+    "create_task",
+    { title: "不正", workflow: { steps: ["A"] } },
+    { ...tasks, errorStatus: () => 400, write: async () => { throw Error("bad"); } },
+  );
+  assert.equal(err400.isError, true);
+  assert.match(err400.content[0].text, /workflow\.step_starts/);
+
+  const err403 = await call(
+    "update_task",
+    { task_id: "task-wf", workflow: { steps: ["A"], step_agent_ids: ["other"] } },
+    { ...tasks, errorStatus: () => 403, write: async () => { throw Error("forbidden"); } },
+  );
+  assert.equal(err403.isError, true);
+  assert.match(err403.content[0].text, /workflow\.step_agent_ids/);
+  assert.match(err403.content[0].text, /子タスクの担当変更を許可/);
+
+  // Instructions and tool descriptions document one-off workflows
+  const initRes = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  });
+  const initJson = await initRes.json();
+  assert.match(initJson.result.instructions, /単発タスクでも create_task \/ update_task の workflow/);
+
+  const toolsRes = await post({ method: "tools/list", params: {} });
+  const toolsJson = await toolsRes.json();
+  const createTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "create_task");
+  const updateTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "update_task");
+  const getTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "get_task");
+  assert.match(createTool.description, /workflow（steps・step_agent_ids・step_starts）/);
+  assert.match(updateTool.description, /workflow（子タスクの実行順、null で解除）/);
+  assert.match(updateTool.description, /steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です/);
+  assert.match(getTool.description, /定期・単発のワークフロー親タスクには runWorkflow/);
+});

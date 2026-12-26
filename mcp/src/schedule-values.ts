@@ -24,6 +24,12 @@ export type ScheduleStepStart = {
   minute?: number | undefined;
 };
 
+export type TaskWorkflow = {
+  steps: string[];
+  step_agent_ids?: (string | null)[] | undefined;
+  step_starts?: (ScheduleStepStart | null)[] | undefined;
+};
+
 export type ScheduleRuleTiming = {
   frequency: "hourly" | "daily" | "weekdays" | "weekly" | "monthly";
   hour: number | null;

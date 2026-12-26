@@ -105,6 +105,7 @@ function migrationSteps() {
     ["0080_schedule_step_starts", read("0080_schedule_step_starts.sql")],
     ["0081_notification_preference_updated_at", read("0081_notification_preference_updated_at.sql")],
     ["0082_notification_query_indexes", read("0082_notification_query_indexes.sql")],
+    ["0083_task_workflow", read("0083_task_workflow.sql")],
   ];
   return cachedSteps;
 }
