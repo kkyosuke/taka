@@ -532,7 +532,7 @@ test("Step 2: 作業操作・提案承認・フォローアップ・重複まと
     (err: unknown) => err instanceof TaskError && err.status === 403,
   );
 
-  // Editor cannot move schedule out of shared project
+  // Editor cannot move schedule out of shared project (rejected with 403 before agent resolution)
   await assert.rejects(
     () =>
       manageSchedule(
@@ -542,6 +542,7 @@ test("Step 2: 作業操作・提案承認・フォローアップ・重複まと
           schedule_id: sched.id,
           version: sched.version,
           project_id: null,
+          agentId: "missing-agent",
         },
         new Date(now.getTime() + 60_000),
       ),

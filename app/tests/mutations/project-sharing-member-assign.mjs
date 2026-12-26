@@ -18,7 +18,7 @@ export default {
     ["service", "if (!current.assignedToMe)\n    throw new TaskError(403, \"担当メンバー本人のみ完了できます。\");", "if (false)\n    throw new TaskError(403, \"担当メンバー本人のみ完了できます。\");"],
     ["service", "or(isNull(task.assignedUserId), eq(task.assignedUserId, actor.userId)),", "sql`1 = 1`,"],
     ["service", "eq(task.assignedToOwner, true),\n          eq(task.assignedUserId, actor.userId),", "eq(task.assignedToOwner, true),"],
-    ["service", "const clearMovedMember =\n    \"projectId\" in attrs\n      ? sql`${task.assignedToOwner} = 1 AND ${task.assignedUserId} IS NOT NULL AND NOT ${assignableMemberExistsSql(sql`${task.assignedUserId}`, targetBoardId, attrs.projectId ?? null)}`\n      : null;", "const clearMovedMember = null;"],
+    ["service", "const clearMovedMember = sql`${task.assignedToOwner} = 1 AND ${task.assignedUserId} IS NOT NULL AND NOT ${assignableMemberExistsSql(sql`${task.assignedUserId}`, targetBoardId, nextProjectId)}`;", "const clearMovedMember = sql`0 = 1`;"],
     ["service", "storedUserId\n        ? assignableMemberExistsSql(storedUserId, targetBoardId, sql`${task.projectId}`)\n        : undefined,", "undefined,"],
     ["service", "storedAssignedUserId\n        ? assignableMemberExistsSql(storedAssignedUserId, targetBoardId, attrs.projectId ?? null)\n        : undefined,", "undefined,"],
     ["schedules", "override?.checkAssigneeGuard && assigneeKind === \"owner\" && assigneeUserId !== null", "false"],

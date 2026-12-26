@@ -1,10 +1,11 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { scheduleRevision } from "../db/schema/schedule.ts";
-import { bad } from "../tasks/validation.ts";
+import { bad, value } from "../tasks/validation.ts";
 
 export type Revision = typeof scheduleRevision.$inferSelect;
 export const HOUR = 3600000;
 export const DAY = 24 * HOUR;
+export const SWEEP_CLOCK_SKEW_MS = 60_000;
 export function jstDate(now: Date) {
   return new Date(now.getTime() + 9 * HOUR).toISOString().slice(0, 10);
 }
@@ -17,6 +18,14 @@ export function dayStart(date: string) {
   )
     bad("日本時間の日付を YYYY-MM-DD 形式で指定してください。");
   return start;
+}
+export function sweepDateStatus(raw: unknown, now = new Date()) {
+  const date = value(raw, 10);
+  dayStart(date);
+  const current = jstDate(now);
+  const maxDate = jstDate(new Date(now.getTime() + SWEEP_CLOCK_SKEW_MS));
+  if (date > maxDate) bad();
+  return { date, today: date >= current };
 }
 export function timeZone(name: string) {
   if (/^[+-]/.test(name)) bad();

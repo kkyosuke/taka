@@ -10,7 +10,7 @@ export default {
   },
   cases: [
     ["sharingService", "const requiredLevel = input.showInTodo === true ? \"edit\" : \"read\";", "const requiredLevel = \"read\";"],
-    ["sharingService", "const effectiveShowInTodo = sql<boolean>`CASE WHEN ${editGuard} THEN ${Number(desiredShowInTodo)} ELSE 0 END`;", "const effectiveShowInTodo = sql<boolean>`${Number(desiredShowInTodo)}`;"],
+    ["sharingService", "  const clampShowInTodo = (val: ReturnType<typeof sql>) =>\n    sql<boolean>`CASE WHEN ${editGuard} THEN ${val} ELSE 0 END`;", "  const clampShowInTodo = (val: ReturnType<typeof sql>) =>\n    sql<boolean>`${val}`;"],
     ["channelPreferences", "or(eq(col, false), at === undefined ? undefined : gt(updatedCol, at)),", "or(eq(col, true), at === undefined ? undefined : gt(updatedCol, at)),"],
     ["channelPreferences", "at === undefined ? undefined : gt(updatedCol, at)", "undefined"],
     ["channelPreferences", "eq(projectMemberPreference.showInTodo, false),", "eq(projectMemberPreference.showInTodo, true),"],

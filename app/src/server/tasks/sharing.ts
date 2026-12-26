@@ -496,7 +496,7 @@ export async function createEmailInvitation(
         expiresAt: projectInvitation.expiresAt,
       });
   } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
+    if (error instanceof Error && /UNIQUE/i.test(String(error.cause ?? error.message))) {
       throw new TaskError(
         409,
         "このメールアドレス宛ての有効な招待がすでに存在します。",
@@ -1578,7 +1578,8 @@ export async function updateProjectPreferences(
     access.projectId,
     "edit",
   );
-  const effectiveShowInTodo = sql<boolean>`CASE WHEN ${editGuard} THEN ${Number(desiredShowInTodo)} ELSE 0 END`;
+  const clampShowInTodo = (val: ReturnType<typeof sql>) =>
+    sql<boolean>`CASE WHEN ${editGuard} THEN ${val} ELSE 0 END`;
 
   const nowMs = now.getTime();
   const initialEmailUpdatedAt = desiredEmailEnabled ? 0 : nowMs;
@@ -1595,7 +1596,7 @@ export async function updateProjectPreferences(
             projectId: project.id,
             boardId: project.boardId,
             userId: sql<string>`${actor.userId}`.as("user_id"),
-            showInTodo: effectiveShowInTodo.as("show_in_todo"),
+            showInTodo: clampShowInTodo(sql`${Number(desiredShowInTodo)}`).as("show_in_todo"),
             emailEnabled: sql<boolean>`${Number(desiredEmailEnabled)}`.as("email_enabled"),
             pushEnabled: sql<boolean>`${Number(desiredPushEnabled)}`.as("push_enabled"),
             updatedAt: sql<Date>`${nowMs}`.as("updated_at"),
@@ -1615,12 +1616,16 @@ export async function updateProjectPreferences(
     db
       .update(projectMemberPreference)
       .set({
-        showInTodo: effectiveShowInTodo,
-        emailEnabled: desiredEmailEnabled,
-        pushEnabled: desiredPushEnabled,
+        showInTodo: clampShowInTodo(
+          hasShowInTodo ? sql`${Number(desiredShowInTodo)}` : sql`${projectMemberPreference.showInTodo}`,
+        ),
+        ...(hasEmailEnabled
+          ? { emailEnabled: desiredEmailEnabled, emailUpdatedAt: nextEmailUpdatedAt }
+          : {}),
+        ...(hasPushEnabled
+          ? { pushEnabled: desiredPushEnabled, pushUpdatedAt: nextPushUpdatedAt }
+          : {}),
         updatedAt: now,
-        emailUpdatedAt: nextEmailUpdatedAt,
-        pushUpdatedAt: nextPushUpdatedAt,
       })
       .where(
         and(

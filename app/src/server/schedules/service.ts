@@ -17,7 +17,8 @@ import { activeAgentOnBoard, activeAgentsOnBoard, type TaskDatabase } from "../d
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
-import { task, taskState, type HayateDecision } from "../db/schema/task.ts";
+import { projectMember } from "../db/schema/sharing.ts";
+import { task, taskCandidate, taskState, type HayateDecision } from "../db/schema/task.ts";
 import { jstMonthBounds } from "../plans/policy.ts";
 import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
 import {
@@ -182,6 +183,85 @@ async function resolveScheduleHistoryForAgent(
   if (!projectAccess || !projectAccess.shared || projectAccess.boardId !== meta.boardId) return null;
   return { history, projectAccess };
 }
+async function loadVisibleScheduleDependsOn(
+  db: TaskDatabase,
+  historiesList: readonly History[],
+  ownBoardId?: string,
+): Promise<Map<string, Set<string>> | undefined> {
+  if (ownBoardId === undefined) return undefined;
+  const projectIds = new Set<string>();
+  const boardIds = new Set<string>();
+  const depIds = new Set<string>();
+  for (const h of historiesList) {
+    if (h.boardId === ownBoardId) continue;
+    const latest = h.revisions.at(-1);
+    if (!latest?.projectId || !latest.workflow?.depends_on?.length) continue;
+    boardIds.add(h.boardId);
+    projectIds.add(latest.projectId);
+    for (const depId of latest.workflow.depends_on) depIds.add(depId);
+  }
+  if (!depIds.size) return undefined;
+  const visibleRows = await db
+    .select({ id: task.id, projectId: task.projectId })
+    .from(task)
+    .where(
+      and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify([...boardIds])}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify([...projectIds])}))`,
+        sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify([...depIds])}))`,
+      ),
+    );
+  const byProject = new Map<string, Set<string>>();
+  for (const row of visibleRows) {
+    if (!row.projectId) continue;
+    let set = byProject.get(row.projectId);
+    if (!set) {
+      set = new Set<string>();
+      byProject.set(row.projectId, set);
+    }
+    set.add(row.id);
+  }
+  return byProject;
+}
+
+async function loadActiveScheduleMemberKeys(
+  db: TaskDatabase,
+  rows: readonly { revision: Pick<Revision, "boardId" | "assigneeKind" | "assigneeUserId" | "projectId"> }[],
+): Promise<Set<string> | undefined> {
+  const boardIds = new Set<string>();
+  const projectIds = new Set<string>();
+  for (const row of rows) {
+    if (row.revision.assigneeKind !== "owner" || !row.revision.assigneeUserId || !row.revision.projectId) {
+      continue;
+    }
+    boardIds.add(row.revision.boardId);
+    projectIds.add(row.revision.projectId);
+  }
+  if (!projectIds.size) return undefined;
+  const active = await db
+    .select({
+      boardId: projectMember.boardId,
+      projectId: projectMember.projectId,
+      userId: projectMember.userId,
+    })
+    .from(projectMember)
+    .innerJoin(
+      project,
+      and(eq(project.id, projectMember.projectId), eq(project.boardId, projectMember.boardId)),
+    )
+    .leftJoin(userRestriction, eq(userRestriction.userId, projectMember.userId))
+    .where(
+      and(
+        sql`${projectMember.boardId} IN (SELECT value FROM json_each(${JSON.stringify([...boardIds])}))`,
+        sql`${projectMember.projectId} IN (SELECT value FROM json_each(${JSON.stringify([...projectIds])}))`,
+        inArray(projectMember.role, ["admin", "editor"]),
+        isNull(project.archivedAt),
+        isNull(userRestriction.userId),
+      ),
+    );
+  return new Set(active.map((a) => `${a.boardId}:${a.projectId}:${a.userId}`));
+}
+
 function summary(
   { createdBy, boardId, revisions }: History,
   now: Date,
@@ -190,17 +270,27 @@ function summary(
   currentUserId?: string,
   assignedUserNames?: ReadonlyMap<string, string>,
   sharedOwnerNames?: ReadonlyMap<string, string>,
+  visibleDependsOnByProject?: ReadonlyMap<string, ReadonlySet<string>>,
+  activeMemberKeys?: ReadonlySet<string>,
 ) {
   const r = revisions.at(-1)!;
-  const assigneeKind = r.assigneeKind ?? "agent";
+  const rawAssigneeKind = r.assigneeKind ?? "agent";
+  const rawAssigneeUserId = rawAssigneeKind === "owner" ? (r.assigneeUserId ?? null) : null;
+  const memberInvalid = Boolean(
+    rawAssigneeUserId &&
+      activeMemberKeys &&
+      (!r.projectId || !activeMemberKeys.has(`${boardId}:${r.projectId}:${rawAssigneeUserId}`)),
+  );
+  const assigneeKind = memberInvalid ? "agent" : rawAssigneeKind;
   const assignedToOwner = assigneeKind === "owner";
-  const assigneeAgentId = assignedToOwner ? null : (r.assigneeAgentId ?? createdBy);
-  const assigneeUserId = assignedToOwner ? (r.assigneeUserId ?? null) : null;
+  const assigneeAgentId = memberInvalid ? null : assignedToOwner ? null : (r.assigneeAgentId ?? createdBy);
+  const assigneeUserId = assignedToOwner ? rawAssigneeUserId : null;
   const sharedProject = ownBoardId !== undefined && boardId !== ownBoardId;
   const sharedRole = sharedProject && r.projectId ? sharedRoles?.get(r.projectId) : undefined;
   const assignedToMe = Boolean(
     assignedToOwner &&
       currentUserId !== undefined &&
+      (!sharedProject || (sharedRole ? canEditProjectTasks(sharedRole) : false)) &&
       (assigneeUserId ? assigneeUserId === currentUserId : !sharedProject),
   );
   const assigneeUserName = assignedToOwner
@@ -210,6 +300,15 @@ function summary(
         ? ((r.projectId && sharedOwnerNames?.get(r.projectId)) || "所有者")
         : null
     : null;
+  const workflow =
+    r.workflow && sharedProject && r.workflow.depends_on.length
+      ? {
+          ...r.workflow,
+          depends_on: r.workflow.depends_on.filter((depId) =>
+            Boolean(r.projectId && visibleDependsOnByProject?.get(r.projectId)?.has(depId)),
+          ),
+        }
+      : r.workflow;
   return {
     id: r.scheduleId,
     createdBy: assignedToOwner ? null : assigneeAgentId,
@@ -226,7 +325,7 @@ function summary(
     structuredBrief: r.structuredBrief,
     projectId: r.projectId,
     ...(sharedProject ? { sharedProject: true, canEdit: sharedRole ? canEditProjectTasks(sharedRole) : false } : {}),
-    ...(r.workflow && {workflow:r.workflow}),
+    ...(workflow && { workflow }),
     timeZone: r.timeZone,
     rule: {
       frequency: r.weekdayMask !== null ? "weekdays" : r.monthDay === null ? r.frequency : "monthly",
@@ -248,6 +347,8 @@ export function summarizeScheduleRows(
   currentUserId?: string,
   assignedUserNames?: ReadonlyMap<string, string>,
   sharedOwnerNames?: ReadonlyMap<string, string>,
+  visibleDependsOnByProject?: ReadonlyMap<string, ReadonlySet<string>>,
+  activeMemberKeys?: ReadonlySet<string>,
 ) {
   const groups = groupHistories(rows);
   return [...groups.values()]
@@ -255,7 +356,17 @@ export function summarizeScheduleRows(
       (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
     )
     .map((h) =>
-      summary(h, now, ownBoardId, sharedRoles, currentUserId, assignedUserNames, sharedOwnerNames),
+      summary(
+        h,
+        now,
+        ownBoardId,
+        sharedRoles,
+        currentUserId,
+        assignedUserNames,
+        sharedOwnerNames,
+        visibleDependsOnByProject,
+        activeMemberKeys,
+      ),
     );
 }
 
@@ -283,43 +394,77 @@ export async function listSchedules(
 ) {
   const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
   if (!actor.userId) {
-    if (!actor.agentId) return summarizeScheduleRows(ownRows, enabled, now);
+    if (!actor.agentId) {
+      const activeMemberKeys = await loadActiveScheduleMemberKeys(db, ownRows);
+      return summarizeScheduleRows(ownRows, enabled, now, undefined, undefined, undefined, undefined, undefined, undefined, activeMemberKeys);
+    }
     const sharedAgent = await listAgentSharedProjects(db, actor);
     const shared = sharedAgent?.projects ?? [];
-    if (!shared.length) return summarizeScheduleRows(ownRows, enabled, now);
+    if (!shared.length) {
+      const activeMemberKeys = await loadActiveScheduleMemberKeys(db, ownRows);
+      return summarizeScheduleRows(ownRows, enabled, now, undefined, undefined, undefined, undefined, undefined, undefined, activeMemberKeys);
+    }
     const sharedRows = await sharedScheduleHistoriesQuery(db, shared);
     const sharedRoles = new Map(shared.map((s) => [s.projectId, s.role]));
+    const allRows = [...ownRows, ...sharedRows];
+    const [visibleDependsOn, activeMemberKeys] = await Promise.all([
+      loadVisibleScheduleDependsOn(db, [...groupHistories(sharedRows).values()], actor.boardId),
+      loadActiveScheduleMemberKeys(db, allRows),
+    ]);
     return summarizeScheduleRows(
-      [...ownRows, ...sharedRows],
+      allRows,
       enabled,
       now,
       actor.boardId,
       sharedRoles,
+      undefined,
+      undefined,
+      undefined,
+      visibleDependsOn,
+      activeMemberKeys,
     );
   }
   const shared = await listUserSharedProjects(db, actor.userId);
   if (!shared.length) {
-    const names = await resolveUserDisplayNames(
-      db,
-      ownRows.map((r) => r.revision.assigneeUserId),
+    const [names, activeMemberKeys] = await Promise.all([
+      resolveUserDisplayNames(
+        db,
+        ownRows.map((r) => r.revision.assigneeUserId),
+      ),
+      loadActiveScheduleMemberKeys(db, ownRows),
+    ]);
+    return summarizeScheduleRows(
+      ownRows,
+      enabled,
+      now,
+      actor.boardId,
+      undefined,
+      actor.userId,
+      names,
+      undefined,
+      undefined,
+      activeMemberKeys,
     );
-    return summarizeScheduleRows(ownRows, enabled, now, actor.boardId, undefined, actor.userId, names);
   }
   const sharedRows = await sharedScheduleHistoriesQuery(db, shared);
   const sharedRoles = new Map(shared.map((s) => [s.projectId, s.role]));
   const allRows = [...ownRows, ...sharedRows];
-  const names = await resolveUserDisplayNames(db, [
-    ...allRows.map((r) => r.revision.assigneeUserId),
-    ...shared
-      .filter((s) =>
-        sharedRows.some(
-          (r) =>
-            r.revision.projectId === s.projectId &&
-            r.revision.assigneeKind === "owner" &&
-            !r.revision.assigneeUserId,
-        ),
-      )
-      .map((s) => s.ownerId),
+  const [names, visibleDependsOn, activeMemberKeys] = await Promise.all([
+    resolveUserDisplayNames(db, [
+      ...allRows.map((r) => r.revision.assigneeUserId),
+      ...shared
+        .filter((s) =>
+          sharedRows.some(
+            (r) =>
+              r.revision.projectId === s.projectId &&
+              r.revision.assigneeKind === "owner" &&
+              !r.revision.assigneeUserId,
+          ),
+        )
+        .map((s) => s.ownerId),
+    ]),
+    loadVisibleScheduleDependsOn(db, [...groupHistories(sharedRows).values()], actor.boardId),
+    loadActiveScheduleMemberKeys(db, allRows),
   ]);
   const sharedOwnerNames = new Map(
     shared.flatMap((s) => {
@@ -336,6 +481,8 @@ export async function listSchedules(
     actor.userId,
     names,
     sharedOwnerNames,
+    visibleDependsOn,
+    activeMemberKeys,
   );
 }
 
@@ -587,7 +734,7 @@ export async function saveSchedule(
   now = new Date(),
   ownerTarget?: string | AssigneeOverride,
   preloaded?: History,
-  sharedProjectScope?: { userId: string; projectId: string },
+  sharedProjectScope?: { userId: string; projectId: string; role?: ProjectMemberRole },
 ) {
   if (!actor.agentId && !ownerTarget) forbidden();
   let boardId = actor.boardId;
@@ -810,7 +957,11 @@ export async function saveSchedule(
     ? new Map<string, ProjectMemberRole>([
         [sharedAgentAccess.projectId, sharedAgentAccess.role as ProjectMemberRole],
       ])
-    : undefined;
+    : effectiveSharedScope
+      ? new Map<string, ProjectMemberRole>([
+          [effectiveSharedScope.projectId, effectiveSharedScope.role ?? "editor"],
+        ])
+      : undefined;
   try {
     if (edit) await db.batch([append, ...slots]);
     else
@@ -887,9 +1038,23 @@ export async function saveSchedule(
           latest.monthDay === revision.monthDay &&
           latest.weekdayMask === revision.weekdayMask
         ) {
-          const names = await resolveUserDisplayNames(db, [latest.assigneeUserId]);
+          const [names, visibleDependsOn, activeMemberKeys] = await Promise.all([
+            resolveUserDisplayNames(db, [latest.assigneeUserId]),
+            loadVisibleScheduleDependsOn(db, [existing], summaryBoardId),
+            loadActiveScheduleMemberKeys(db, [{ revision: latest }]),
+          ]);
           return {
-            ...summary(existing, now, summaryBoardId, sharedRoles, actor.userId, names),
+            ...summary(
+              existing,
+              now,
+              summaryBoardId,
+              sharedRoles,
+              actor.userId,
+              names,
+              undefined,
+              visibleDependsOn,
+              activeMemberKeys,
+            ),
             duplicate: true as const,
           };
         }
@@ -899,8 +1064,22 @@ export async function saveSchedule(
     }
     throw error;
   }
-  const names = await resolveUserDisplayNames(db, [assigneeUserId]);
-  return summary(history, now, summaryBoardId, sharedRoles, actor.userId, names);
+  const [names, visibleDependsOn, activeMemberKeys] = await Promise.all([
+    resolveUserDisplayNames(db, [assigneeUserId]),
+    loadVisibleScheduleDependsOn(db, [history], summaryBoardId),
+    loadActiveScheduleMemberKeys(db, [{ revision }]),
+  ]);
+  return summary(
+    history,
+    now,
+    summaryBoardId,
+    sharedRoles,
+    actor.userId,
+    names,
+    undefined,
+    visibleDependsOn,
+    activeMemberKeys,
+  );
 }
 
 export async function generateDay(
@@ -981,6 +1160,8 @@ export async function manageSchedule(
     bad("担当 AI と自分担当は同時に指定できません。");
   if (rawAssigneeUserId === null && assignee === undefined && agentId === undefined)
     bad("担当の設定を確認してください。");
+  if (agentId === null && assignee !== "owner" && !hasRequestedUserId)
+    bad("有効な担当 AI を選択してください。");
   const edit = "schedule_id" in rest;
   const parsed = (edit ? ownerEditScheduleSchema : createScheduleSchema).safeParse(rest);
   if (!parsed.success) {
@@ -1041,19 +1222,24 @@ export async function manageSchedule(
   if ("schedule_id" in input) {
     let current = (await histories(db, { boardId: actor.boardId, id: input.schedule_id })).get(input.schedule_id);
     let targetBoardId = actor.boardId;
-    let sharedProjectScope: { userId: string; projectId: string } | undefined;
+    let sharedProjectScope: { userId: string; projectId: string; role: ProjectMemberRole } | undefined;
     if (!current) {
       const shared = await resolveScheduleHistoryForUser(db, actor, input.schedule_id);
       if (!shared) missing();
       if (!canEditProjectTasks(shared.projectAccess.role)) forbidden();
       current = shared.history;
       targetBoardId = shared.projectAccess.boardId;
-      sharedProjectScope = { userId: actor.userId, projectId: shared.projectAccess.projectId };
+      sharedProjectScope = {
+        userId: actor.userId,
+        projectId: shared.projectAccess.projectId,
+        role: shared.projectAccess.role as ProjectMemberRole,
+      };
     }
     const prior = current.revisions.at(-1)!;
     if (sharedProjectScope && assignee === "owner" && !requestedUserId) forbidden();
     const effectiveProjectId =
       input.project_id === undefined ? (prior.projectId ?? null) : input.project_id;
+    if (sharedProjectScope && effectiveProjectId !== sharedProjectScope.projectId) forbidden();
     let target: AssigneeOverride;
     if (toHuman) {
       target = await resolveHumanTarget(targetBoardId, effectiveProjectId, requestedUserId);
@@ -1112,14 +1298,18 @@ export async function manageSchedule(
   }
 
   let targetBoardId = actor.boardId;
-  let sharedProjectScope: { userId: string; projectId: string } | undefined;
+  let sharedProjectScope: { userId: string; projectId: string; role: ProjectMemberRole } | undefined;
   if (input.project_id) {
     const projectAccess = await resolveProjectAccess(db, actor, input.project_id);
     if (!projectAccess) missing();
     if (projectAccess.boardId !== actor.boardId) {
       if (!canEditProjectTasks(projectAccess.role)) forbidden();
       targetBoardId = projectAccess.boardId;
-      sharedProjectScope = { userId: actor.userId, projectId: projectAccess.projectId };
+      sharedProjectScope = {
+        userId: actor.userId,
+        projectId: projectAccess.projectId,
+        role: projectAccess.role as ProjectMemberRole,
+      };
     }
   }
   if (sharedProjectScope && assignee === "owner" && !requestedUserId) forbidden();
@@ -1226,10 +1416,20 @@ export async function scheduleCalendar(
   if (scheduleIds.length) {
     const boardIds = [...new Set([actor.boardId, ...shared.map((s) => s.boardId)])];
     const agentRows = await db
-      .select({ id: agent.id, name: agent.name })
+      .select({
+        id: agent.id,
+        name: agent.name,
+        proxyProjectId: agent.proxyProjectId,
+        active: sql<number>`CASE WHEN ${agent.disabledAt} IS NULL AND ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("agent_active"),
+      })
       .from(agent)
       .where(inArray(agent.boardId, boardIds));
     const agentNames = new Map(agentRows.map((a) => [a.id, a.name]));
+    const activeAgents = new Map(
+      agentRows
+        .filter((a) => Boolean(a.active))
+        .map((a) => [a.id, { name: a.name, proxyProjectId: a.proxyProjectId }]),
+    );
 
     const taskRows = await db
       .select({
@@ -1245,9 +1445,11 @@ export async function scheduleCalendar(
         ownerCompletedAt: task.ownerCompletedAt,
         cancelledAt: task.cancelledAt,
         status: taskState.status,
+        candidateTaskId: taskCandidate.taskId,
       })
       .from(task)
       .innerJoin(taskState, eq(taskState.taskId, task.id))
+      .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
       .where(
         and(
           inArray(task.scheduleId, scheduleIds),
@@ -1256,24 +1458,27 @@ export async function scheduleCalendar(
         ),
       );
 
-    const userNames = await resolveUserDisplayNames(db, [
-      ...taskRows.map((r) => r.assignedUserId),
-      ...ownRows.map((r) => r.revision.assigneeUserId),
-      ...sharedRows.map((r) => r.revision.assigneeUserId),
-      ...shared
-        .filter(
-          (s) =>
-            taskRows.some(
-              (r) => r.projectId === s.projectId && r.assignedToOwner && !r.assignedUserId,
-            ) ||
-            sharedRows.some(
-              (r) =>
-                r.revision.projectId === s.projectId &&
-                r.revision.assigneeKind === "owner" &&
-                !r.revision.assigneeUserId,
-            ),
-        )
-        .map((s) => s.ownerId),
+    const [userNames, activeMemberKeys] = await Promise.all([
+      resolveUserDisplayNames(db, [
+        ...taskRows.map((r) => r.assignedUserId),
+        ...ownRows.map((r) => r.revision.assigneeUserId),
+        ...sharedRows.map((r) => r.revision.assigneeUserId),
+        ...shared
+          .filter(
+            (s) =>
+              taskRows.some(
+                (r) => r.projectId === s.projectId && r.assignedToOwner && !r.assignedUserId,
+              ) ||
+              sharedRows.some(
+                (r) =>
+                  r.revision.projectId === s.projectId &&
+                  r.revision.assigneeKind === "owner" &&
+                  !r.revision.assigneeUserId,
+              ),
+          )
+          .map((s) => s.ownerId),
+      ]),
+      loadActiveScheduleMemberKeys(db, [...ownRows, ...sharedRows]),
     ]);
     const sharedOwnerNames = new Map(
       shared.flatMap((s) => {
@@ -1292,6 +1497,10 @@ export async function scheduleCalendar(
       const latest = history.revisions.at(-1)!;
       const ms = row.scheduledAt.getTime();
       seen.add(`${row.scheduleId}:${ms}`);
+      // Withdrawn pending runs are hidden from task detail and must not reappear as ghost planned entries.
+      if (row.status === "pending" && !row.ownerCompletedAt && !row.cancelledAt && !row.candidateTaskId) {
+        continue;
+      }
       const { date, time } = jstParts(ms);
       const status = row.cancelledAt
         ? "cancelled"
@@ -1334,15 +1543,27 @@ export async function scheduleCalendar(
     const futureStart = Math.max(rangeStart, dayStart(jstDate(now)));
     if (futureStart < rangeEnd) {
       for (const history of groups.values()) {
+        if (!history.revisions.at(-1)!.enabled) continue;
         const isShared = history.boardId !== actor.boardId;
         for (const { at, revision: r } of occurrences(history.revisions, futureStart, rangeEnd)) {
           if (seen.has(`${r.scheduleId}:${at}`)) continue;
           if (isShared && (!r.projectId || !sharedProjectIds.has(r.projectId))) continue;
           const { date, time } = jstParts(at);
-          const assignedToOwner = r.assigneeKind === "owner";
-          const assignedUserId = assignedToOwner ? (r.assigneeUserId ?? null) : null;
+          const rawAssignedToOwner = r.assigneeKind === "owner";
+          const rawAssignedUserId = rawAssignedToOwner ? (r.assigneeUserId ?? null) : null;
+          const memberInvalid = Boolean(
+            rawAssignedUserId &&
+              activeMemberKeys &&
+              (!r.projectId || !activeMemberKeys.has(`${history.boardId}:${r.projectId}:${rawAssignedUserId}`)),
+          );
+          const assignedToOwner = rawAssignedToOwner && !memberInvalid;
+          const assignedUserId = assignedToOwner ? rawAssignedUserId : null;
+          const sharedCanEdit =
+            !isShared || canEditProjectTasks(sharedRoleByProject.get(r.projectId ?? "") ?? "viewer");
           const assignedToMe = Boolean(
-            assignedToOwner && (assignedUserId ? assignedUserId === actor.userId : !isShared),
+            assignedToOwner &&
+              sharedCanEdit &&
+              (assignedUserId ? assignedUserId === actor.userId : !isShared),
           );
           const assignedUserName = assignedToOwner
             ? assignedUserId
@@ -1351,7 +1572,13 @@ export async function scheduleCalendar(
                 ? ((r.projectId && sharedOwnerNames.get(r.projectId)) || "所有者")
                 : null
             : null;
-          const targetAgentId = assignedToOwner ? null : (r.assigneeAgentId ?? history.createdBy);
+          const targetAgentId =
+            assignedToOwner || memberInvalid ? null : (r.assigneeAgentId ?? history.createdBy);
+          const activeTargetAgent = targetAgentId ? activeAgents.get(targetAgentId) : undefined;
+          const resolvedAgentName =
+            activeTargetAgent && (!activeTargetAgent.proxyProjectId || activeTargetAgent.proxyProjectId === r.projectId)
+              ? activeTargetAgent.name
+              : null;
           pushEntry({
             kind: "planned",
             status: "planned",
@@ -1367,9 +1594,9 @@ export async function scheduleCalendar(
             assignedToMe,
             assignedUserId,
             assignedUserName,
-            agentName: targetAgentId ? (agentNames.get(targetAgentId) ?? null) : null,
+            agentName: resolvedAgentName,
             sharedProject: isShared,
-            canEdit: !isShared || canEditProjectTasks(sharedRoleByProject.get(r.projectId ?? "") ?? "viewer"),
+            canEdit: sharedCanEdit,
           });
         }
       }
