@@ -1040,7 +1040,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。リアルタイム音声会話ではマイク音声も同様に送信します。ファイル名や過去の画像は送りません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。リアルタイム音声会話ではマイク音声も同様に送信します。「相談中」のタスクは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -1251,10 +1251,20 @@ function openHayate(orb = null, consultation = null, options = null) {
     fitMessage();
     field.setCustomValidity(attachments.warning());
     submit.disabled = sending || attachments.busy() || field.readOnly || composing ||
-      (!field.value.trim() && !attachments.pending().length && !contexts.pending().length);
+      (!field.value.trim() && !attachments.pending().length && !contexts.hasDraft());
   }
   form.addEventListener("hayate:attachments", syncSubmit);
-  form.addEventListener("hayate:contexts", syncSubmit);
+  function highlightSelection() {
+    const selected = new Set(contexts.pending().filter(item => item.pinned).map(item => item.taskId));
+    for (const result of dialog.querySelectorAll(".hayate-result")) {
+      if (selected.has(result.dataset.task)) result.setAttribute("aria-current", "true");
+      else result.removeAttribute("aria-current");
+    }
+  }
+  form.addEventListener("hayate:contexts", () => {
+    highlightSelection();
+    syncSubmit();
+  });
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
         event.isComposing || composing || event.keyCode === 229) return;
@@ -1376,6 +1386,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       list.append(more);
     }
     answer.append(list);
+    highlightSelection();
     for (const item of view.items) lines.push("#" + item.number + " " + item.title);
     focus = JSON.stringify({ filter: view.filter, numbers: view.items.map(t => t.number), more: view.more });
     turn.answer = [turn.answer, ...lines].filter(Boolean).join("\n");
@@ -1411,7 +1422,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     const text = attachments.messageText();
     const selected = attachments.pending();
     const selectedContexts = contexts.pending();
-    if (!text && !selected.length && !selectedContexts.length) return field.focus();
+    if (!text && !selected.length && !contexts.hasDraft()) return field.focus();
     const turnKey = JSON.stringify([text, selectedContexts.map(hayateContextKey)]);
     const retry = turnKey === question;
     question = turnKey;
@@ -1532,10 +1543,11 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (link.matches(".hayate-result")) {
       event.preventDefault();
       if (board !== liveBoard.boardId()) return;
-      openContextModal({
+      const item = {
         kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
         title: link.querySelector("strong").textContent, status: link.dataset.status,
-      }, link);
+      };
+      if (contexts.pin(item)) openContextModal(item, link);
       return;
     }
     if (!hasDraft()) return close();

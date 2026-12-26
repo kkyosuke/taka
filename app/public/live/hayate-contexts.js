@@ -247,11 +247,14 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
   if (!hostDialog.open) return;
   hostDialog.querySelector(".hayate-workspace[open]")?.close();
   if (hostDialog.querySelector(".hayate-context-modal[open]")) return;
-  const workspace = originEl?.matches(".hayate-result");
+  const workspace = originEl?.matches(".hayate-result, [data-pinned]");
   const wide = matchMedia("(min-width:960px)");
   const modal = document.createElement("dialog");
   modal.className = "hayate-context-modal";
-  if (workspace) modal.classList.add("hayate-workspace");
+  if (workspace) {
+    modal.classList.add("hayate-workspace");
+    modal.dataset.task = item.taskId;
+  }
   modal.setAttribute("aria-labelledby", "hayate-ctx-modal-title");
   const hooks = window.instructionHooks || [];
   const hookById = new Map(hooks.map(h => [h.id, h]));
@@ -662,6 +665,13 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
   else void renderInstructionDetail(item);
 }
 
+// Result selection lasts for this conversation. Explicit @ references are one-shot.
+function hayatePinTask(items, task) {
+  const keep = items.filter(item => !item.pinned && hayateContextKey(item) !== hayateContextKey(task));
+  if (keep.length >= hayateContextMax) return null;
+  return [{ ...task, pinned: true }, ...keep];
+}
+
 // Manages composer inline context blocks + "@ / button" picker popover.
 function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, getProjectName, onOpenModal }) {
   const inlineList = form.querySelector(".hayate-context-inline");
@@ -731,6 +741,11 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         onOpen: (ctx, el) => onOpenModal(ctx, el),
         onRemove: (ctx, el) => removeByKey(hayateContextKey(ctx), el, true),
       });
+      if (item.pinned) {
+        chip.dataset.pinned = "";
+        chip.querySelector(".hayate-ctx-meta").textContent = "相談中";
+        chip.querySelector(".hayate-ctx-open").setAttribute("aria-label", "相談中のタスクを表示 " + hayateContextChipTitle(item));
+      }
       if (locked) {
         chip.querySelectorAll("button").forEach(btn => { btn.disabled = true; });
       }
@@ -772,15 +787,21 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     if (locked) return;
     const index = items.findIndex(entry => hayateContextKey(entry) === key);
     if (index < 0) return;
+    const removed = items[index];
     const finalize = () => {
-      const currentIndex = items.findIndex(entry => hayateContextKey(entry) === key);
-      if (currentIndex >= 0) items.splice(currentIndex, 1);
+      const currentIndex = items.indexOf(removed);
+      if (currentIndex < 0 || locked) return;
+      if (removed.pinned) {
+        const panel = dialog.querySelector(".hayate-workspace[open]");
+        if (panel?.dataset.task === removed.taskId) panel.close();
+      }
+      items.splice(currentIndex, 1);
       showError("");
       renderChips();
       if (!picker.hidden) renderPickerList();
       if (focusBack) (items.length ? field : triggerBtn).focus({ preventScroll: true });
     };
-    if (chipEl && !reducedMotion.matches) {
+    if (!removed.pinned && chipEl && !reducedMotion.matches) {
       chipEl.classList.add("is-leaving");
       setTimeout(finalize, 140);
     } else {
@@ -1049,11 +1070,23 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
 
   return {
     add,
+    pin(task) {
+      if (locked) return false;
+      const next = hayatePinTask(items, task);
+      if (!next) {
+        showError("相談の対象を変えるには添付を1件外してください。");
+        return false;
+      }
+      showError("");
+      items.splice(0, items.length, ...next);
+      renderChips(hayateContextKey(task));
+      return true;
+    },
     pending: () => [...items],
-    hasDraft: () => items.length > 0,
+    hasDraft: () => items.some(item => !item.pinned),
     take() {
       const taken = [...items];
-      items.length = 0;
+      items.splice(0, items.length, ...taken.filter(item => item.pinned));
       closePicker(false);
       renderChips();
       return taken;
