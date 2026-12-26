@@ -238,14 +238,21 @@ export default {
           STRIPE_WEBHOOK_SECRET: stripe.webhookSecret,
           STRIPE_PRICE_PRO_MONTHLY: stripe.proPriceId,
           STRIPE_PRICE_PREMIUM_MONTHLY: stripe.premiumPriceId,
+          STRIPE_PRICE_APEX_MONTHLY: stripe.apexPriceId,
           ...(stripe.legacyProPriceId
             ? { STRIPE_LEGACY_PRICE_PRO_MONTHLY: stripe.legacyProPriceId }
             : {}),
           ...(stripe.legacyPremiumPriceId
             ? { STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: stripe.legacyPremiumPriceId }
             : {}),
+          ...(stripe.legacyApexPriceId
+            ? { STRIPE_LEGACY_PRICE_APEX_MONTHLY: stripe.legacyApexPriceId }
+            : {}),
           ...(stripe.releaseCouponId
             ? { STRIPE_RELEASE_COUPON_ID: stripe.releaseCouponId }
+            : {}),
+          ...(stripe.legacyReleaseCouponId
+            ? { STRIPE_LEGACY_RELEASE_COUPON_ID: stripe.legacyReleaseCouponId }
             : {}),
           STRIPE_PORTAL_CONFIGURATION_ID: stripe.portalConfigurationId,
         } : {}),
@@ -1181,8 +1188,10 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   const webhookSecret = ["whsec", "test", "w".repeat(24)].join("_");
   const proPriceId = "price_worker_pro_monthly_regular";
   const premiumPriceId = "price_worker_premium_monthly_regular";
+  const apexPriceId = "price_worker_apex_monthly_regular";
   const legacyProPriceId = "price_worker_pro_monthly_legacy";
   const legacyPremiumPriceId = "price_worker_premium_monthly_legacy";
+  const legacyReleaseCouponId = "coupon_worker_release_50_legacy";
   const releaseCouponId = "coupon_worker_release_50";
   const portalConfigurationId = "bpc_worker_test";
   const stripeCalls = [];
@@ -1204,8 +1213,10 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     webhookSecret,
     proPriceId,
     premiumPriceId,
+    apexPriceId,
     legacyProPriceId,
     legacyPremiumPriceId,
+    legacyReleaseCouponId,
     releaseCouponId,
     portalConfigurationId,
     handler: async (req) => {
@@ -1446,8 +1457,21 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   ).json();
   assert.equal(switched.plan.id, "premium");
 
+  const switchedApex = await (
+    await check("/api/billing/subscription", 200, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        action: "change_plan",
+        planId: "apex",
+        boardId: capturedBoardId,
+      }),
+    })
+  ).json();
+  assert.equal(switchedApex.plan.id, "apex");
+
   // Same-second stale customer.subscription.updated webhook carrying old Pro + cancel_at_period_end=true
-  // must re-fetch authoritative liveSub (Premium + cancel_at_period_end=false) from Stripe.
+  // must re-fetch authoritative liveSub (Apex + cancel_at_period_end=false) from Stripe.
   const staleHookBody = JSON.stringify({
     id: "evt_worker_stale_sub_update",
     type: "customer.subscription.updated",
@@ -1475,7 +1499,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
       body: staleHookBody,
     })
   ).json();
-  assert.equal(staleHookRes.planId, "premium");
+  assert.equal(staleHookRes.planId, "apex");
 
   // On-demand POST /api/billing/sync reconciles an out-of-band Stripe change (back to Pro + cancelAtPeriodEnd=true).
   liveSub = {

@@ -4,7 +4,7 @@ export default {
     "notices": "src/server/tasks/todo-notices.ts",
   },
   cases: [
-    ["instructionLearning", "if (!eligible) {\n      throw new TaskError(403, \"修正依頼からの自動学習は Premium プランで利用できます。\");\n    }", "if (false) {\n      throw new TaskError(403, \"修正依頼からの自動学習は Premium プランで利用できます。\");\n    }"],
+    ["instructionLearning", "if (!eligible) {\n      throw new TaskError(403, \"修正依頼からの自動学習は Premium・Apex プランで利用できます。\");\n    }", "if (false) {\n      throw new TaskError(403, \"修正依頼からの自動学習は Premium・Apex プランで利用できます。\");\n    }"],
     ["instructionLearning", "if (!supportsInstructionLearning(plan.id)) return \"ineligible\";", "if (false) return \"ineligible\";"],
     ["instructionLearning", "eq(taskEvent.reviewDecision, \"request_changes\"),", "undefined,"],
     ["instructionLearning", "if (!claimedRun) return \"already_ran\";", "if (false) return \"already_ran\";"],

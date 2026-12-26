@@ -23,8 +23,10 @@ export const stripeSubscriptionStatuses = [
 export type StripeSubscriptionStatus = (typeof stripeSubscriptionStatuses)[number];
 
 // Boards without a row default to the free plan.
-// `plan_id` preserves 0054's ('free', 'pro') CHECK for additive zero-downtime rollout;
-// `tier` (added in 0055) stores the canonical tier ('free' | 'pro' | 'premium') and falls back to `plan_id` when NULL.
+// `plan_id` preserves 0054's ('free', 'pro') CHECK and `tier` preserves 0055's
+// ('free', 'pro', 'premium') CHECK for additive zero-downtime rollout;
+// `plan_tier` (added in 0073) stores the canonical tier ('free' | 'pro' | 'premium' | 'apex')
+// and falls back to `tier` then `plan_id` when NULL.
 export const boardPlan = sqliteTable(
   "board_plan",
   {
@@ -32,7 +34,8 @@ export const boardPlan = sqliteTable(
       .primaryKey()
       .references(() => board.id),
     planId: text("plan_id", { enum: ["free", "pro"] }).notNull().default("free"),
-    tier: text("tier", { enum: planIds }),
+    tier: text("tier", { enum: ["free", "pro", "premium"] }),
+    planTier: text("plan_tier", { enum: planIds }),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [

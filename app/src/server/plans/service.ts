@@ -12,6 +12,7 @@ import {
   planIds,
   planList,
   resolveBoardPlan,
+  resolvePlanId,
   type BoardPlan,
   type PlanId,
   type PlanLimits,
@@ -33,6 +34,30 @@ export type BoardPlanOverview = Readonly<{
   plans: typeof planList;
 }>;
 
+export function planIdFromRow(
+  row?: {
+    planTier?: string | null;
+    tier?: string | null;
+    planId?: string | null;
+  } | null,
+): PlanId {
+  return resolvePlanId(row?.planTier ?? row?.tier ?? row?.planId);
+}
+
+// Preserves legacy CHECK constraints on `plan_id` (0054: free|pro) and
+// `tier` (0055: free|pro|premium) while writing the canonical `plan_tier` (0073).
+export function boardPlanWriteColumns(planId: PlanId): Readonly<{
+  planId: "free" | "pro";
+  tier: "free" | "pro" | "premium";
+  planTier: PlanId;
+}> {
+  return {
+    planId: planId === "free" ? "free" : "pro",
+    tier: planId === "apex" ? "premium" : planId,
+    planTier: planId,
+  };
+}
+
 // SQL expressions derived dynamically from planCatalog (SSOT) so atomic INSERT/UPDATE
 // guards always evaluate against the board's live plan, including NULL (unlimited) tiers.
 // Always bind scalar boardId (never an unqualified column reference) so correlated
@@ -45,7 +70,7 @@ export function boardPlanLimitSql(
     .filter((id) => id !== "free")
     .map((id) => sql`WHEN ${id} THEN ${planCatalog[id].limits[field]}`);
   const fallback = planCatalog.free.limits[field];
-  return sql<number | null>`CASE coalesce((SELECT coalesce(tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free') ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
+  return sql<number | null>`CASE coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free') ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
 }
 
 // Counts scheduled child tasks created for occurrences falling in the JST calendar month [startMs, endMs).
@@ -77,14 +102,22 @@ export function activeAgentCountSql(boardId: string): SQL<number> {
 
 export function boardPlanQuery(db: TaskDatabase, boardId: string) {
   return db
-    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
+    .select({
+      planId: boardPlan.planId,
+      tier: boardPlan.tier,
+      planTier: boardPlan.planTier,
+    })
     .from(boardPlan)
     .where(eq(boardPlan.boardId, boardId));
 }
 
 export function ownerPlanQuery(db: TaskDatabase, userId: string) {
   return db
-    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
+    .select({
+      planId: boardPlan.planId,
+      tier: boardPlan.tier,
+      planTier: boardPlan.planTier,
+    })
     .from(board)
     .leftJoin(boardPlan, eq(boardPlan.boardId, board.id))
     .where(eq(board.ownerId, userId));
@@ -95,7 +128,7 @@ export async function getBoardPlan(
   boardId: string,
 ): Promise<BoardPlan> {
   const [row] = await boardPlanQuery(db, boardId);
-  return resolveBoardPlan(row?.tier ?? row?.planId ?? "free");
+  return resolveBoardPlan(planIdFromRow(row));
 }
 
 export async function boardPlanOverview(
@@ -106,7 +139,7 @@ export async function boardPlanOverview(
   const { month, startMs, endMs } = jstMonthBounds(now);
   const [row] = await db
     .select({
-      planId: sql<string>`coalesce((SELECT coalesce(tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      planId: sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
       updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
       attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
       monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
@@ -143,15 +176,16 @@ export async function updateBoardPlan(
   if (input.boardId !== undefined && input.boardId !== actor.boardId) forbidden();
   if (!isPlanId(input.planId)) bad("有効なプランを選択してください。");
   const planId = input.planId;
-  const legacyPlanId: "free" | "pro" = planId === "free" ? "free" : "pro";
+  const cols = boardPlanWriteColumns(planId);
   const [saved] = await db
     .insert(boardPlan)
     .select(
       db
         .select({
           boardId: board.id,
-          planId: sql<"free" | "pro">`${legacyPlanId}`.as("plan_id"),
-          tier: sql<PlanId>`${planId}`.as("tier"),
+          planId: sql<"free" | "pro">`${cols.planId}`.as("plan_id"),
+          tier: sql<"free" | "pro" | "premium">`${cols.tier}`.as("tier"),
+          planTier: sql<PlanId>`${cols.planTier}`.as("plan_tier"),
           updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
         })
         .from(board)
@@ -166,9 +200,14 @@ export async function updateBoardPlan(
     )
     .onConflictDoUpdate({
       target: boardPlan.boardId,
-      set: { planId: legacyPlanId, tier: planId, updatedAt: now },
+      set: {
+        planId: cols.planId,
+        tier: cols.tier,
+        planTier: cols.planTier,
+        updatedAt: now,
+      },
     })
-    .returning({ tier: boardPlan.tier });
+    .returning({ planTier: boardPlan.planTier });
   if (!saved) forbidden();
   return boardPlanOverview(db, actor.boardId, now);
 }

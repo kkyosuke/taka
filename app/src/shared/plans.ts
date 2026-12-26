@@ -1,10 +1,10 @@
 // Single source of truth for board plans and their limits across server, UI, and tests.
 // Keep this module free of ORM/SDK dependencies.
 
-export const planIds = ["free", "pro", "premium"] as const;
+export const planIds = ["free", "pro", "premium", "apex"] as const;
 export type PlanId = (typeof planIds)[number];
 
-export const paidPlanIds = ["pro", "premium"] as const;
+export const paidPlanIds = ["pro", "premium", "apex"] as const;
 export type PaidPlanId = (typeof paidPlanIds)[number];
 
 export type PlanLimits = Readonly<{
@@ -91,6 +91,20 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
       activeAgentLimit: 10,
     }),
   }),
+  apex: Object.freeze({
+    id: "apex",
+    name: "Apex",
+    summary: "大人数の共有プロジェクトや長時間の音声会話、多数の AI を本格運用する最上位プラン",
+    regularMonthlyPriceYen: 2000,
+    monthlyPriceYen: 1000,
+    discount: releaseHalfPriceDiscount,
+    limits: Object.freeze({
+      attachmentStorageLimitBytes: 20 * GiB,
+      monthlyAiCallsLimit: 3000,
+      monthlyScheduledTasksLimit: null,
+      activeAgentLimit: 25,
+    }),
+  }),
 });
 
 export type LiveVoicePlanPolicy = Readonly<{
@@ -104,6 +118,7 @@ export const liveVoicePlanPolicy: Readonly<Record<PlanId, LiveVoicePlanPolicy>> 
   free: Object.freeze({ maxDurationSec: 60, aiCallCost: 2 }),
   pro: Object.freeze({ maxDurationSec: 120, aiCallCost: 2 }),
   premium: Object.freeze({ maxDurationSec: 180, aiCallCost: 2 }),
+  apex: Object.freeze({ maxDurationSec: 180, aiCallCost: 2 }),
 });
 
 export function resolveLiveVoicePolicy(planId: unknown = "free"): LiveVoicePlanPolicy {
@@ -156,7 +171,7 @@ export function nextUpgradePlanId(planId: PlanId): PlanId | null {
 }
 
 export function supportsInstructionLearning(planId: PlanId): boolean {
-  return planId === "premium";
+  return planId === "premium" || planId === "apex";
 }
 
 export function formatStorageBytes(bytes: number | null): string {

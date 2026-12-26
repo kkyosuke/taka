@@ -3,7 +3,7 @@ import type {
   BillingInvoicesResponse,
   BillingPortalFlow,
 } from "../../shared/billing.ts";
-import { isPaidPlanId, type PlanId } from "../../shared/plans.ts";
+import { isPaidPlanId, type PaidPlanId, type PlanId } from "../../shared/plans.ts";
 import { appPath } from "../../shared/routes.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
@@ -14,7 +14,11 @@ import {
   stripeWebhookEvent,
   type StripeSubscriptionStatus,
 } from "../db/schema/plan.ts";
-import { boardPlanOverview, getBoardPlan } from "../plans/service.ts";
+import {
+  boardPlanOverview,
+  boardPlanWriteColumns,
+  getBoardPlan,
+} from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
 import {
   bad,
@@ -27,6 +31,7 @@ import {
   effectivePlanForSubscription,
   isActiveStripeSubscription,
   isLegacyPriceId,
+  isLegacyReleaseCouponId,
   planIdForPriceId,
   priceIdForPlan,
   resolveBillingConfig,
@@ -141,7 +146,7 @@ export async function createBoardCheckout(
     forbidden();
   }
   if (!isPaidPlanId(input.planId)) {
-    bad("有料プラン（Pro または Premium）を選択してください。");
+    bad("有料プラン（Pro・Premium・Apex）を選択してください。");
   }
   const returnTarget = parseReturnTarget(input.returnTo);
   const resolved = resolveBillingConfig(env);
@@ -362,7 +367,7 @@ export async function updateBoardSubscription(
     bad("操作の指定が不正です。");
   }
   if (action === "change_plan" && !isPaidPlanId(input.planId)) {
-    bad("変更先の有料プラン（Pro または Premium）を選択してください。");
+    bad("変更先の有料プラン（Pro・Premium・Apex）を選択してください。");
   }
   if (action !== "change_plan" && input.planId !== undefined) {
     bad("この操作ではプランを指定できません。");
@@ -423,7 +428,7 @@ export async function updateBoardSubscription(
         fetchImpl,
       );
     } else {
-      const targetPlanId = input.planId as "pro" | "premium";
+      const targetPlanId = input.planId as PaidPlanId;
       const liveSub = await retrieveSubscription(
         resolved.config,
         existing.stripeSubscriptionId,
@@ -447,10 +452,16 @@ export async function updateBoardSubscription(
           fetchImpl,
         );
       } else {
+        const upgradeLegacyReleaseCoupon =
+          liveSub.couponIds.length > 0 &&
+          liveSub.couponIds.every((id) =>
+            isLegacyReleaseCouponId(resolved.config, id),
+          );
         const attachReleaseCoupon =
           resolved.config.releaseCouponId &&
-          isLegacyPriceId(resolved.config, liveSub.priceId) &&
-          liveSub.couponIds.length === 0
+          ((isLegacyPriceId(resolved.config, liveSub.priceId) &&
+            liveSub.couponIds.length === 0) ||
+            upgradeLegacyReleaseCoupon)
             ? resolved.config.releaseCouponId
             : undefined;
         updatedSub = await updateStripeSubscription(
@@ -497,7 +508,7 @@ export async function updateBoardSubscription(
     updatedSub.priceId,
     currentPlan.id,
   );
-  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const planCols = boardPlanWriteColumns(nextPlanId);
   const periodEndDate =
     updatedSub.currentPeriodEndMs !== null
       ? new Date(updatedSub.currentPeriodEndMs)
@@ -524,15 +535,17 @@ export async function updateBoardSubscription(
       .insert(boardPlan)
       .values({
         boardId: actor.boardId,
-        planId: legacyPlanId,
-        tier: nextPlanId,
+        planId: planCols.planId,
+        tier: planCols.tier,
+        planTier: planCols.planTier,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
-          planId: legacyPlanId,
-          tier: nextPlanId,
+          planId: planCols.planId,
+          tier: planCols.tier,
+          planTier: planCols.planTier,
           updatedAt: now,
         },
       }),
@@ -760,13 +773,12 @@ async function reconcileBoardWithStripe(
         .insert(boardPlan)
         .values({
           boardId: row.boardId,
-          planId: "free",
-          tier: "free",
+          ...boardPlanWriteColumns("free"),
           updatedAt: now,
         })
         .onConflictDoUpdate({
           target: boardPlan.boardId,
-          set: { planId: "free", tier: "free", updatedAt: now },
+          set: { ...boardPlanWriteColumns("free"), updatedAt: now },
         }),
     ]);
     return { changed, planId: "free", status: "canceled" };
@@ -792,7 +804,7 @@ async function reconcileBoardWithStripe(
         authoritative.priceId,
         currentPlan.id,
       );
-  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const planCols = boardPlanWriteColumns(nextPlanId);
   const nextPeriodEndMs = authoritative.currentPeriodEndMs;
   const periodEndDate =
     nextPeriodEndMs !== null ? new Date(nextPeriodEndMs) : null;
@@ -843,15 +855,17 @@ async function reconcileBoardWithStripe(
       .insert(boardPlan)
       .values({
         boardId: row.boardId,
-        planId: legacyPlanId,
-        tier: nextPlanId,
+        planId: planCols.planId,
+        tier: planCols.tier,
+        planTier: planCols.planTier,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
-          planId: legacyPlanId,
-          tier: nextPlanId,
+          planId: planCols.planId,
+          tier: planCols.tier,
+          planTier: planCols.planTier,
           updatedAt: now,
         },
       }),
@@ -1367,7 +1381,7 @@ export async function processStripeWebhook(
         subscription.priceId,
         currentPlan.id,
       );
-  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const planCols = boardPlanWriteColumns(nextPlanId);
   const periodEndDate =
     subscription.currentPeriodEndMs !== null
       ? new Date(subscription.currentPeriodEndMs)
@@ -1409,15 +1423,17 @@ export async function processStripeWebhook(
       .insert(boardPlan)
       .values({
         boardId: target.boardId,
-        planId: legacyPlanId,
-        tier: nextPlanId,
+        planId: planCols.planId,
+        tier: planCols.tier,
+        planTier: planCols.planTier,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
-          planId: legacyPlanId,
-          tier: nextPlanId,
+          planId: planCols.planId,
+          tier: planCols.tier,
+          planTier: planCols.planTier,
           updatedAt: now,
         },
         setWhere: sql`coalesce((SELECT last_event_created FROM board_billing WHERE board_id = ${target.boardId}), 0) <= ${eventCreated}`,
@@ -1475,13 +1491,12 @@ export async function cancelBoardSubscriptionForUser(
       .insert(boardPlan)
       .values({
         boardId: row.boardId,
-        planId: "free",
-        tier: "free",
+        ...boardPlanWriteColumns("free"),
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: boardPlan.boardId,
-        set: { planId: "free", tier: "free", updatedAt: now },
+        set: { ...boardPlanWriteColumns("free"), updatedAt: now },
       }),
   ]);
 

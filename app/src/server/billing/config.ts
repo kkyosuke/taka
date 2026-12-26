@@ -10,9 +10,12 @@ export type BillingEnv = Readonly<{
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_PRO_MONTHLY?: string;
   STRIPE_PRICE_PREMIUM_MONTHLY?: string;
+  STRIPE_PRICE_APEX_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_PRO_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?: string;
+  STRIPE_LEGACY_PRICE_APEX_MONTHLY?: string;
   STRIPE_RELEASE_COUPON_ID?: string;
+  STRIPE_LEGACY_RELEASE_COUPON_ID?: string;
   STRIPE_PORTAL_CONFIGURATION_ID?: string;
   STRIPE_API_BASE?: string;
 }>;
@@ -22,9 +25,12 @@ export type StripeBillingConfig = Readonly<{
   webhookSecret: string;
   proMonthlyPriceId: string;
   premiumMonthlyPriceId: string;
+  apexMonthlyPriceId: string;
   legacyProMonthlyPriceIds: readonly string[];
   legacyPremiumMonthlyPriceIds: readonly string[];
+  legacyApexMonthlyPriceIds: readonly string[];
   releaseCouponId: string | null;
+  legacyReleaseCouponIds: readonly string[];
   portalConfigurationId: string | null;
   apiBase: string;
 }>;
@@ -33,15 +39,15 @@ export type ResolvedBillingConfig =
   | Readonly<{ mode: "stripe"; config: StripeBillingConfig }>
   | Readonly<{ mode: "direct" | "unavailable"; config: null }>;
 
-function parseLegacyPriceIds(
+function parseLegacyIds(
   raw: string | undefined,
-  activePriceId: string,
+  activeId: string | null,
 ): readonly string[] {
   if (!raw) return Object.freeze([]);
   const ids: string[] = [];
   for (const part of raw.split(",")) {
     const trimmed = part.trim();
-    if (trimmed && trimmed !== activePriceId && !ids.includes(trimmed)) {
+    if (trimmed && trimmed !== activeId && !ids.includes(trimmed)) {
       ids.push(trimmed);
     }
   }
@@ -53,9 +59,13 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim() || "";
   const proMonthlyPriceId = env.STRIPE_PRICE_PRO_MONTHLY?.trim() || "";
   const premiumMonthlyPriceId = env.STRIPE_PRICE_PREMIUM_MONTHLY?.trim() || "";
+  const apexMonthlyPriceId = env.STRIPE_PRICE_APEX_MONTHLY?.trim() || "";
   const legacyProRaw = env.STRIPE_LEGACY_PRICE_PRO_MONTHLY?.trim() || "";
   const legacyPremiumRaw = env.STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?.trim() || "";
+  const legacyApexRaw = env.STRIPE_LEGACY_PRICE_APEX_MONTHLY?.trim() || "";
   const releaseCouponId = env.STRIPE_RELEASE_COUPON_ID?.trim() || null;
+  const legacyReleaseCouponRaw =
+    env.STRIPE_LEGACY_RELEASE_COUPON_ID?.trim() || "";
   const portalConfigurationId =
     env.STRIPE_PORTAL_CONFIGURATION_ID?.trim() || null;
   const anyStripeVar = Boolean(
@@ -63,16 +73,20 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
       webhookSecret ||
       proMonthlyPriceId ||
       premiumMonthlyPriceId ||
+      apexMonthlyPriceId ||
       legacyProRaw ||
       legacyPremiumRaw ||
-      releaseCouponId,
+      legacyApexRaw ||
+      releaseCouponId ||
+      legacyReleaseCouponRaw,
   );
 
   if (
     secretKey &&
     webhookSecret &&
     proMonthlyPriceId &&
-    premiumMonthlyPriceId
+    premiumMonthlyPriceId &&
+    apexMonthlyPriceId
   ) {
     const apiBase = (
       env.STRIPE_API_BASE?.trim() || "https://api.stripe.com"
@@ -84,15 +98,24 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
         webhookSecret,
         proMonthlyPriceId,
         premiumMonthlyPriceId,
-        legacyProMonthlyPriceIds: parseLegacyPriceIds(
+        apexMonthlyPriceId,
+        legacyProMonthlyPriceIds: parseLegacyIds(
           legacyProRaw,
           proMonthlyPriceId,
         ),
-        legacyPremiumMonthlyPriceIds: parseLegacyPriceIds(
+        legacyPremiumMonthlyPriceIds: parseLegacyIds(
           legacyPremiumRaw,
           premiumMonthlyPriceId,
         ),
+        legacyApexMonthlyPriceIds: parseLegacyIds(
+          legacyApexRaw,
+          apexMonthlyPriceId,
+        ),
         releaseCouponId,
+        legacyReleaseCouponIds: parseLegacyIds(
+          legacyReleaseCouponRaw,
+          releaseCouponId,
+        ),
         portalConfigurationId,
         apiBase,
       },
@@ -111,9 +134,14 @@ export function priceIdForPlan(
   config: StripeBillingConfig,
   planId: PaidPlanId,
 ): string {
-  return planId === "premium"
-    ? config.premiumMonthlyPriceId
-    : config.proMonthlyPriceId;
+  switch (planId) {
+    case "apex":
+      return config.apexMonthlyPriceId;
+    case "premium":
+      return config.premiumMonthlyPriceId;
+    case "pro":
+      return config.proMonthlyPriceId;
+  }
 }
 
 export function planIdForPriceId(
@@ -121,6 +149,12 @@ export function planIdForPriceId(
   priceId: string | null | undefined,
 ): PaidPlanId | null {
   if (!priceId) return null;
+  if (
+    priceId === config.apexMonthlyPriceId ||
+    config.legacyApexMonthlyPriceIds.includes(priceId)
+  ) {
+    return "apex";
+  }
   if (
     priceId === config.premiumMonthlyPriceId ||
     config.legacyPremiumMonthlyPriceIds.includes(priceId)
@@ -143,14 +177,24 @@ export function isLegacyPriceId(
   if (!priceId) return false;
   if (
     priceId === config.proMonthlyPriceId ||
-    priceId === config.premiumMonthlyPriceId
+    priceId === config.premiumMonthlyPriceId ||
+    priceId === config.apexMonthlyPriceId
   ) {
     return false;
   }
   return (
     config.legacyProMonthlyPriceIds.includes(priceId) ||
-    config.legacyPremiumMonthlyPriceIds.includes(priceId)
+    config.legacyPremiumMonthlyPriceIds.includes(priceId) ||
+    config.legacyApexMonthlyPriceIds.includes(priceId)
   );
+}
+
+export function isLegacyReleaseCouponId(
+  config: StripeBillingConfig,
+  couponId: string | null | undefined,
+): boolean {
+  if (!couponId || couponId === config.releaseCouponId) return false;
+  return config.legacyReleaseCouponIds.includes(couponId);
 }
 
 export function isActiveStripeSubscription(

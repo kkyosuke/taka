@@ -10,7 +10,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
-import { boardPlanLimitSql, boardPlanQuery } from "../plans/service.ts";
+import { boardPlanLimitSql, boardPlanQuery, planIdFromRow } from "../plans/service.ts";
 import {
   projectAccessExistsSql,
   proxyAgentActiveSql,
@@ -296,7 +296,7 @@ async function saveAttachmentCore(
     [usage] = await usageQuery;
   } else {
     const [[planRow], [usageRow]] = await db.batch([boardPlanQuery(db, actor.boardId), usageQuery]);
-    activePlan = resolveBoardPlan(planRow?.tier ?? planRow?.planId ?? "free");
+    activePlan = resolveBoardPlan(planIdFromRow(planRow));
     usage = usageRow;
   }
   const limit = activePlan.attachmentStorageLimitBytes;

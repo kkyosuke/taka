@@ -11,11 +11,14 @@ import { appPath } from "../app/src/shared/routes.ts";
 export type StripeProvisioning = Readonly<{
   proProductId: pulumi.Output<string>;
   premiumProductId: pulumi.Output<string>;
+  apexProductId: pulumi.Output<string>;
   proMonthlyPriceId: pulumi.Output<string>;
   premiumMonthlyPriceId: pulumi.Output<string>;
+  apexMonthlyPriceId: pulumi.Output<string>;
   legacyProMonthlyPriceId: pulumi.Output<string>;
   legacyPremiumMonthlyPriceId: pulumi.Output<string>;
   releaseCouponId: pulumi.Output<string>;
+  legacyReleaseCouponId: pulumi.Output<string>;
   webhookEndpointId: pulumi.Output<string>;
   webhookSecret: pulumi.Output<string>;
   portalConfigurationId: pulumi.Output<string>;
@@ -38,7 +41,7 @@ export function provisionStripe(
     retainOnDelete: true,
   };
 
-  function paidPlan(id: PaidPlanId) {
+  function paidPlan(id: PaidPlanId, includeLegacy: boolean) {
     const def = planCatalog[id];
     const product = new stripe.Product(
       `taka-plan-${id}`,
@@ -55,28 +58,30 @@ export function provisionStripe(
     );
     // Preserve the original discounted-unitAmount Price resource without replacement so
     // any pre-existing subscriptions remain mapped and undisturbed.
-    const legacyPrice = new stripe.Price(
-      `taka-price-${id}-monthly`,
-      {
-        product: product.id,
-        active: true,
-        currency: "jpy",
-        unitAmount: def.monthlyPriceYen,
-        taxBehavior: "inclusive",
-        nickname: `TAKA ${def.name}（月額）`,
-        lookupKey: `taka_${id}_monthly`,
-        transferLookupKey: true,
-        recurring: {
-          interval: "month",
-          intervalCount: 1,
-        },
-        metadata: {
-          taka_plan: id,
-          taka_stage: stage,
-        },
-      },
-      keepOpts,
-    );
+    const legacyPrice = includeLegacy
+      ? new stripe.Price(
+          `taka-price-${id}-monthly`,
+          {
+            product: product.id,
+            active: true,
+            currency: "jpy",
+            unitAmount: def.monthlyPriceYen,
+            taxBehavior: "inclusive",
+            nickname: `TAKA ${def.name}（月額）`,
+            lookupKey: `taka_${id}_monthly`,
+            transferLookupKey: true,
+            recurring: {
+              interval: "month",
+              intervalCount: 1,
+            },
+            metadata: {
+              taka_plan: id,
+              taka_stage: stage,
+            },
+          },
+          keepOpts,
+        )
+      : undefined;
     const regularPrice = new stripe.Price(
       `taka-price-${id}-monthly-regular`,
       {
@@ -103,9 +108,11 @@ export function provisionStripe(
     return { product, legacyPrice, regularPrice };
   }
 
-  const pro = paidPlan("pro");
-  const premium = paidPlan("premium");
+  const pro = paidPlan("pro", true);
+  const premium = paidPlan("premium", true);
+  const apex = paidPlan("apex", false);
 
+  // Preserve the original Pro/Premium-only coupon undisturbed for active subscriptions.
   const releaseCoupon = new stripe.Coupon(
     "taka-coupon-release-half-price",
     {
@@ -115,6 +122,22 @@ export function provisionStripe(
       appliesTos: [pro.product.id, premium.product.id],
       metadata: {
         taka_campaign: "release_half_price",
+        taka_stage: stage,
+      },
+    },
+    keepOpts,
+  );
+
+  // New forever 50% OFF coupon covering all paid tiers including Apex.
+  const releaseCouponAll = new stripe.Coupon(
+    "taka-coupon-release-half-price-all",
+    {
+      name: releaseHalfPriceDiscount.label,
+      percentOff: releaseHalfPriceDiscount.percentOff,
+      duration: "forever",
+      appliesTos: [pro.product.id, premium.product.id, apex.product.id],
+      metadata: {
+        taka_campaign: "release_half_price_all",
         taka_stage: stage,
       },
     },
@@ -160,6 +183,7 @@ export function provisionStripe(
             products: [
               { product: pro.product.id, prices: [pro.regularPrice.id] },
               { product: premium.product.id, prices: [premium.regularPrice.id] },
+              { product: apex.product.id, prices: [apex.regularPrice.id] },
             ],
           },
         ],
@@ -174,11 +198,14 @@ export function provisionStripe(
   return {
     proProductId: pro.product.id,
     premiumProductId: premium.product.id,
+    apexProductId: apex.product.id,
     proMonthlyPriceId: pro.regularPrice.id,
     premiumMonthlyPriceId: premium.regularPrice.id,
-    legacyProMonthlyPriceId: pro.legacyPrice.id,
-    legacyPremiumMonthlyPriceId: premium.legacyPrice.id,
-    releaseCouponId: releaseCoupon.id,
+    apexMonthlyPriceId: apex.regularPrice.id,
+    legacyProMonthlyPriceId: pro.legacyPrice!.id,
+    legacyPremiumMonthlyPriceId: premium.legacyPrice!.id,
+    releaseCouponId: releaseCouponAll.id,
+    legacyReleaseCouponId: releaseCoupon.id,
     webhookEndpointId: webhook.id,
     webhookSecret: pulumi.secret(webhook.secret),
     portalConfigurationId: portal.id,

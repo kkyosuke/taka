@@ -201,7 +201,7 @@ export async function setInstructionLearningSetting(
   const eligible = supportsInstructionLearning(plan.id);
   if (mode !== "off") {
     if (!eligible) {
-      throw new TaskError(403, "修正依頼からの自動学習は Premium プランで利用できます。");
+      throw new TaskError(403, "修正依頼からの自動学習は Premium・Apex プランで利用できます。");
     }
     if (!(await hasLearningPrivacyConsent(db, actor.userId!))) {
       forbidden();
@@ -1024,7 +1024,7 @@ export async function decideInstructionProposal(
     }
     const plan = await getBoardPlan(db, targetBoardId);
     if (!supportsInstructionLearning(plan.id)) {
-      throw new TaskError(403, "修正方針のAI反映は Premium プランで利用できます。不要であれば却下してください。");
+      throw new TaskError(403, "修正方針のAI反映は Premium・Apex プランで利用できます。不要であれば却下してください。");
     }
     if (!(await hasLearningPrivacyConsent(db, actor.userId!))) forbidden();
     if (!hayateAvailable(env)) {

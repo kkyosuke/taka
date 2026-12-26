@@ -15,7 +15,7 @@ export default function TokushohoPage() {
       <p className="edition">最終更新日　{TOKUSHOHO_UPDATED_ON}</p>
       <h1>特定商取引法に基づく表記</h1>
       <p className="summary">
-        タスク管理サービス「TAKA」の有料プラン（Pro・Premium）に関する特定商取引法に基づく表記および返金ポリシーです。お申し込み前にご確認ください。
+        タスク管理サービス「TAKA」の有料プラン（Pro・Premium・Apex）に関する特定商取引法に基づく表記および返金ポリシーです。お申し込み前にご確認ください。
       </p>
       <dl className="tokushoho-list">
         {tokushohoRows.map((row) => (

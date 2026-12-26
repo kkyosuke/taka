@@ -85,7 +85,7 @@ async function addAgent(
   return res;
 }
 
-test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST 月境界を検証する", () => {
+test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め、JST 月境界を検証する", () => {
   const free = resolveBoardPlan();
   assert.deepEqual(free, {
     id: "free",
@@ -125,42 +125,52 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
   });
+  const apex = resolveBoardPlan("apex");
+  assert.deepEqual(apex, {
+    id: "apex",
+    name: "Apex",
+    summary: planCatalog.apex.summary,
+    regularMonthlyPriceYen: 2000,
+    monthlyPriceYen: 1000,
+    discount: releaseHalfPriceDiscount,
+    attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 3000,
+    monthlyScheduledTasksLimit: null,
+    activeAgentLimit: 25,
+  });
 
   assert.equal(formatPlanPriceYen(0), "無料");
   assert.equal(formatPlanPriceYen(300), "¥300／月");
   assert.equal(formatPlanPriceYen(500), "¥500／月");
   assert.equal(formatPlanPriceYen(600), "¥600／月");
   assert.equal(formatPlanPriceYen(1000), "¥1,000／月");
+  assert.equal(formatPlanPriceYen(2000), "¥2,000／月");
 
   assert.equal(discountedPriceYen(600, 50), 300);
   assert.equal(discountedPriceYen(1000, 50), 500);
+  assert.equal(discountedPriceYen(2000, 50), 1000);
   assert.equal(discountedPriceYen(0, 50), 0);
   assert.equal(discountedPriceYen(600, 0), 600);
   assert.equal(discountedPriceYen(600, 100), 0);
   assert.equal(hasPlanDiscount(planCatalog.free), false);
   assert.equal(hasPlanDiscount(planCatalog.pro), true);
   assert.equal(hasPlanDiscount(planCatalog.premium), true);
-  assert.equal(
-    discountedPriceYen(
-      planCatalog.pro.regularMonthlyPriceYen,
-      planCatalog.pro.discount!.percentOff,
-    ),
-    planCatalog.pro.monthlyPriceYen,
-  );
-  assert.equal(
-    discountedPriceYen(
-      planCatalog.premium.regularMonthlyPriceYen,
-      planCatalog.premium.discount!.percentOff,
-    ),
-    planCatalog.premium.monthlyPriceYen,
-  );
+  assert.equal(hasPlanDiscount(planCatalog.apex), true);
+  for (const paid of [planCatalog.pro, planCatalog.premium, planCatalog.apex]) {
+    assert.equal(
+      discountedPriceYen(paid.regularMonthlyPriceYen, paid.discount!.percentOff),
+      paid.monthlyPriceYen,
+    );
+  }
 
   assert.equal(nextUpgradePlanId("free"), "pro");
   assert.equal(nextUpgradePlanId("pro"), "premium");
-  assert.equal(nextUpgradePlanId("premium"), null);
+  assert.equal(nextUpgradePlanId("premium"), "apex");
+  assert.equal(nextUpgradePlanId("apex"), null);
   assert.equal(supportsInstructionLearning("free"), false);
   assert.equal(supportsInstructionLearning("pro"), false);
   assert.equal(supportsInstructionLearning("premium"), true);
+  assert.equal(supportsInstructionLearning("apex"), true);
 
   const unlimited = resolveBoardPlan("free", { attachmentStorageLimitBytes: null });
   assert.equal(allows(unlimited, Number.MAX_SAFE_INTEGER, 1), true);
@@ -191,6 +201,7 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
   assert.equal(formatStorageBytes(50 * 1024 * 1024), "50 MB");
   assert.equal(formatStorageBytes(1 * 1024 * 1024 * 1024), "1 GB");
   assert.equal(formatStorageBytes(5 * 1024 * 1024 * 1024), "5 GB");
+  assert.equal(formatStorageBytes(20 * 1024 * 1024 * 1024), "20 GB");
 
   // JST calendar month boundaries (UTC+9).
   assert.equal(jstMonth(new Date("2026-03-31T14:59:59.999Z")), "2026-03");
@@ -233,7 +244,7 @@ test("プラン ID や上限値・使用量の不正な入力を拒否する", (
     assert.throws(() => allows(resolveBoardPlan(), usage, added), RangeError);
 });
 
-test("ボードプランの取得と変更（無料・Pro・Premium）は所有者本人に限定され、AI キー・別ボード・利用停止・不正値を拒否する", async () => {
+test("ボードプランの取得と変更（無料・Pro・Premium・Apex）は所有者本人に限定され、AI キー・別ボード・利用停止・不正値を拒否する", async () => {
   const { sqlite, db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const other = await resolveActor(db, null, async () => "v");
@@ -242,7 +253,11 @@ test("ボードプランの取得と変更（無料・Pro・Premium）は所有�
   const initial = await boardPlanOverview(db, owner.boardId, new Date("2026-06-10T00:00:00Z"));
   assert.equal(initial.plan.id, "free");
   assert.equal(initial.updatedAt, null);
-  assert.equal(initial.plans.length, 3);
+  assert.equal(initial.plans.length, 4);
+  assert.deepEqual(
+    initial.plans.map((p) => p.id),
+    ["free", "pro", "premium", "apex"],
+  );
   assert.deepEqual(initial.usage, {
     attachmentStorageBytes: 0,
     monthlyAiCalls: 0,
@@ -272,6 +287,14 @@ test("ボードプランの取得と変更（無料・Pro・Premium）は所有�
   assert.equal(toPremium.plan.monthlyScheduledTasksLimit, null);
   assert.equal(toPremium.plan.activeAgentLimit, 10);
 
+  const toApex = await updateBoardPlan(db, owner, { planId: "apex" }, new Date("2026-06-10T01:45:00Z"));
+  assert.equal(toApex.plan.id, "apex");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "apex");
+  assert.equal(toApex.plan.monthlyScheduledTasksLimit, null);
+  assert.equal(toApex.plan.activeAgentLimit, 25);
+  assert.equal(toApex.plan.monthlyAiCallsLimit, 3000);
+  assert.equal(toApex.plan.attachmentStorageLimitBytes, 20 * 1024 * 1024 * 1024);
+
   // Restricted owner cannot change board plan even with an existing actor handle.
   sqlite.prepare("INSERT INTO user_restriction(user_id, kind, reason, since) VALUES (?, 'suspended', ?, ?)").run("u", "suspended", Date.now());
   await assert.rejects(updateBoardPlan(db, owner, { planId: "free" }), { status: 403 });
@@ -281,7 +304,7 @@ test("ボードプランの取得と変更（無料・Pro・Premium）は所有�
   assert.equal(downgraded.plan.id, "free");
 });
 
-test("有効な AI エージェント数カウントと上限（無料 2 / Pro 5 / Premium 10）の競合・削除・ダウングレードを検証する", async () => {
+test("有効な AI エージェント数カウントと上限（無料 2 / Pro 5 / Premium 10 / Apex 25）の競合・削除・ダウングレードを検証する", async () => {
   const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const other = await resolveActor(db, null, async () => "v");
@@ -331,12 +354,26 @@ test("有効な AI エージェント数カウントと上限（無料 2 / Pro 5
   assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 10);
   await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Prem-11" }), { status: 429 });
 
-  // Downgrading Premium -> Free preserves all 10 agents, blocks adding an 11th,
+  // Upgrading to Apex allows up to 25 agents, rejecting the 26th.
+  await updateBoardPlan(db, owner, { planId: "apex" });
+  const apexIds: string[] = [];
+  for (let i = 11; i <= 25; i++) {
+    let created: { id: string } | undefined;
+    await assert.doesNotReject(async () => {
+      created = await addAgent(db, owner, `Apex-${i}`);
+    });
+    assert.ok(created?.id);
+    apexIds.push(created.id);
+  }
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 25);
+  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Apex-26" }), { status: 429 });
+
+  // Downgrading Apex -> Free preserves all 25 agents, blocks adding a 26th,
   // and unlocks creation only after dropping below Free's limit of 2.
   await updateBoardPlan(db, owner, { planId: "free" });
-  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 10);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 25);
   await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Blocked" }), { status: 429 });
-  for (const id of [...premIds, ...proIds, a3.id]) {
+  for (const id of [...apexIds, ...premIds, ...proIds, a3.id]) {
     await manage(db, owner, ["agents", id], "DELETE", {});
   }
   assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 1);
@@ -650,7 +687,7 @@ test("添付ファイル保存容量カウントは追加・AI提出・削除に
   }
 });
 
-test("DB の CHECK 制約で不正なプラン ID・tier（free/pro/premium 以外）や月・負のカウントを拒否する", async () => {
+test("DB の CHECK 制約で不正なプラン ID・tier・plan_tier（free/pro/premium/apex 以外）や月・負のカウントを拒否する", async () => {
   const { sqlite, db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   assert.throws(
@@ -661,12 +698,19 @@ test("DB の CHECK 制約で不正なプラン ID・tier（free/pro/premium 以�
     () => sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, tier, updated_at) VALUES (?, 'pro', ?, ?)").run(owner.boardId, "enterprise", Date.now()),
     /CHECK/,
   );
-  // Legacy 0054 row (tier = NULL) resolves to plan_id ('pro').
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES (?, 'pro', 'premium', ?, ?)").run(owner.boardId, "enterprise", Date.now()),
+    /CHECK/,
+  );
+  // Legacy 0054 row (tier = NULL, plan_tier = NULL) resolves to plan_id ('pro').
   sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, updated_at) VALUES (?, 'pro', ?)").run(owner.boardId, Date.now());
   assert.equal((await boardPlanOverview(db, owner.boardId)).plan.id, "pro");
   // 0055 tier = 'premium' takes precedence over legacy plan_id = 'pro'.
   sqlite.prepare("UPDATE board_plan SET tier = 'premium' WHERE board_id = ?").run(owner.boardId);
   assert.equal((await boardPlanOverview(db, owner.boardId)).plan.id, "premium");
+  // 0073 plan_tier = 'apex' takes precedence over legacy tier = 'premium' and plan_id = 'pro'.
+  sqlite.prepare("UPDATE board_plan SET plan_tier = 'apex' WHERE board_id = ?").run(owner.boardId);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).plan.id, "apex");
   assert.throws(
     () => sqlite.prepare("INSERT INTO board_ai_usage(board_id, month, used_count, updated_at) VALUES (?, ?, ?, ?)").run(owner.boardId, "2026-13", 1, Date.now()),
     /CHECK/,
@@ -685,9 +729,11 @@ test("プラン別リアルタイム音声上限ポリシーと重み付き AI �
   assert.deepEqual(liveVoicePlanPolicy.free, { maxDurationSec: 60, aiCallCost: 2 });
   assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 120, aiCallCost: 2 });
   assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 180, aiCallCost: 2 });
+  assert.deepEqual(liveVoicePlanPolicy.apex, { maxDurationSec: 180, aiCallCost: 2 });
   assert.deepEqual(resolveLiveVoicePolicy("free"), { maxDurationSec: 60, aiCallCost: 2 });
   assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 120, aiCallCost: 2 });
   assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 180, aiCallCost: 2 });
+  assert.deepEqual(resolveLiveVoicePolicy("apex"), { maxDurationSec: 180, aiCallCost: 2 });
   assert.deepEqual(resolveLiveVoicePolicy("unknown"), { maxDurationSec: 60, aiCallCost: 2 });
 
   const { db } = setup();

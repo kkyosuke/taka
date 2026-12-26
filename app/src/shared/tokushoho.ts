@@ -6,7 +6,7 @@ import { formatPlanPriceYen, hasPlanDiscount, planList } from "./plans.ts";
 export const TOKUSHOHO_CONTACT_URL =
   "https://kyosuke.dev/about?service=taka#contact";
 
-export const TOKUSHOHO_UPDATED_ON = "2026-12-25";
+export const TOKUSHOHO_UPDATED_ON = "2026-12-26";
 
 export const REFUND_POLICY_ANCHOR = "refund-policy";
 
