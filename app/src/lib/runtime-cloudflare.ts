@@ -1,3 +1,4 @@
+import "server-only";
 import type { AttachmentBucket } from "@/server/attachments/storage";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { workerAdvisor } from "@/server/intake-runner/gemini-gateway";
@@ -5,7 +6,8 @@ import type { LiveGatewayEnv } from "@/server/live/gateway";
 import { cloudflareMailer } from "@/server/cloudflare-mail";
 import type { D1Database, R2Bucket, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
-import { createAppDatabase, createAuthAdapter } from "@/server/db";
+import { createAppDatabase } from "@/server/db";
+import { createAuthAdapter } from "@/server/db/auth-adapter";
 import { verificationEmail } from "@/server/verification-email";
 import { authSettings } from "./auth-settings";
 import { parseSemverTag } from "../../scripts/deployment-release.mjs";

@@ -28,7 +28,7 @@ import {
   resolveAgentTaskAccess,
   resolveProjectAccess,
 } from "./access.ts";
-import type { Actor } from "./identity.ts";
+import type { Actor } from "../actor.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
 // The last version across all scopes and hooks is the cheap invalidation signal for MCP.

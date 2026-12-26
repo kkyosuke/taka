@@ -7,7 +7,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import { jstDate } from "../schedules/clock.ts";
 import { consentStatus } from "../legal.ts";
-import { catalog } from "../../ui/companions.ts";
+import { catalog } from "../../shared/companions.ts";
 import { resolveProjectAccess } from "./access.ts";
 import {
   boardTools,

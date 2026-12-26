@@ -9,7 +9,7 @@ import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { projectMember, projectMemberPreference } from "../db/schema/sharing.ts";
 import { task } from "../db/schema/task.ts";
-import type { Actor } from "./identity.ts";
+import type { Actor } from "../actor.ts";
 
 export type SharedProjectAccess = Readonly<{
   projectId: string;

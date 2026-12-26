@@ -6,8 +6,8 @@ import { boardRelease } from "./board-version.mjs";
 import { launchImages } from "./launch-images.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { catalog, landscapes } from "../src/ui/companions.ts";
-import { homeScreen } from "../src/ui/home-screen.ts";
+import { catalog, landscapes } from "../src/shared/companions.ts";
+import { homeScreen } from "../src/shared/home-screen.ts";
 import {
   copyFile,
   mkdir,

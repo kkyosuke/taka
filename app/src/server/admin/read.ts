@@ -28,7 +28,7 @@ import {
 } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
 import { bad, missing, value } from "../tasks/validation.ts";
-import { loginId } from "../../lib/login-id.ts";
+import { loginId } from "../../shared/login-id.ts";
 import { people } from "./service.ts";
 
 export async function publicNews(db: TaskDatabase, now = new Date()) {

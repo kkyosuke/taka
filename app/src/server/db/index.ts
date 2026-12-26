@@ -1,5 +1,4 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
 import { authSchema } from "./schema/auth.ts";
 import * as board from "./schema/board.ts";
@@ -36,7 +35,3 @@ export function createAppDatabase(binding: D1Database) {
 }
 
 export type AppDatabase = ReturnType<typeof createAppDatabase>;
-
-export function createAuthAdapter(db: AppDatabase) {
-  return drizzleAdapter(db, { provider: "sqlite", schema: authSchema });
-}

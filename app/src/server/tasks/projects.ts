@@ -1,4 +1,4 @@
-import { projectInstructionLimit } from "@taka/mcp/instructions";
+import { projectInstructionLimit } from "@taka/mcp/instruction-hooks";
 import { canManageProject } from "../../shared/sharing.ts";
 import { projectInstructionText, projectInstructionVersion, recordProjectInstructions } from "./instructions.ts";
 import { Buffer } from "node:buffer";
@@ -14,7 +14,7 @@ import {
   resolveAssignableProjectAgent,
   resolveProjectAccess,
 } from "./access.ts";
-import type { Actor } from "./identity.ts";
+import type { Actor } from "../actor.ts";
 import {
   bad,
   fields,
