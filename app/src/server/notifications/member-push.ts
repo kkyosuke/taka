@@ -292,7 +292,12 @@ function eligibleMemberPush(
     );
 }
 
-export async function claimMemberPush(db: TaskDatabase, { job, userId }: Pending, now: number) {
+export async function claimMemberPush(
+  db: TaskDatabase,
+  { job, userId }: Pending,
+  now: number,
+  onSkip?: () => void,
+) {
   const same = and(eq(queue.id, job.id), eq(queue.endpoint, job.endpoint), eq(queue.userId, userId));
   const due = and(same, eq(queue.attempts, job.attempts), lte(queue.nextAt, now));
   const valid = eligibleMemberPush(
@@ -327,7 +332,8 @@ export async function claimMemberPush(db: TaskDatabase, { job, userId }: Pending
             ),
         )
       : undefined;
-  await db.update(queue).set({ nextAt: null }).where(and(due, notSnoozed));
+  const [cleared] = await db.update(queue).set({ nextAt: null }).where(and(due, notSnoozed)).returning({ id: queue.id });
+  if (cleared) onSkip?.();
 }
 
 export async function takeMemberPushNotice(

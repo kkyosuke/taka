@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { priorities } from "@taka/mcp/task-values";
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
@@ -9,6 +9,12 @@ export type TaskDatabase = Pick<
   SqliteRemoteDatabase,
   "select" | "update" | "insert" | "delete" | "batch"
 >;
+
+// Keeps D1 bind-parameter counts O(1) regardless of dynamic ID list length.
+export function inJsonArray(col: SQLWrapper, values: readonly string[]): SQL {
+  if (!values.length) return sql`1 = 0`;
+  return sql`${col} IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
+}
 
 export function activeAgentsOnBoard(boardId: string) {
   return and(eq(agent.boardId, boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId));

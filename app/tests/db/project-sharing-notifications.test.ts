@@ -6,7 +6,7 @@ import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import type { GatewayRun } from "../../src/server/intake-runner/gemini-gateway.ts";
 import { deliverPending, type Mail } from "../../src/server/notifications/delivery.ts";
-import { takeMemberPushNotice } from "../../src/server/notifications/member-push.ts";
+import { pendingMemberPush, takeMemberPushNotice } from "../../src/server/notifications/member-push.ts";
 import {
   setChannelPreference,
   setPreference,
@@ -513,6 +513,8 @@ test("マルチ Web Push 配信: プロジェクト別オフ、スヌーズ尊�
   const t0 = Date.now() + 5_000;
   // Editor snoozes the question until t0 + 1h
   await snoozeQuestion(db, userEditor, { questionId: qRes.latestEventId, until: t0 + 3600_000 });
+  const pendingBeforeFlush = await pendingMemberPush(db, t0);
+  assert.equal(pendingBeforeFlush.some((row) => row.userId === userEditor.userId), false);
   const pushCounts = await flushPush(t0);
   assert.equal(pushCounts.skipped, 0);
   assert.deepEqual(hits.sort(), [endpoints.u1, endpoints.u3].sort());

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, gt, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -13,7 +13,7 @@ import {
   type ScheduleChange,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
-import { activeAgentOnBoard, activeAgentsOnBoard, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
@@ -88,7 +88,7 @@ export function scheduleHistoriesQuery(
         isNull(userRestriction.userId),
         "before" in scope
           ? and(
-              scope.ids ? inArray(schedule.id, scope.ids) : eq(schedule.id, scope.id!),
+              scope.ids ? inJsonArray(schedule.id, scope.ids) : eq(schedule.id, scope.id!),
               lt(scheduleRevision.effectiveAt, scope.before),
             )
           : and(
@@ -115,9 +115,9 @@ export function sharedScheduleHistoriesQuery(
     .where(
       and(
         isNull(userRestriction.userId),
-        inArray(schedule.boardId, boardIds),
+        inJsonArray(schedule.boardId, boardIds),
         // Only fetch schedules whose latest revision currently belongs to a joined shared project.
-        sql`(SELECT sr2.project_id FROM schedule_revision sr2 WHERE sr2.schedule_id = ${schedule.id} ORDER BY sr2.effective_at DESC LIMIT 1) IN (${sql.join(projectIds.map((id) => sql`${id}`), sql`,`)})`,
+        sql`(SELECT sr2.project_id FROM schedule_revision sr2 WHERE sr2.schedule_id = ${schedule.id} ORDER BY sr2.effective_at DESC LIMIT 1) IN (SELECT value FROM json_each(${JSON.stringify(projectIds)}))`,
       ),
     )
     .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
@@ -493,6 +493,7 @@ function children(
   end: number,
   now: Date,
   sweeping = false,
+  resuming = false,
 ) {
   return occurrences(revisions, start, end).map(({ at, revision: r }) => {
     const slotMonth = jstMonthBounds(new Date(at));
@@ -510,6 +511,13 @@ function children(
       : sql<string>`${randomUUID()}`;
     const restrictedGuard = sweeping
       ? sql`EXISTS (SELECT 1 FROM user_restriction x JOIN board b ON b.owner_id = x.user_id WHERE b.id = ${r.boardId}) OR `
+      : sql``;
+    const existingCountedSql = resuming
+      ? sql`AND (
+          existing.cancelled_at IS NOT NULL
+          OR existing.owner_completed_at IS NOT NULL
+          OR EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = existing.id)
+        )`
       : sql``;
     const targetOwner = r.assigneeKind === "owner";
     const targetMemberId = targetOwner ? (r.assigneeUserId ?? null) : null;
@@ -599,6 +607,7 @@ function children(
                 SELECT 1 FROM task AS existing
                 WHERE existing.schedule_id = ${r.scheduleId}
                   AND existing.scheduled_at = ${at}
+                  ${existingCountedSql}
               ) OR ${limitSql} IS NULL OR ${countSql} < ${limitSql})`,
             ),
           ),
@@ -914,9 +923,138 @@ export async function saveSchedule(
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
     ...timing,
   };
+  const resuming = Boolean(edit && !prior!.enabled && revision.enabled);
+  const serialBlockSql =
+    edit &&
+    revision.enabled &&
+    assigneeKind === "agent" &&
+    effectiveWorkflow?.overlap === "serial"
+      ? sql`EXISTS (
+          SELECT 1
+          FROM task t
+          WHERE t.board_id = ${boardId}
+            AND t.schedule_id = ${id}
+            AND t.cancelled_at IS NULL
+            AND t.owner_completed_at IS NOT NULL
+            AND t.scheduled_at < ${now.getTime()}
+            AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+            AND t.revision_at = (
+              SELECT r.effective_at
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at <= t.scheduled_at
+              ORDER BY r.effective_at DESC
+              LIMIT 1
+            )
+            AND EXISTS (
+              SELECT 1
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at = t.revision_at
+                AND r.enabled = 1
+            )
+        )`
+      : undefined;
+  const serialDeadlockError = () =>
+    new TaskError(
+      409,
+      "完了済みの人担当回が残っている直列定期タスクは、そのまま AI 担当へ切り替えられません。実行順を「並行」に変更するか、新しい定期予定を作成してください。",
+    );
+  if (serialBlockSql) {
+    const [blocked] = await db
+      .select({ ok: sql<number>`1` })
+      .from(board)
+      .where(and(eq(board.id, boardId), serialBlockSql))
+      .limit(1);
+    if (blocked) throw serialDeadlockError();
+  }
+  const serialGuard = serialBlockSql ? sql`NOT (${serialBlockSql})` : undefined;
+
+  const revivableDates = resuming
+    ? await db
+        .select({ scheduledAt: task.scheduledAt })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, boardId),
+            eq(task.scheduleId, id),
+            isNull(task.cancelledAt),
+            isNull(task.ownerCompletedAt),
+            lt(task.scheduledAt, now),
+            sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id})`,
+            sql`${task.revisionAt} = (
+              SELECT r.effective_at
+              FROM schedule_revision r
+              WHERE r.schedule_id = ${task.scheduleId}
+                AND r.effective_at <= ${task.scheduledAt}
+              ORDER BY r.effective_at DESC
+              LIMIT 1
+            )`,
+            sql`EXISTS (
+              SELECT 1
+              FROM schedule_revision r
+              WHERE r.schedule_id = ${task.scheduleId}
+                AND r.effective_at = ${task.revisionAt}
+                AND r.enabled = 1
+            )`,
+          ),
+        )
+    : [];
+  const revivableMonths = new Map<string, { startMs: number; endMs: number }>();
+  for (const row of revivableDates) {
+    if (!row.scheduledAt) continue;
+    const bounds = jstMonthBounds(row.scheduledAt);
+    revivableMonths.set(bounds.month, { startMs: bounds.startMs, endMs: bounds.endMs });
+  }
+  const resumeQuotaGuards = [...revivableMonths.values()].map(({ startMs, endMs }) => {
+    const limitSql = boardPlanLimitSql(boardId, "monthlyScheduledTasksLimit");
+    const countSql = monthlyScheduledTaskCountSql(boardId, startMs, endMs);
+    const revivableInMonthSql = sql`(
+      SELECT count(*)
+      FROM task t
+      WHERE t.board_id = ${boardId}
+        AND t.schedule_id = ${id}
+        AND t.cancelled_at IS NULL
+        AND t.owner_completed_at IS NULL
+        AND t.scheduled_at >= ${startMs}
+        AND t.scheduled_at < ${Math.min(endMs, now.getTime())}
+        AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+        AND t.revision_at = (
+          SELECT r.effective_at
+          FROM schedule_revision r
+          WHERE r.schedule_id = t.schedule_id
+            AND r.effective_at <= t.scheduled_at
+          ORDER BY r.effective_at DESC
+          LIMIT 1
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM schedule_revision r
+          WHERE r.schedule_id = t.schedule_id
+            AND r.effective_at = t.revision_at
+            AND r.enabled = 1
+        )
+    )`;
+    return sql`(${limitSql} IS NULL OR ${countSql} + ${revivableInMonthSql} <= ${limitSql})`;
+  });
+  const resumeQuotaGuard = resumeQuotaGuards.length ? and(...resumeQuotaGuards) : undefined;
+  const resumeQuotaError = () =>
+    new TaskError(
+      429,
+      "現在のプランでは今月の定期タスク自動作成数の上限に達しているため再開できません。不要な予定を整理するか、プラン画面からプランを変更してください。",
+    );
+  if (resumeQuotaGuard) {
+    const [allowed] = await db
+      .select({ ok: sql<number>`1` })
+      .from(board)
+      .where(and(eq(board.id, boardId), resumeQuotaGuard))
+      .limit(1);
+    if (!allowed) throw resumeQuotaError();
+  }
+
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
-  const slots = children(db, history, now.getTime(), end, now);
+  const slots = children(db, history, now.getTime(), end, now, false, resuming);
   const sharedGuard = sharedAgentAccess
     ? proxyAgentActiveSql(
         effectiveAgentId!,
@@ -940,7 +1078,14 @@ export async function saveSchedule(
       : override?.assigneeKind === "agent" && override.agentGuardSql
         ? override.agentGuardSql
         : undefined;
-  const writeGuard = and(sharedGuard, assigneeGuard, delegationGuard, stepGuard);
+  const writeGuard = and(
+    sharedGuard,
+    assigneeGuard,
+    delegationGuard,
+    stepGuard,
+    serialGuard,
+    resumeQuotaGuard,
+  );
   // Recheck the version (and live shared edit role / assignable member / proxy agent) inside the batch.
   // On mismatch the append-only trigger or NOT NULL constraint rolls back the revision and all its children.
   const append = db.insert(scheduleRevision).values({
@@ -1008,6 +1153,22 @@ export async function saveSchedule(
       if (assigneeGuard && assigneeUserId) {
         const assignable = await resolveAssignableUser(db, boardId, projectId, assigneeUserId);
         if (!assignable) forbidden();
+      }
+      if (serialBlockSql) {
+        const [blocked] = await db
+          .select({ ok: sql<number>`1` })
+          .from(board)
+          .where(and(eq(board.id, boardId), serialBlockSql))
+          .limit(1);
+        if (blocked) throw serialDeadlockError();
+      }
+      if (resumeQuotaGuard) {
+        const [allowed] = await db
+          .select({ ok: sql<number>`1` })
+          .from(board)
+          .where(and(eq(board.id, boardId), resumeQuotaGuard))
+          .limit(1);
+        if (!allowed) throw resumeQuotaError();
       }
       conflict();
     }
@@ -1300,28 +1461,6 @@ export async function manageSchedule(
       }
       target = { assigneeKind: "agent", assigneeAgentId: id, assigneeUserId: null, changedBy: prior.changedBy };
     }
-    const nextOverlap = input.workflow ? input.workflow.overlap : prior.workflow?.overlap;
-    if (prior.assigneeKind === "owner" && target.assigneeKind === "agent" && nextOverlap === "serial") {
-      const [blockingOwnerRun] = await db
-        .select({ id: task.id })
-        .from(task)
-        .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
-        .where(
-          and(
-            eq(task.boardId, targetBoardId),
-            eq(task.scheduleId, input.schedule_id),
-            isNotNull(task.ownerCompletedAt),
-            sql`${task.scheduledAt} <= ${now.getTime()}`,
-          ),
-        )
-        .limit(1);
-      if (blockingOwnerRun) {
-        throw new TaskError(
-          409,
-          "完了済みの人担当回が残っている直列定期タスクは、そのまま AI 担当へ切り替えられません。実行順を「並行」に変更するか、新しい定期予定を作成してください。",
-        );
-      }
-    }
     const saved = await saveSchedule(
       db,
       sharedProjectScope ? { boardId: targetBoardId, userId: actor.userId } : actor,
@@ -1460,7 +1599,7 @@ export async function scheduleCalendar(
         active: sql<number>`CASE WHEN ${agent.disabledAt} IS NULL AND ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("agent_active"),
       })
       .from(agent)
-      .where(inArray(agent.boardId, boardIds));
+      .where(inJsonArray(agent.boardId, boardIds));
     const agentNames = new Map(agentRows.map((a) => [a.id, a.name]));
     const activeAgents = new Map(
       agentRows
@@ -1489,7 +1628,7 @@ export async function scheduleCalendar(
       .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
       .where(
         and(
-          inArray(task.scheduleId, scheduleIds),
+          inJsonArray(task.scheduleId, scheduleIds),
           gte(task.scheduledAt, new Date(rangeStart)),
           lt(task.scheduledAt, new Date(rangeEnd)),
         ),

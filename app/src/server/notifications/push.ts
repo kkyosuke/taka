@@ -295,16 +295,19 @@ async function deliverNotices<T extends { job: { endpoint: string; attempts: num
   { db, now, credentials, jwtCache, origin, send, counts }: PushBatch,
   queue: typeof schedulePush | typeof eventPush | typeof memberPushDelivery,
   pending: (db: TaskDatabase, now: number) => Promise<T[]>,
-  claim: (db: TaskDatabase, notice: T, now: number) => Promise<SQL | undefined>,
+  claim: (db: TaskDatabase, notice: T, now: number, onSkip?: () => void) => Promise<SQL | undefined>,
 ) {
   const notices = await pending(db, now);
   if (!notices.length) return;
   const signingKeys = await credentials();
   for (const notice of notices) {
     const { job, userId } = notice;
-    const claimed = await claim(db, notice, now);
+    let skipped = false;
+    const claimed = await claim(db, notice, now, () => {
+      skipped = true;
+    });
     if (!claimed) {
-      counts.skipped++;
+      if (skipped) counts.skipped++;
       continue;
     }
     const status = await transmit(target(job.endpoint), signingKeys, origin, send, jwtCache);

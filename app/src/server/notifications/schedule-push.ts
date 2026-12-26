@@ -91,7 +91,12 @@ export async function pendingSchedulePush(db: TaskDatabase, now: number) {
 
 type Pending = Awaited<ReturnType<typeof pendingSchedulePush>>[number];
 
-export async function claimSchedulePush(db: TaskDatabase, { job, userId }: Pending, now: number) {
+export async function claimSchedulePush(
+  db: TaskDatabase,
+  { job, userId }: Pending,
+  now: number,
+  onSkip?: () => void,
+) {
   const same = and(eq(queue.taskId, job.taskId), eq(queue.endpoint, job.endpoint));
   const due = and(same, eq(queue.attempts, job.attempts), lte(queue.nextAt, now));
   // Recheck the task and current subscription in the reservation itself.
@@ -106,7 +111,8 @@ export async function claimSchedulePush(db: TaskDatabase, { job, userId }: Pendi
       .returning({ id: queue.taskId });
     if (claimed) return and(same, eq(queue.attempts, job.attempts + 1));
   }
-  await db.update(queue).set({ nextAt: null }).where(due);
+  const [cleared] = await db.update(queue).set({ nextAt: null }).where(due).returning({ id: queue.taskId });
+  if (cleared) onSkip?.();
 }
 
 // Push providers receive an empty signal. Only the signed-in owner on that

@@ -182,6 +182,9 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
                   )
                 : undefined,
               resolvedTarget?.guardSql,
+              !shared && resolvedTarget?.isProxy
+                ? sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${taskAccess.boardId} AND t.project_id = ${taskAccess.projectId!})`
+                : undefined,
             ),
           ),
       )
@@ -357,10 +360,11 @@ export async function decideWork(
         decision === "approve"
           ? sql`(${proposal.targetId} IS NULL OR EXISTS (
               SELECT 1 FROM agent a
+              JOIN task t ON t.id = ${proposal.taskId} AND t.board_id = ${taskAccess.boardId}
               WHERE a.id = ${proposal.targetId}
                 AND a.board_id = ${taskAccess.boardId}
                 AND a.disabled_at IS NULL
-                AND ${proxyRowValidSql("a", sql`${taskAccess.boardId}`, sql`${taskAccess.projectId}`)}
+                AND ${proxyRowValidSql("a", sql`t.board_id`, sql`t.project_id`)}
             ))`
           : undefined,
       ),

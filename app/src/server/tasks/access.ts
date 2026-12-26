@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AgentIconPresetId } from "../../shared/agent-icons.ts";
 import { memberDisplayName, type ProjectAccessRole, type ProjectMemberRole } from "../../shared/sharing.ts";
-import type { TaskDatabase } from "../db/queries.ts";
+import { inJsonArray, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -261,8 +261,8 @@ export function accessibleTaskPredicate(
   const boardIds = [...new Set([actor.boardId, ...shared.map((s) => s.boardId)])];
   const projectIds = shared.map((s) => s.projectId);
   return and(
-    inArray(task.boardId, boardIds),
-    or(eq(task.boardId, actor.boardId), inArray(task.projectId, projectIds)),
+    inJsonArray(task.boardId, boardIds),
+    or(eq(task.boardId, actor.boardId), inJsonArray(task.projectId, projectIds)),
   )!;
 }
 
@@ -459,7 +459,7 @@ export async function listAssignableMembersByProject(
       })
       .from(user)
       .leftJoin(userRestriction, eq(userRestriction.userId, user.id))
-      .where(and(inArray(user.id, ownerIds), isNull(userRestriction.userId))),
+      .where(and(inJsonArray(user.id, ownerIds), isNull(userRestriction.userId))),
     db
       .select({
         projectId: projectMember.projectId,
@@ -473,8 +473,8 @@ export async function listAssignableMembersByProject(
       .leftJoin(userRestriction, eq(userRestriction.userId, projectMember.userId))
       .where(
         and(
-          inArray(projectMember.boardId, boardIds),
-          inArray(projectMember.projectId, projectIds),
+          inJsonArray(projectMember.boardId, boardIds),
+          inJsonArray(projectMember.projectId, projectIds),
           inArray(projectMember.role, ["admin", "editor"]),
           isNull(userRestriction.userId),
         ),
@@ -524,7 +524,7 @@ export async function resolveUserDisplayNames(
   const rows = await db
     .select({ id: user.id, name: user.name, email: user.email })
     .from(user)
-    .where(inArray(user.id, unique));
+    .where(inJsonArray(user.id, unique));
   return new Map(rows.map((r) => [r.id, memberDisplayName(r.name, r.email, "メンバー")]));
 }
 
@@ -1006,8 +1006,8 @@ export async function listAssignableAgentsByProject(
     .leftJoin(userRestriction, eq(userRestriction.userId, projectMember.userId))
     .where(
       and(
-        inArray(projectMember.boardId, boardIds),
-        inArray(projectMember.projectId, projectIds),
+        inJsonArray(projectMember.boardId, boardIds),
+        inJsonArray(projectMember.projectId, projectIds),
         inArray(projectMember.role, ["admin", "editor"]),
         isNull(userRestriction.userId),
       ),
@@ -1124,6 +1124,6 @@ export function proxyAgentsForBoardsQuery(db: TaskDatabase, boardIds: readonly s
       active: sql<number>`CASE WHEN ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("proxy_active"),
     })
     .from(agent)
-    .where(and(inArray(agent.boardId, [...boardIds]), isNotNull(agent.sourceAgentId)))
+    .where(and(inJsonArray(agent.boardId, boardIds), isNotNull(agent.sourceAgentId)))
     .orderBy(asc(agent.createdAt), asc(agent.id));
 }
