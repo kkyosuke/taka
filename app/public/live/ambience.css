@@ -308,7 +308,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         --choice-ink:#c8dcf8; --choice-soft:#172b4d; --choice-edge:#2c4670; --choice-active:#1f3d6c;
       }
       & .review-decision__choices label:not(:has(input:checked, input:disabled)):hover { background:#1f3761; }
-      & .review-decision__choices label:has(input:is([value="request_changes"],[value="deny"],[value="reject"])) {
+      & .review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {
         --choice-ink:#ffd494; --choice-soft:#2c2218; --choice-edge:#6c4c29; --choice-active:#493115;
       }
       & .review-decision__choices label:has(input:is([value="approve"],[value="allow"])) {
@@ -561,7 +561,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .review-decision__choices label {
         --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
       }
-      & .review-decision__choices label:has([value="request_changes"],[value="deny"],[value="reject"]) {
+      & .review-decision__choices label:has([value="request_changes"],[value="deny"]) {
         --choice-ink:#ffcc90; --choice-soft:#392d25; --choice-active:#5a3e25; --choice-edge:#8a6643;
       }
       & .review-decision__choices label:has([value="approve"],[value="allow"]) {

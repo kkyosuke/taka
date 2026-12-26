@@ -1539,7 +1539,7 @@ taka-install {
 .review-decision__choices label:hover {
   background: #ffffff;
 }
-.review-decision__choices label:has(input:is([value="request_changes"],[value="deny"],[value="reject"])) {
+.review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {
   --choice-ink: #8a470c;
   --choice-soft: #fff8ef;
   --choice-edge: #efd7b8;
@@ -3568,9 +3568,6 @@ dialog.instruction-learning-dialog::backdrop {
   color: var(--soft, #506586);
   overflow-wrap: anywhere;
 }
-.instruction-learning-dialog .review-decision {
-  margin-top: 2px;
-}
 .instruction-learning-dialog .learning-dialog-error {
   flex: none;
   margin: 10px 0 0;
@@ -3590,10 +3587,7 @@ dialog.instruction-learning-dialog::backdrop {
   border-top: 1px solid var(--edge, #e3ecfa);
 }
 .instruction-learning-dialog .learning-dialog-actions.learning-dialog-actions--decision {
-  display: grid;
-  grid-template-columns: minmax(112px, auto) minmax(168px, auto);
-  justify-content: end;
-  gap: 10px;
+  display: block;
 }
 .instruction-learning-dialog .learning-dialog-actions button {
   min-height: 44px;
@@ -3602,53 +3596,57 @@ dialog.instruction-learning-dialog::backdrop {
   font-size: 14px;
   font-weight: 700;
 }
-.instruction-learning-dialog .learning-btn-cancel {
-  height: 48px;
-  min-height: 44px;
-  border-radius: 14px;
-  background: #eef3fb;
-  color: #2f496f;
-  border: 1px solid #d5e1f3;
-  font-size: 14.5px;
-  font-weight: 650;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+.instruction-learning-dialog .review-decision__choices--buttons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  box-sizing: border-box;
 }
-.instruction-learning-dialog .learning-btn-cancel:enabled:hover {
-  background: #e3ecfa;
-  border-color: #b8cdeb;
-}
-.instruction-learning-dialog .learning-btn-submit {
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn {
+  --choice-ink: #384e6d;
+  --choice-soft: #ffffffc9;
+  --choice-edge: transparent;
+  --choice-active: #dce8fa;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 48px;
-  min-height: 44px;
-  border-radius: 14px;
-  background-color: #1b4ec4;
-  background-image: linear-gradient(135deg, #2b63dc, #1b4ec4);
-  color: #ffffff;
-  box-shadow: 0 3px 10px rgba(27, 78, 196, 0.24);
-  font-size: 15px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--choice-edge);
+  border-radius: 10px;
+  background: var(--choice-soft);
+  color: var(--choice-ink);
+  font-size: 14px;
   font-weight: 700;
-  transition: background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
 }
-.instruction-learning-dialog .learning-btn-submit svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: none;
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {
+  --choice-ink: #8a470c;
+  --choice-soft: #fff8ef;
+  --choice-edge: #efd7b8;
+  --choice-active: #ffe4c2;
 }
-.instruction-learning-dialog .learning-btn-submit:disabled:not([data-busy="true"]) {
-  background-color: #4671bf;
-  background-image: none;
-  color: #ffffff;
-  box-shadow: none;
-  opacity: 0.68;
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="approve"] {
+  --choice-ink: #146342;
+  --choice-soft: #f2fbf6;
+  --choice-edge: #bfe0cd;
+  --choice-active: #d3f2df;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn:enabled:is(:hover, :active) {
+  background: var(--choice-active);
+  border-color: var(--choice-ink);
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-busy="true"] {
+  background: var(--choice-active);
+  border-color: var(--choice-ink);
+  box-shadow: inset 0 0 0 1px var(--choice-ink), 0 2px 6px rgba(15, 37, 78, 0.08);
+  opacity: 1;
+  cursor: progress;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .instruction-learning-dialog .learning-btn-primary {
   background: #204bc4;
@@ -3689,60 +3687,29 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   background: rgba(245, 158, 11, 0.2);
   color: #fde68a;
 }
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-hint,
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision legend {
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-hint {
   color: #b8cbe8;
 }
 body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices {
   background: #0f1f3a;
   border-color: #2f466d;
 }
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices label {
-  --choice-ink: #c8dcf8;
-  --choice-soft: #172b4d;
-  --choice-edge: #2c4670;
-  --choice-active: #1f3d6c;
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices label:not(:has(input:checked, input:disabled)):hover {
-  background: #1f3761;
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices label:has(input:is([value="request_changes"],[value="deny"],[value="reject"])) {
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {
   --choice-ink: #ffd494;
   --choice-soft: #2c2218;
   --choice-edge: #6c4c29;
   --choice-active: #493115;
 }
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices label:has(input:is([value="approve"],[value="allow"])) {
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="approve"] {
   --choice-ink: #7ee8be;
   --choice-soft: #122e2a;
   --choice-edge: #265e53;
   --choice-active: #15473c;
 }
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices label:has(input:checked) {
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-busy="true"] {
   background: var(--choice-active);
+  border-color: var(--choice-ink);
   box-shadow: inset 0 0 0 1px var(--choice-ink), 0 2px 8px rgba(4, 12, 28, 0.38);
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-btn-cancel {
-  background: #1b3155;
-  color: #dbeaff;
-  border-color: #355484;
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-btn-cancel:enabled:hover {
-  background: #244171;
-  border-color: #4b71ad;
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-btn-submit {
-  background-color: #2056cf;
-  background-image: linear-gradient(135deg, #3570ec, #2056cf);
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(8, 26, 72, 0.42);
-}
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-btn-submit:disabled:not([data-busy="true"]) {
-  background-color: #233b64;
-  background-image: none;
-  color: #c8dcf8;
-  box-shadow: none;
-  opacity: 1;
 }
 body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-error {
   color: #fca5a5;
@@ -3758,16 +3725,11 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   dialog.instruction-learning-dialog {
     padding: 16px;
   }
-  .instruction-learning-dialog .learning-dialog-actions {
+  .instruction-learning-dialog .learning-dialog-actions:not(.learning-dialog-actions--decision) {
     flex-direction: column;
   }
   .instruction-learning-dialog .learning-dialog-actions button {
     width: 100%;
-  }
-  .instruction-learning-dialog .learning-dialog-actions.learning-dialog-actions--decision {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
-    justify-content: stretch;
-    gap: 8px;
   }
 }
 

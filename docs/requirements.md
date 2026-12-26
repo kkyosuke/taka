@@ -865,5 +865,5 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 
 ### 「AIへの指示の修正方針」承認・否認 UI と処理中ローディングのタスク統一
 
-- お知らせから開く「AIへの指示の修正方針」モーダル（`#instruction-learning-dialog`）の未処理方針（`pending`）では、タスク画面（Todo・タスク詳細）と同じ `<fieldset class="review-decision">`／`.review-decision__choices` 2 択ラジオトグル（「却下」アンバー系／「承認」グリーン系、各 44px 以上・キーボード矢印操作対応・ライト／ダーク両配色対応）と、選択に応じて文言が切り替わる送信ボタン（未選択時は「送信」無効、「却下」選択で「却下する」、「承認」選択で「承認する」）で操作する。プラン非対象またはアーカイブ済みプロジェクトでは「承認」ラジオのみ無効化し「却下」は実行できる。
-- 初期読み込み時は共通スケルトン `window.takaLoading.dialogBody(..., "learning")`（`.taka-sk-dialog--learning`）で 2 択トグルとボタン枠を含む骨格を表示する。承認・却下・確認済み・取り消し・タスク返信／完了送信の処理中は、タスク画面と共通の `window.takaLoading.setButtonBusy`（`.taka-busy-btn[data-busy="true"]`）で幅・高さを変えずに中央スピナーを表示し（CLS < 0.001）、処理中はフォーム操作・閉じる・Esc キャンセルを抑止しつつ支援技術へ `sr-only` `role="status"` で進行を通知する。エラー時はボタンと既存 `aria-label` を元に戻し、編集中の修正方針と選択中の判断を保持したまま再試行できる。
+- お知らせから開く「AIへの指示の修正方針」モーダル（`#instruction-learning-dialog`）の未処理方針（`pending`）では、タスク画面の承認・否認 UI と同じ `.review-decision__choices` 配色・レイアウトによる「却下」（アンバー系）と「承認」（グリーン系）の 2 つの直接操作ボタン（`.review-decision__choices--buttons`／各 46px 以上・ライト／ダーク両配色対応）のみをフッターに配置し、1 タップで承認・却下を実行できる（閉じる操作はヘッダーの `×` ボタンおよび `Esc`）。プラン非対象またはアーカイブ済みプロジェクトでは「承認」ボタンのみ無効化し「却下」は実行できる。
+- 初期読み込み時は共通スケルトン `window.takaLoading.dialogBody(..., "learning")`（`.taka-sk-dialog--learning`）で本文と 2 ボタン枠を含む骨格を表示する。承認・却下・確認済み・取り消し・タスク返信／完了送信の処理中は、タスク画面と共通の `window.takaLoading.setButtonBusy`（`.taka-busy-btn[data-busy="true"]`）で幅・高さを変えずに押下したボタンの中央へスピナーを表示し（CLS < 0.001）、処理中は他ボタン・テキストエリア・閉じる・Esc キャンセルを抑止しつつ支援技術へ `sr-only` `role="status"` で進行を通知する。エラー時はボタンと既存 `aria-label` を元に戻し、編集中の修正方針を保持したまま再試行できる。

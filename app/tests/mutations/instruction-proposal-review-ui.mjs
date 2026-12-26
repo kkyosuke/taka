@@ -10,13 +10,13 @@ export default {
   cases: [
     [
       "liveModel",
-      'const decisions = { reject: "却下", approve: "承認" };',
-      'const decisions = { approve: "承認" };',
+      'choices.className = "review-decision__choices review-decision__choices--buttons";',
+      'choices.className = "learning-old-choices";',
     ],
     [
       "liveModel",
-      'choices.className = "review-decision";',
-      'choices.className = "learning-old-choices";',
+      'approveBtn.disabled = approveBlocked;',
+      'approveBtn.disabled = false;',
     ],
     [
       "liveModel",
@@ -25,8 +25,13 @@ export default {
     ],
     [
       "liveModel",
-      'setButtonLoading(submitBtn, isBusy, busyLabel);',
-      'submitBtn.disabled = isBusy;',
+      'setBusy(true, approveBtn, busyLabel);',
+      'approveBtn.disabled = true;',
+    ],
+    [
+      "liveModel",
+      'setBusy(true, rejectBtn, busyLabel);',
+      'rejectBtn.disabled = true;',
     ],
     [
       "liveModel",
@@ -45,8 +50,8 @@ export default {
     ],
     [
       "boardCss",
-      '.review-decision__choices label:has(input:is([value="request_changes"],[value="deny"],[value="reject"])) {',
-      '.review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {',
+      '.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {\n  --choice-ink: #8a470c;',
+      '.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {\n  --choice-ink: #111111;',
     ],
     [
       "ambienceCss",

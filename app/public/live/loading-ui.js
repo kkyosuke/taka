@@ -162,8 +162,7 @@
         ${bar("94%", 12)}
         ${bar("80%", 12)}
         ${bar("100%", 108, "taka-sk--rect")}
-        <div class="taka-sk-dialog-choices">${bar("100%", 44, "taka-sk--rect")}${bar("100%", 44, "taka-sk--rect")}</div>
-        <div class="taka-sk-row-between">${bar("34%", 44, "taka-sk--rect")}${bar("56%", 44, "taka-sk--rect taka-sk--strong")}</div>
+        <div class="taka-sk-dialog-choices">${bar("100%", 46, "taka-sk--rect")}${bar("100%", 46, "taka-sk--rect taka-sk--strong")}</div>
       </div>`;
     } else {
       inner = `<div class="taka-sk-dialog" aria-hidden="true">
