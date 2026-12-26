@@ -226,4 +226,17 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
     html.includes('<a href="https://taka.kyosuke.dev/tokushoho#refund-policy">返金ポリシー</a>'),
     "Missing footer link to /tokushoho#refund-policy",
   );
+
+  // Project sharing & member AI collaboration highlights on landing page.
+  assert.ok(html.includes("複数 AI とメンバーでプロジェクト共有"), "Missing project sharing feature heading");
+  assert.ok(html.includes("メール招待・リンク共有で必要なプロジェクトだけ協働"), "Missing project sharing use case 05");
+  assert.ok(html.includes("各自の Codex や Claude を共有プロジェクトへ持ち寄る"), "Missing member AI use case 06");
+  assert.ok(
+    html.includes("ボード全体および参加中の共有プロジェクト（役割に応じた範囲）"),
+    "Missing shared-project OAuth scope disclosure",
+  );
+  assert.ok(
+    html.includes("プロジェクト単位の共有とメンバー AI 連携に対応しました"),
+    "Missing project sharing news announcement",
+  );
 });

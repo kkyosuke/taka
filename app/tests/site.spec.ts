@@ -308,8 +308,8 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
     ).toBe(true);
   }
 
-  // 3. Use cases (4 scenarios).
-  await expect(page.locator("#cases .case-card")).toHaveCount(4);
+  // 3. Use cases (6 scenarios, 3 balanced 2-column rows).
+  await expect(page.locator("#cases .case-card")).toHaveCount(6);
 
   // 4. Direct /#mcp hash automatically activates API-key client tab.
   await page.goto("/#mcp");
@@ -997,5 +997,43 @@ test("サーバーエラー時に日本語の500ページを表示し、内部�
     ).toBeVisible();
   } finally {
     toggleLegalTable(false);
+  }
+});
+
+test("公開トップページはプロジェクト共有の機能・事例・MCP範囲を PC とスマホで崩れなく表示する", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.locator("#features").getByRole("heading", { name: "複数 AI とメンバーでプロジェクト共有" }),
+  ).toBeVisible();
+  await expect(page.locator("#cases .case-card")).toHaveCount(6);
+  await expect(
+    page.locator("#cases").getByRole("heading", { name: "メール招待・リンク共有で必要なプロジェクトだけ協働" }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#cases").getByRole("heading", { name: "各自の Codex や Claude を共有プロジェクトへ持ち寄る" }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#mcp").getByText(/ボード全体および参加中の共有プロジェクト（役割に応じた範囲）/),
+  ).toBeVisible();
+
+  for (const [width, height] of [
+    [1280, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (process.env.TAKA_SCREENSHOTS) {
+      await page.locator("#features").screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/site-features-${width}.png`,
+      });
+      await page.locator("#cases").screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/site-cases-${width}.png`,
+      });
+      await page.locator("#plugins").screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/site-plugins-${width}.png`,
+      });
+    }
   }
 });

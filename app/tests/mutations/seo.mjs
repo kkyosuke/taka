@@ -25,5 +25,10 @@ export default {
     ["siteHtml", "id=\"refund-policy\"", "id=\"missing-refund\""],
     ["siteHtml", "原則返金不可", "全額返金保証"],
     ["siteHtml", "<a href=\"https://taka.kyosuke.dev/tokushoho#refund-policy\">返金ポリシーの詳細</a>", "<a href=\"https://taka.kyosuke.dev/tokushoho\">返金ポリシーの詳細</a>"],
+    ["siteHtml", "複数 AI とメンバーでプロジェクト共有", "複数 AI で同じボードを共有"],
+    ["siteHtml", "メール招待・リンク共有で必要なプロジェクトだけ協働", ""],
+    ["siteHtml", "各自の Codex や Claude を共有プロジェクトへ持ち寄る", ""],
+    ["siteHtml", "ボード全体および参加中の共有プロジェクト（役割に応じた範囲）", "ボード全体"],
+    ["siteHtml", "プロジェクト単位の共有とメンバー AI 連携に対応しました", ""],
   ],
 };

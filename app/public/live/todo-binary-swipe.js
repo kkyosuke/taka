@@ -73,24 +73,6 @@
       stamp.className = "todo-swipe-stamp";
       stamp.setAttribute("aria-hidden", "true");
       article.prepend(stamp);
-
-      const cue = document.createElement("div");
-      cue.className = "todo-binary-cue";
-      cue.setAttribute("aria-hidden", "true");
-      const leftCue = document.createElement("span");
-      leftCue.className = `todo-binary-cue__side todo-binary-cue__left is-${spec.left.tone}`;
-      leftCue.textContent = "← " + spec.left.label;
-      const midCue = document.createElement("span");
-      midCue.className = "todo-binary-cue__mid";
-      midCue.textContent = "スワイプで判断";
-      const rightCue = document.createElement("span");
-      rightCue.className = `todo-binary-cue__side todo-binary-cue__right is-${spec.right.tone}`;
-      rightCue.textContent = spec.right.label + " →";
-      cue.append(leftCue, midCue, rightCue);
-
-      const form = article.querySelector("form.reply");
-      if (form) form.before(cue);
-      else article.append(cue);
     });
   }
 

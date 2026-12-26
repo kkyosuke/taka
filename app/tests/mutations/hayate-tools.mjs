@@ -28,5 +28,6 @@ export default {
     ["diagnostic", "answer: tool.message, view", "view"],
     ["images", "raw.length > maxImages", "false"],
     ["images", "fields(image, \"mimeType\", \"data\");", ""],
+    ["hayatePrompt", "プロジェクト単位の共有は「ボード管理 → プロジェクト管理」の「共有」からメール招待または招待リンクで行え", ""],
   ],
 };

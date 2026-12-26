@@ -63,7 +63,13 @@ export default async function Authorize({
       })
       .from(agent)
       .leftJoin(agentIcon, eq(agentIcon.agentId, agent.id))
-      .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt)))
+      .where(
+        and(
+          eq(agent.boardId, owner.boardId),
+          isNull(agent.disabledAt),
+          isNull(agent.sourceAgentId),
+        ),
+      )
       .orderBy(asc(agent.createdAt), asc(agent.id)),
     getBoardPlan(db, owner.boardId),
   ]);
@@ -111,7 +117,7 @@ export default async function Authorize({
         </p>
       </div>
       <p>
-        許可すると、ボード全体のタスク・会話・成果物の閲覧、タスクの登録と更新、定期タスクの操作ができます。人としての返信や設定変更はできません。プロジェクトの作成・編集は、ボード所有者がこの AI に個別に許可した場合のみ可能です。
+        許可すると、ボード全体および参加中の共有プロジェクト（役割に応じた範囲）のタスク・会話・成果物の閲覧、タスクの登録と更新、定期タスクの操作ができます。人としての返信や設定変更はできません。プロジェクトの作成・編集や指示の更新は、ボード所有者がこの AI に個別に許可した場合のみ可能です（共有プロジェクトでは管理者役割も必要）。
       </p>
       <form method="post" action="/oauth/consent">
         <input type="hidden" name="query" value={query} />
