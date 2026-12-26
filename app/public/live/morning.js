@@ -1,3 +1,9 @@
+function morningIcon(path) {
+  return typeof icon === "function"
+    ? icon(path)
+    : `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+}
+
 function morningText(data) {
   const groups = hayateGroups(data);
   const scheduled = groups["今日の定期タスク"];
@@ -12,9 +18,7 @@ function morningText(data) {
   }
   const done = groups["昨夜の完了"], decisions = groups["判断待ち"], idle = groups["AIの停滞"];
   const sunPath = "M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z";
-  const sunIcon = typeof icon === "function"
-    ? icon(sunPath)
-    : `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${sunPath}"/></svg>`;
+  const sunIcon = morningIcon(sunPath);
   return `<div class="morning-head">
       <span class="notice-kind morning" data-notice-type="morning">${sunIcon}<span>朝の報告</span></span>
       <strong>おはようございます！</strong>
@@ -46,9 +50,11 @@ function showMorning(data, refreshNotices) {
   const html = morningText(data);
   if (panel.lastReport === html) return;
   panel.lastReport = html;
-  panel.innerHTML =
-    html +
-    '<div class="morning-actions"><button type="button" data-morning-radio>耳で聴く</button><button type="button" data-morning-dismiss>確認済みにする</button></div>';
+  panel.innerHTML = html + `
+    <div class="morning-actions">
+      <button type="button" data-morning-radio>${morningIcon("M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3M4 13h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2z")}耳で聴く</button>
+      <button type="button" data-morning-dismiss>${morningIcon("M5 12l4 4L19 6")}確認済みにする</button>
+    </div>`;
   panel.querySelector("[data-morning-radio]").onclick = () => {
     const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;
     window.takaRadioMode?.open(fresh);
