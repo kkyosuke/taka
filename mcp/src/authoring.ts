@@ -29,14 +29,18 @@ const reportFields = z.strictObject({
 });
 export const reportSchema = reportFields.refine((value) => reportText(value).length <= 5000, "報告全体が長すぎます。詳細やリンクを短くしてください。");
 
-export const briefSchema = z.strictObject({
+const briefFields = z.strictObject({
   goal: short("目的", 100),
   work: short("作業", 160),
   done: short("完了条件", 100),
 });
+export const briefSchema = briefFields.refine(
+  (value) => briefText(value).length <= 10000,
+  "内容全体が長すぎます。各項目を短くしてください。",
+);
 
 export type StructuredReport = z.infer<typeof reportFields>;
-export type StructuredBrief = z.infer<typeof briefSchema>;
+export type StructuredBrief = z.infer<typeof briefFields>;
 
 // Carry forward previous review links only when links is omitted (not explicitly cleared with []).
 export function inheritReportLinks(

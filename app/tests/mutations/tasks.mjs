@@ -3,8 +3,10 @@ export default {
     "diagnostic": "src/server/tasks/ask.ts",
     "identity": "src/server/tasks/identity.ts",
     "service": "src/server/tasks/service.ts",
+    "validation": "src/server/tasks/validation.ts",
   },
   cases: [
+    ["validation", "if (hasUnsafeUrlChar(text) || !/^https:\\/\\/[^\\s\\\\/?#]/.test(text))", "if (false)"],
     ["diagnostic", "if (input.consent !== true)", "if (false)"],
     ["identity", "eq(board.ownerId, userId), isNull(userRestriction.userId)", "isNull(userRestriction.userId)"],
     ["identity", "and(target, notExists(work))", "target"],

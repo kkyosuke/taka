@@ -142,8 +142,13 @@ function plan(values: {
     change.dependencyIds = values.dependency_ids;
   return change;
 }
-const projectName = z.string().max(48).trim().min(1).regex(/^[^\0]+$/);
-const projectColor = z.string().regex(/^#[0-9a-f]{6}$/i).describe("例: #205bda");
+const projectName = z
+  .string()
+  .max(48)
+  .trim()
+  .min(1)
+  .refine((v) => !v.includes("\0"), "プロジェクト名に無効な文字が含まれています。");
+const projectColor = z.string().regex(/^#[0-9a-fA-F]{6}$/).describe("例: #205bda");
 const description = z.string().max(10000);
 const version = z
   .number()
@@ -708,8 +713,19 @@ export function createServer(tasks: TaskOperations) {
         summary: message.optional(),
         report: reportSchema.optional(),
         artifact_url: z
-          .url({ protocol: /^https$/ })
+          .string()
           .max(2048)
+          .refine((v) => {
+            const u = URL.parse(v);
+            return Boolean(
+              u &&
+                !u.username &&
+                !u.password &&
+                /^[a-z][a-z0-9+.-]*:\/\/[^\s\\/?#]/i.test(v) &&
+                !hasUnsafeUrlChar(v),
+            );
+          }, "認証情報・空白を含まない https:// のURLを指定してください。")
+          .pipe(z.url({ protocol: /^https$/ }))
           .optional(),
       }).refine((x) => Boolean(x.summary) !== Boolean(x.report), "summary または report のどちらか一方を指定してください。")
         .refine((x) => !x.report || !x.artifact_url, "report を使う場合は成果物を report.links に入れてください。"),
@@ -765,6 +781,15 @@ export function createServer(tasks: TaskOperations) {
   return server;
 }
 
+function hasUnsafeUrlChar(text: string) {
+  if (/[\s\\]/.test(text)) return true;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 // Only a single artifact submission can exceed the normal JSON-RPC limit.
 const MAX_RPC_BYTES = 128 * 1024;
 const MAX_ARTIFACT_RPC_BYTES = 768 * 1024;
@@ -773,7 +798,13 @@ const MAX_ARTIFACT_RPC_BYTES = 768 * 1024;
 async function readRpc(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) return;
-  const tooLarge = () => new Response(null, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+  const noStore = { "Cache-Control": "private, no-store" };
+  const tooLarge = () => new Response(null, { status: 413, headers: noStore });
+  const invalidRequest = () =>
+    Response.json(
+      { jsonrpc: "2.0", error: { code: -32600, message: "Invalid Request" }, id: null },
+      { status: 400, headers: noStore },
+    );
   const parts: Uint8Array[] = [];
   let length = 0;
   try {
@@ -791,11 +822,42 @@ async function readRpc(request: Request) {
     reader.releaseLock();
   }
   const body = Buffer.concat(parts, length);
-  if (length > MAX_RPC_BYTES) {
+  let parsed: unknown;
+  let parsedOk = false;
+  if (length > 0) {
     try {
-      const rpc = JSON.parse(body.toString("utf8"));
-      if (rpc?.method !== "tools/call" || rpc.params?.name !== "submit_artifact") return tooLarge();
-    } catch { return tooLarge(); }
+      parsed = JSON.parse(body.toString("utf8"));
+      parsedOk = true;
+    } catch {
+      if (length > MAX_RPC_BYTES) return tooLarge();
+    }
+  }
+  if (length > MAX_RPC_BYTES) {
+    const rpc = parsed as { method?: unknown; params?: { name?: unknown } } | null;
+    if (
+      !parsedOk ||
+      Array.isArray(parsed) ||
+      rpc?.method !== "tools/call" ||
+      rpc.params?.name !== "submit_artifact"
+    )
+      return tooLarge();
+  }
+  if (parsedOk && Array.isArray(parsed)) {
+    if (parsed.length === 0) return invalidRequest();
+    const ids = new Set<string>();
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === "object" &&
+        "method" in item &&
+        "id" in item &&
+        item.id !== undefined
+      ) {
+        const key = `${typeof item.id}:${String(item.id)}`;
+        if (ids.has(key)) return invalidRequest();
+        ids.add(key);
+      }
+    }
   }
   return new Request(request.url, { method: request.method, headers: request.headers, body: new Uint8Array(body) });
 }
