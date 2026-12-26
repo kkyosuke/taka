@@ -48,11 +48,31 @@
     return false;
   }
 
+  let sharedMobile = null;
+  let sharedReduced = null;
+  const activeSheets = new Set();
+
+  function getMediaQueries() {
+    if (!sharedMobile) {
+      sharedMobile = matchMedia("(max-width: 800px)");
+      sharedReduced = matchMedia("(prefers-reduced-motion: reduce)");
+      sharedMobile.addEventListener("change", () => {
+        for (const entry of Array.from(activeSheets)) {
+          if (!entry.dialog.isConnected) {
+            activeSheets.delete(entry);
+            continue;
+          }
+          entry.syncHandle();
+        }
+      });
+    }
+    return { mobile: sharedMobile, reduced: sharedReduced };
+  }
+
   function attachSheetBehavior(dialog) {
     if (!isEligibleSheet(dialog) || dialog.dataset.sheetBound) return;
     dialog.dataset.sheetBound = "true";
-    const mobile = matchMedia("(max-width: 800px)");
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const { mobile, reduced } = getMediaQueries();
 
     function syncHandle() {
       const active = mobile.matches && dialog.open;
@@ -133,9 +153,15 @@
       }
     });
 
+    const entry = { dialog, syncHandle };
+    activeSheets.add(entry);
     dialog.addEventListener("pointercancel", clearDrag);
-    dialog.addEventListener("close", syncHandle);
-    mobile.addEventListener("change", syncHandle);
+    dialog.addEventListener("close", () => {
+      syncHandle();
+      queueMicrotask(() => {
+        if (!dialog.isConnected) activeSheets.delete(entry);
+      });
+    });
     syncHandle();
   }
 

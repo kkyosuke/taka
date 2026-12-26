@@ -59,20 +59,31 @@
 
   let activeDialog = null;
   let wakeLock = null;
+  let wakeLockSeq = 0;
   let clockTimer = null;
   let dismissedInSession = false;
 
   async function acquireWakeLock() {
     if (typeof navigator === "undefined" || !navigator.wakeLock?.request) return;
     if (typeof document !== "undefined" && document.hidden) return;
+    const seq = ++wakeLockSeq;
     try {
-      wakeLock = await navigator.wakeLock.request("screen");
+      const sentinel = await navigator.wakeLock.request("screen");
+      if (seq !== wakeLockSeq || !activeDialog?.open || (typeof document !== "undefined" && document.hidden)) {
+        await sentinel.release?.().catch(() => {});
+        return;
+      }
+      if (wakeLock && wakeLock !== sentinel) {
+        await wakeLock.release?.().catch(() => {});
+      }
+      wakeLock = sentinel;
     } catch {
-      wakeLock = null;
+      if (seq === wakeLockSeq) wakeLock = null;
     }
   }
 
   async function releaseWakeLock() {
+    wakeLockSeq++;
     const current = wakeLock;
     wakeLock = null;
     if (!current) return;

@@ -219,6 +219,8 @@ async function setupPush(panel, title) {
         const result = await liveBoard.api("push/test", "POST", { endpoint: subscription.endpoint });
         if (!result.enabled) {
           enabled = false;
+          await subscription?.unsubscribe?.().catch(() => {});
+          subscription = null;
           note.textContent = "登録が失効しました。もう一度通知をオンにしてください。";
         } else {
           note.textContent = "配信サービスが受け付けました。この端末の通知を確認してください。";

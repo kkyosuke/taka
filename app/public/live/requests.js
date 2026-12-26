@@ -41,6 +41,7 @@ async function seedRequestDraft(draft) {
     await Promise.resolve(liveBoard.initialRead()).catch(() => {});
   }
   if (liveBoard.overview()) liveBoard.edit();
+  else pendingIntakeDraft = null;
 }
 if (typeof window !== "undefined") window.takaSeedRequestDraft = seedRequestDraft;
 
@@ -351,6 +352,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     window.addEventListener("popstate", leave);
     editor.onclose = () => {
       window.removeEventListener("popstate", leave);
+      drawing?.dispose?.();
       editor.remove();
     };
   }

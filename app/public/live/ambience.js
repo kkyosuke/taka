@@ -103,7 +103,9 @@
   }
   let previewTimer = null;
   let speakingPreview = false;
+  let previewToken = 0;
   function stopVoicePreview() {
+    previewToken++;
     clearTimeout(previewTimer);
     previewTimer = null;
     speakingPreview = false;
@@ -148,6 +150,7 @@
         return;
       }
       stopVoicePreview();
+      const token = ++previewToken;
       speakingPreview = true;
       previewVoiceBtn.setAttribute("aria-pressed", "true");
       const btnLabel = previewVoiceBtn.querySelector("span");
@@ -159,7 +162,7 @@
         utterance.pitch = voice.previewPitch;
         utterance.rate = voice.previewRate;
         const finish = () => {
-          if (!speakingPreview) return;
+          if (!speakingPreview || token !== previewToken) return;
           stopVoicePreview();
           if (status) status.textContent = `${choice.name}（${voice.label}）の試聴が完了しました。`;
         };

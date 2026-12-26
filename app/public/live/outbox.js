@@ -47,6 +47,9 @@
     };
   }
 
+  let clearGeneration = 0;
+  const clearGenerationsByKey = new Map();
+
   function createOutboxStore(storage, boardId) {
     const key = storageKey(boardId);
 
@@ -94,6 +97,7 @@
     }
 
     function clear() {
+      clearGenerationsByKey.set(key, (clearGenerationsByKey.get(key) || 0) + 1);
       if (!storage) return;
       try {
         storage.removeItem(key);
@@ -103,12 +107,18 @@
     }
 
     async function flush(sender) {
+      const startClearGen = clearGeneration;
+      const startKeyGen = clearGenerationsByKey.get(key) || 0;
       const list = read();
       if (!list.length) return { sent: 0, remaining: 0, failed: 0 };
+      const snapshotIds = new Set(list.map((entry) => entry.id));
       let sent = 0;
       let failed = 0;
       const remaining = [];
       for (let i = 0; i < list.length; i++) {
+        if (clearGeneration !== startClearGen || (clearGenerationsByKey.get(key) || 0) !== startKeyGen) {
+          return { sent, remaining: read().length, failed };
+        }
         const item = list[i];
         try {
           await sender(item);
@@ -127,8 +137,16 @@
           }
         }
       }
-      write(remaining);
-      return { sent, remaining: remaining.length, failed };
+      if (clearGeneration !== startClearGen || (clearGenerationsByKey.get(key) || 0) !== startKeyGen) {
+        return { sent, remaining: read().length, failed };
+      }
+      const latest = read();
+      const latestIds = new Set(latest.map((entry) => entry.id));
+      const kept = remaining.filter((entry) => latestIds.has(entry.id));
+      const appended = latest.filter((entry) => !snapshotIds.has(entry.id));
+      const merged = [...kept, ...appended].slice(0, MAX_ITEMS);
+      write(merged);
+      return { sent, remaining: merged.length, failed };
     }
 
     return { read, enqueue, remove, clear, flush };
@@ -211,12 +229,12 @@
         await board.syncAfterSave?.();
         window.takaPulse?.("sent");
       }
-      renderBanner();
       return result;
     } finally {
       flushing = false;
       window.takaLoading?.setButtonBusy(retryBtn, false, "再送しています…");
       if (clearBtn) clearBtn.disabled = false;
+      renderBanner();
     }
   }
 
@@ -227,6 +245,7 @@
   }
 
   function clearAllOutboxes(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    clearGeneration++;
     if (!storage) return;
     try {
       const keys = [];

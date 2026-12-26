@@ -1698,7 +1698,13 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (!hasDraft()) return close();
     event.preventDefault();
     event.stopPropagation();
-    requestDismiss(() => { close(); link.click(); });
+    const href = link.getAttribute("href");
+    requestDismiss(() => {
+      close();
+      if (!href) return;
+      if (href.startsWith("#")) location.hash = href;
+      else location.assign(href);
+    });
   });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   let normalHeight = 0, lastWidth = 0, restGap, viewportFrame = 0;

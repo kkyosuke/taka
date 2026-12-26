@@ -103,7 +103,7 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
   }
   function render(day, data) {
     const overview = liveBoard.overview();
-    const schedules = new Map(overview.schedules.map(s => [s.id, s]));
+    const schedules = new Map((overview?.schedules ?? []).map(s => [s.id, s]));
     const items = d => hayateDayItems(data, d, schedules, projectId);
     const nav = document.createElement("div");
     nav.className = "hayate-week-nav";
@@ -132,7 +132,7 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
     const edit = plan => editPlan(plan, calendar.seedRuleForDate(day), { projectId, onSaved: () => load(day) });
     for (const item of items(day)) {
       const plan = schedules.get(item.scheduleId);
-      const task = item.taskId && overview.tasks.find(t => t.id === item.taskId);
+      const task = item.taskId && (overview?.tasks ?? []).find(t => t.id === item.taskId);
       const entry = document.createElement("div");
       entry.className = "hayate-appointment";
       const label = document.createElement("b");
@@ -146,7 +146,7 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
       root.append(entry);
     }
     if (!items(day).length) root.append("この日の定期予定はありません。");
-    if (!projectId || overview.projects.some(p => p.id === projectId && p.canEditTasks !== false))
+    if (!projectId || (overview?.projects ?? []).some(p => p.id === projectId && p.canEditTasks !== false))
       root.append(button("定期予定を追加", () => edit(null)));
   }
   load(date);
