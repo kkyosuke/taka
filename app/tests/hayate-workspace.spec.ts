@@ -59,3 +59,52 @@ for (const width of [390, 1280]) {
     expect(sent).toHaveLength(1);
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`相談対象を保持し、送信失敗からの再試行、履歴からの切替と解除ができる ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { api } = await setup(page, "focus-" + width);
+    const a = await api("", { title: "見積書を作成" }, 201);
+    const b = await api("", { title: "納品日を確認" }, 201);
+    const sent = await stubHayate(page, q => q === "一覧" ? call("search_tasks", {}) : { text: "まだ未着手です。" });
+    await page.goto("/app");
+    const chat = await openHayate(page, false);
+    const field = chat.locator(".ask-message textarea");
+    const submit = async (text: string) => {
+      await field.fill(text);
+      await field.press("Control+Enter");
+    };
+    await submit("一覧");
+    const pin = chat.locator(".hayate-context-inline [data-pinned]");
+    const panel = chat.locator(".hayate-workspace[open]");
+    await chat.locator(".hayate-result").filter({ hasText: "見積書" }).click();
+    await expect(panel).toContainText("最新の経過");
+    if (width < 960) await panel.getByText("チャットに戻る").click();
+    await expect(pin).toContainText("見積書");
+    await expect(chat.getByRole("button", { name: "質問する", exact: true })).toBeDisabled();
+    expect(sent).toHaveLength(1);
+    await field.fill("これどうなってる？");
+    await capture(page, "selection-" + width);
+    await page.route("**/api/tasks/ask", route => route.fulfill({ status: 503 }), { times: 1 });
+    await field.press("Control+Enter");
+    await expect(chat.locator(".hayate-answer")).toContainText("もう一度");
+    await expect(pin).toHaveCount(1);
+    await field.press("Control+Enter");
+    await expect(chat.locator(".hayate-answer")).toHaveText("まだ未着手です。");
+    await submit("この件の担当は？");
+    await expect(chat.locator(".hayate-answer")).toHaveText("まだ未着手です。");
+    for (const turn of sent.slice(1)) expect(turn).toMatchObject({ contexts: [{ kind: "task", taskId: a.id }] });
+    expect(sent).toHaveLength(3);
+    await chat.locator(".hayate-chat-history .hayate-result").filter({ hasText: "納品日" }).click();
+    await expect(panel).toContainText("納品日");
+    await panel.getByText("チャットに戻る").click();
+    await expect(pin).toHaveCount(1);
+    await submit("こっちは？");
+    await expect(chat.locator(".hayate-answer")).toHaveText("まだ未着手です。");
+    expect(sent.at(-1)).toMatchObject({ contexts: [{ kind: "task", taskId: b.id }] });
+    await pin.locator(".hayate-ctx-remove").click();
+    await submit("ありがとう");
+    await expect(chat.locator(".hayate-answer")).toHaveText("まだ未着手です。");
+    expect(sent.at(-1)).not.toHaveProperty("contexts");
+  });
+}

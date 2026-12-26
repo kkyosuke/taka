@@ -1406,3 +1406,12 @@ nav .home-icon.asking .ask-ring { display:block; }
     position:absolute; inset:0 0 0 auto; width:var(--pane); height:100%; z-index:10; box-shadow:-8px 0 32px #142c5226;
   }
 }
+
+.hayate-ask :is(.hayate-answer,.hayate-chat-reply) a.hayate-result[aria-current] {
+  border-color:var(--accent,#2454b6); box-shadow:inset 3px 0 var(--accent,#2454b6);
+}
+.hayate-ask .hayate-ctx-chip[data-pinned] .hayate-ctx-remove {
+  width:40px; min-width:40px; height:40px;
+}
+/* Keep a full line available for the question even with a long task name. */
+.hayate-ask .ask-message:has(.hayate-ctx-chip[data-pinned]) textarea { flex-basis:100%; }
