@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url";
 export async function notify(env, send = fetch) {
   if (!/^[0-9]+$/.test(env.GITHUB_RUN_ID)) throw Error("Invalid run");
   const job = env.FAILED_JOB;
-  if (!["verify", "release_head", "dev", "prd"].includes(job)) throw Error("Invalid stage");
+  if (!["verify", "release_head", "releasable", "release_tag", "dev", "prd"].includes(job))
+    throw Error("Invalid stage");
   const url = "https://github.com/kkyosuke/taka/actions/runs/" + env.GITHUB_RUN_ID;
   const text = "TAKA のリリースに失敗しました（" + job + "） " + url;
   console.error("::error title=TAKA release::" + text);

@@ -94,6 +94,15 @@ test("Webhook は任意。URL と応答を公開せずリダイレクトを拒�
   await assert.rejects(notify({ ...options, TAKA_DEPLOY_ALERT_WEBHOOK: "https://example.test" }, send));
   assert.equal(sent.length, 1);
   assert.doesNotMatch(JSON.stringify([sent, messages]), /hooks\.slack|sensitive-detail/);
+
+  const ciFailedJob = parse(readFileSync("../.github/workflows/ci.yml", "utf8"))
+    .jobs.release_failure.steps.at(-1).env.FAILED_JOB;
+  const ciStages = [...new Set([...ciFailedJob.matchAll(/'([a-z_]+)'/g)].map(m => m[1]))].filter(s => s !== "failure");
+  assert.deepEqual(ciStages.sort(), ["dev", "prd", "releasable", "release_head", "release_tag", "verify"]);
+  for (const stage of ciStages) {
+    await assert.doesNotReject(notify({ GITHUB_RUN_ID: "456", FAILED_JOB: stage }, send));
+  }
+  await assert.rejects(notify({ GITHUB_RUN_ID: "456", FAILED_JOB: "unknown" }, send), { message: "Invalid stage" });
 });
 
 test("保護設定の監査は main/verify、v* タグの releasable 保護、dev/prd 環境制限を確認する", () => {
