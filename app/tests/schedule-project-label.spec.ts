@@ -73,4 +73,34 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
   await expect(full).toHaveText(longName);
   expect(await full.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await page.goto("/app#schedules");
+  await page.getByRole("button", { name: "カレンダー表示" }).click();
+  const tomorrow = new Date(Date.now() + (9 + 24) * 3600000).toISOString().slice(0, 10);
+  await page.locator('[data-cal-zoom="day"]').click();
+  await page.locator('[data-cal-shift="1"]').click();
+  await expect(page.locator(`.sched-cal-week-day[data-date="${tomorrow}"]`)).toHaveAttribute("aria-pressed", "true");
+  const event = page.locator(".sched-cal-event", { hasText: withProject });
+  await expect(event.locator(".project-label img")).toBeVisible();
+  await expect(event.locator(".project-label")).toHaveText(name);
+  for (const part of [".sched-cal-event__assignee", ".project-label"]) {
+    expect(await event.locator(part).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  const stock = page.locator(".sched-cal-event", { hasText: "商品の在庫を集計" });
+  const label = stock.locator(".project-label");
+  await expect(label).toHaveText(longName);
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  expect(await label.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await stock.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await capture(page, "schedule-calendar-day-dark-320");
+  await seedDisplay(page, { theme: "light" });
+  await page.setViewportSize({ width: 390, height: 1080 });
+  await page.reload();
+  await page.locator('[data-cal-zoom="day"]').click();
+  await page.locator('[data-cal-shift="1"]').click();
+  await page.locator('[data-cal-zoom="month"]').click();
+  await expect(event.locator(".project-label img")).toBeVisible();
+  await expect(label).toHaveText(longName);
+  await capture(page, "schedule-calendar-projects-390");
 });

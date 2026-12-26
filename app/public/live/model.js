@@ -309,6 +309,7 @@ window.takaBoard = (() => {
         : "";
       return `<span class="project-label">${image}${escapeHtml(name)}${sharedBadge}</span>`;
     };
+    window.takaScheduleCalendar?.setProjectLabel(projectLabel);
     const formatAgentLabel = (a, sharedFallback = false) => {
       if (a.proxyProjectId) {
         if (a.proxyUserId && a.proxyUserId === data.currentUserId) return `${a.name}（自分のAI）`;

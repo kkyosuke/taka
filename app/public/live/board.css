@@ -6053,6 +6053,10 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   margin-bottom: 8px;
 }
 .sched-cal-hourly-pill {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  white-space: nowrap;
   min-height: 30px;
   padding: 4px 11px;
   border-radius: 999px;
@@ -6126,12 +6130,54 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   white-space: nowrap;
 }
 .sched-cal-event__meta {
+  display: flex;
+  align-items: center;
+  min-height: 1.5em;
   font-size: 11.5px;
   line-height: 1.25;
   color: var(--soft, #586f8f);
+}
+.sched-cal-hourly-pill > span:first-child,
+.sched-cal-event__assignee {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sched-calendar [data-cal-project] {
+  display: contents;
+}
+.sched-calendar .project-label {
+  margin-left: 6px;
+  padding: 0 5px;
+  line-height: 1.5;
+  font-weight: 650;
+}
+.sched-cal-hourly-pill .project-label {
+  flex: none;
+  max-width: 30%;
+}
+.sched-cal-event__meta .project-label {
+  max-width: 60%;
+}
+@media (max-width: 360px) {
+  .sched-cal-tl-slot .sched-cal-event__meta:has([data-cal-project]) {
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 3em;
+  }
+  .sched-cal-tl-slot .sched-cal-event__assignee,
+  .sched-cal-tl-slot .project-label {
+    max-width: 100%;
+    margin-left: 0;
+  }
+}
+.sched-calendar .project-label img {
+  width: 1em;
+  height: 1em;
+}
+/* Regular rows already show the shared status at the right. */
+.sched-cal-event .project-shared-badge {
+  display: none;
 }
 .sched-cal-event__badge {
   padding: 2px 7px;
@@ -6233,7 +6279,8 @@ body:has(> #mobile-sky[data-light="night"]) {
   & .sched-cal-day-strip { border-bottom-color: #2a436b; }
   & .sched-cal-event { background: transparent; border-bottom-color: #273f66; }
   & .sched-cal-event:hover { background: rgba(147, 197, 253, 0.08); }
-  & .sched-cal-event__badge { background: #1f3761; color: #bfdbfe; }
+  & .sched-cal-event__badge,
+  & .sched-calendar .project-label { background: #1f3761; color: #bfdbfe; }
   & .sched-cal-hourly-pill { background: rgba(96, 165, 250, 0.16); border-color: rgba(147, 197, 253, 0.32); color: #bfdbfe; }
   & .sched-cal-tl-line { background: #29426a; }
 }
