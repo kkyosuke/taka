@@ -19,6 +19,14 @@ import {
   handleLiveWebSocket,
   hasMeaningfulLiveServerActivity,
   LIVE_CLIENT_MAX_MESSAGE_BYTES,
+  LIVE_MAX_CLIENT_BYTES_PER_SEC,
+  LIVE_MAX_CLIENT_TEXT_TURNS,
+  LIVE_MAX_CLIENT_TOTAL_BYTES,
+  LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION,
+  LIVE_MAX_PENDING_BLOBS,
+  LIVE_MAX_SESSION_TOTAL_TOKENS,
+  LIVE_MAX_TOOL_CALLS_PER_BATCH,
+  LIVE_MAX_TOOL_CALLS_PER_SESSION,
   liveWsPath,
   parseLiveClientMessage,
   type LiveRelayEnv,
@@ -1084,4 +1092,292 @@ test("hayate-live.js のオーブ判定・サブプロトコル生成・背景�
   assert.equal(mod.liveStateLabel("muted", "ナギ"), "マイクをミュート中");
   assert.equal(mod.formatLiveElapsed(0), "00:00");
   assert.equal(mod.formatLiveElapsed(185), "03:05");
+});
+
+test("bridgeLiveSession はツール回数・送信帯域・テキストターン・Blobキュー・トークン上限・上流送信失敗を強制遮断する", async () => {
+  // Default hard-limit constants match the specification.
+  assert.equal(LIVE_MAX_TOOL_CALLS_PER_SESSION, 8);
+  assert.equal(LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION, 2);
+  assert.equal(LIVE_MAX_TOOL_CALLS_PER_BATCH, 4);
+  assert.equal(LIVE_MAX_CLIENT_BYTES_PER_SEC, 65_536);
+  assert.equal(LIVE_MAX_CLIENT_TOTAL_BYTES, 10 * 1024 * 1024);
+  assert.equal(LIVE_MAX_CLIENT_TEXT_TURNS, 20);
+  assert.equal(LIVE_MAX_PENDING_BLOBS, 8);
+  assert.equal(LIVE_MAX_SESSION_TOTAL_TOKENS, 120_000);
+
+  const baseTicket = {
+    sid: "sid-hard",
+    uid: "u",
+    bid: "b-1",
+    cid: "hayate",
+    vp: "Puck",
+    gh: true,
+    exp: Date.now() + 60_000,
+  };
+  const allToolsProfile = { ...selectHayateTools(), allows: () => true };
+  type ToolResult = Awaited<ReturnType<ReturnType<typeof boardTools>>>;
+  const fakeToolOk = { data: { ok: true } } as unknown as ToolResult;
+
+  // 1) Batch cap, per-session tool cap, and per-session GitHub tool cap.
+  const toolClient = makeFakeSocket();
+  const toolUpstream = makeFakeSocket();
+  const executed: string[] = [];
+  const toolSession = bridgeLiveSession({
+    client: toolClient,
+    upstream: toolUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: allToolsProfile,
+    executeTool: async (call) => {
+      executed.push(call.name ?? "");
+      return fakeToolOk;
+    },
+    limits: {
+      maxToolCallsPerBatch: 2,
+      maxToolCallsPerSession: 3,
+      maxGithubToolCallsPerSession: 1,
+    },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+  });
+  toolUpstream.emitMessage({ setupComplete: {} });
+  // Batch of 3 calls -> only first 2 execute, 3rd returns tool_limit_exceeded.
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [
+        { id: "b1", name: "list_github_reviews", args: {} },
+        { id: "b2", name: "list_github_reviews", args: {} },
+        { id: "b3", name: "search_tasks", args: {} },
+      ],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const batchResp1 = toolUpstream.sent.filter((f) => "toolResponse" in f).at(-1) as {
+    toolResponse: { functionResponses: { id: string; response: Record<string, unknown> }[] };
+  };
+  assert.deepEqual(executed, ["list_github_reviews"]);
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[0].response, { ok: true });
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[1].response, { error: "tool_limit_exceeded" });
+  assert.deepEqual(batchResp1.toolResponse.functionResponses[2].response, { error: "tool_limit_exceeded" });
+
+  // Next 2 batches reach session cap = 3 (total executed: 1 github + 2 search_tasks, 4th rejected).
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [
+        { id: "s1", name: "search_tasks", args: {} },
+        { id: "s2", name: "search_tasks", args: {} },
+      ],
+    },
+  });
+  toolUpstream.emitMessage({
+    toolCall: {
+      functionCalls: [{ id: "s3", name: "search_tasks", args: {} }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(executed.length, 3);
+  const batchRespLast = toolUpstream.sent.filter((f) => "toolResponse" in f).at(-1) as {
+    toolResponse: { functionResponses: { id: string; response: Record<string, unknown> }[] };
+  };
+  assert.deepEqual(batchRespLast.toolResponse.functionResponses[0].response, { error: "tool_limit_exceeded" });
+  toolSession.close();
+
+  // 2) Token ceiling: exact boundary stays open, +1 triggers token_limit close.
+  const tokClient = makeFakeSocket();
+  const tokUpstream = makeFakeSocket();
+  let tokOutcome = "";
+  const tokSession = bridgeLiveSession({
+    client: tokClient,
+    upstream: tokUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxSessionTotalTokens: 1000 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      tokOutcome = s.outcome;
+    },
+  });
+  tokUpstream.emitMessage({ setupComplete: {} });
+  tokUpstream.emitMessage({ usageMetadata: { promptTokenCount: 600, responseTokenCount: 400 } });
+  assert.equal(tokSession.isClosed(), false);
+  tokUpstream.emitMessage({ usageMetadata: { promptTokenCount: 601, responseTokenCount: 400 } });
+  assert.equal(tokSession.isClosed(), true);
+  assert.equal(tokOutcome, "token_limit");
+  assert.ok(tokClient.sent.some((f) => f.type === "closed" && f.reason === "token_limit"));
+
+  // 3) Client per-second byte rate limit + rolling window reset + total bytes cap.
+  let rateClock = 10_000;
+  const rateClient = makeFakeSocket();
+  const rateUpstream = makeFakeSocket();
+  let rateOutcome = "";
+  bridgeLiveSession({
+    client: rateClient,
+    upstream: rateUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientBytesPerSec: 100, maxClientTotalBytes: 10_000 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    now: () => rateClock,
+    onFinish(s) {
+      rateOutcome = s.outcome;
+    },
+  });
+  rateUpstream.emitMessage({ setupComplete: {} });
+  const chunk60 = JSON.stringify({ type: "audio", data: "A".repeat(32) }); // ~57 bytes
+  rateClient.emitMessage(chunk60);
+  rateClock += 1000; // Window resets -> second frame succeeds.
+  rateClient.emitMessage(chunk60);
+  assert.equal(rateOutcome, "");
+  rateClient.emitMessage(chunk60); // Same second -> 114 > 100 bytes -> closed!
+  assert.equal(rateOutcome, "client_rate_limit");
+  assert.equal(rateClient.closeCode, 1008);
+
+  let totalClock = 20_000;
+  const totalClient = makeFakeSocket();
+  const totalUpstream = makeFakeSocket();
+  let totalOutcome = "";
+  bridgeLiveSession({
+    client: totalClient,
+    upstream: totalUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientBytesPerSec: 10_000, maxClientTotalBytes: 100 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    now: () => totalClock,
+    onFinish(s) {
+      totalOutcome = s.outcome;
+    },
+  });
+  totalUpstream.emitMessage({ setupComplete: {} });
+  totalClient.emitMessage(chunk60);
+  totalClock += 1000;
+  totalClient.emitMessage(chunk60); // 114 > 100 total bytes -> closed!
+  assert.equal(totalOutcome, "client_bytes_limit");
+  assert.equal(totalClient.closeCode, 1008);
+
+  // 4) Client text turn limit.
+  const txtClient = makeFakeSocket();
+  const txtUpstream = makeFakeSocket();
+  let txtOutcome = "";
+  bridgeLiveSession({
+    client: txtClient,
+    upstream: txtUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxClientTextTurns: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      txtOutcome = s.outcome;
+    },
+  });
+  txtUpstream.emitMessage({ setupComplete: {} });
+  txtClient.emitMessage({ type: "text", text: "1回目" });
+  txtClient.emitMessage({ type: "text", text: "2回目" });
+  assert.equal(txtOutcome, "");
+  txtClient.emitMessage({ type: "text", text: "3回目" });
+  assert.equal(txtOutcome, "client_text_limit");
+  assert.equal(txtClient.closeCode, 1008);
+
+  // 5) Blob queue backpressure on both client and upstream sides.
+  const cbClient = makeFakeSocket();
+  const cbUpstream = makeFakeSocket();
+  let cbOutcome = "";
+  bridgeLiveSession({
+    client: cbClient,
+    upstream: cbUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxPendingBlobs: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      cbOutcome = s.outcome;
+    },
+  });
+  cbUpstream.emitMessage({ setupComplete: {} });
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  cbClient.emitMessage(new Blob([JSON.stringify({ type: "audio", data: "AAAA" })]));
+  assert.equal(cbOutcome, "client_frame_queue_overflow");
+  assert.equal(cbClient.closeCode, 1008);
+
+  const ubClient = makeFakeSocket();
+  const ubUpstream = makeFakeSocket();
+  let ubOutcome = "";
+  bridgeLiveSession({
+    client: ubClient,
+    upstream: ubUpstream,
+    ticket: baseTicket,
+    model: liveGatewayModel,
+    toolsProfile: selectHayateTools(),
+    executeTool: async () => undefined,
+    limits: { maxPendingBlobs: 2 },
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      ubOutcome = s.outcome;
+    },
+  });
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ setupComplete: {} })]));
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ serverContent: {} })]));
+  ubUpstream.emitMessage(new Blob([JSON.stringify({ serverContent: {} })]));
+  assert.equal(ubOutcome, "upstream_frame_queue_overflow");
+  assert.equal(ubClient.closeCode, 1011);
+
+  // 6) Immediate teardown when upstream.send throws during audio, text, or toolResponse relay.
+  for (const mode of ["audio", "text", "tool"] as const) {
+    const fClient = makeFakeSocket();
+    const fUpstream = makeFakeSocket();
+    let fOutcome = "";
+    let allowFirstSend = true;
+    const origSend = fUpstream.send.bind(fUpstream);
+    fUpstream.send = (data: string) => {
+      if (allowFirstSend) {
+        allowFirstSend = false;
+        origSend(data);
+        return;
+      }
+      throw new Error("socket closed");
+    };
+    bridgeLiveSession({
+      client: fClient,
+      upstream: fUpstream,
+      ticket: baseTicket,
+      model: liveGatewayModel,
+      toolsProfile: selectHayateTools(),
+      executeTool: async () => fakeToolOk,
+      idleTimeoutMs: 5000,
+      maxDurationMs: 5000,
+      onFinish(s) {
+        fOutcome = s.outcome;
+      },
+    });
+    fUpstream.emitMessage({ setupComplete: {} });
+    if (mode === "audio") {
+      fClient.emitMessage({ type: "audio", data: "AAAA" });
+    } else if (mode === "text") {
+      fClient.emitMessage({ type: "text", text: "テスト" });
+    } else {
+      fUpstream.emitMessage({
+        toolCall: { functionCalls: [{ id: "t1", name: "search_tasks", args: {} }] },
+      });
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(fOutcome, "upstream_send_failed", `mode=${mode}`);
+    assert.equal(fClient.closed, true, `mode=${mode}`);
+  }
 });

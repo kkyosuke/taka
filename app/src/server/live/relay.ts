@@ -43,6 +43,19 @@ import {
 export { liveWsPath };
 export const LIVE_CLIENT_MAX_MESSAGE_BYTES = 262_144;
 export const LIVE_SETUP_TIMEOUT_MS = 12_000;
+export const LIVE_MAX_TOOL_CALLS_PER_SESSION = 8;
+export const LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION = 2;
+export const LIVE_MAX_TOOL_CALLS_PER_BATCH = 4;
+export const LIVE_MAX_CLIENT_BYTES_PER_SEC = 65_536;
+export const LIVE_MAX_CLIENT_TOTAL_BYTES = 10 * 1024 * 1024;
+export const LIVE_MAX_CLIENT_TEXT_TURNS = 20;
+export const LIVE_MAX_PENDING_BLOBS = 8;
+export const LIVE_MAX_SESSION_TOTAL_TOKENS = 120_000;
+
+function measureLivePayloadBytes(payload: string | ArrayBuffer | Uint8Array): number {
+  if (typeof payload === "string") return Buffer.byteLength(payload, "utf8");
+  return payload.byteLength;
+}
 
 export type LiveRelayEnv = LiveGatewayEnv & {
   DB?: D1Database;
@@ -134,6 +147,17 @@ export function hasMeaningfulLiveServerActivity(msg: LiveServerContentMessage): 
   );
 }
 
+export type LiveSessionLimits = {
+  maxToolCallsPerSession?: number;
+  maxGithubToolCallsPerSession?: number;
+  maxToolCallsPerBatch?: number;
+  maxClientBytesPerSec?: number;
+  maxClientTotalBytes?: number;
+  maxClientTextTurns?: number;
+  maxPendingBlobs?: number;
+  maxSessionTotalTokens?: number;
+};
+
 export type BridgeLiveOptions = {
   client: LiveSocket;
   upstream: LiveSocket;
@@ -146,6 +170,7 @@ export type BridgeLiveOptions = {
   initialIdleTimeoutMs?: number;
   idleTimeoutMs?: number;
   setupTimeoutMs?: number;
+  limits?: LiveSessionLimits;
   now?: () => number;
 };
 
@@ -171,14 +196,31 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     idleTimeoutMs = LIVE_SESSION_IDLE_TIMEOUT_SEC * 1000,
     initialIdleTimeoutMs = Math.min(idleTimeoutMs, LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC * 1000),
     setupTimeoutMs = LIVE_SETUP_TIMEOUT_MS,
+    limits = {},
     now = () => Date.now(),
   } = options;
+
+  const maxToolCallsPerSession = limits.maxToolCallsPerSession ?? LIVE_MAX_TOOL_CALLS_PER_SESSION;
+  const maxGithubToolCallsPerSession =
+    limits.maxGithubToolCallsPerSession ?? LIVE_MAX_GITHUB_TOOL_CALLS_PER_SESSION;
+  const maxToolCallsPerBatch = limits.maxToolCallsPerBatch ?? LIVE_MAX_TOOL_CALLS_PER_BATCH;
+  const maxClientBytesPerSec = limits.maxClientBytesPerSec ?? LIVE_MAX_CLIENT_BYTES_PER_SEC;
+  const maxClientTotalBytes = limits.maxClientTotalBytes ?? LIVE_MAX_CLIENT_TOTAL_BYTES;
+  const maxClientTextTurns = limits.maxClientTextTurns ?? LIVE_MAX_CLIENT_TEXT_TURNS;
+  const maxPendingBlobs = limits.maxPendingBlobs ?? LIVE_MAX_PENDING_BLOBS;
+  const maxSessionTotalTokens = limits.maxSessionTotalTokens ?? LIVE_MAX_SESSION_TOTAL_TOKENS;
 
   const companion = catalog.resolve(ticket.cid);
   const startedAt = now();
   let closed = false;
   let setupDone = false;
   let hasDialogueActivity = false;
+  let toolCallCount = 0;
+  let githubToolCallCount = 0;
+  let clientTextTurns = 0;
+  let clientTotalBytes = 0;
+  let rateWindowStart = startedAt;
+  let rateWindowBytes = 0;
   let latestUsage: { input: number; output: number } | undefined;
   const cancelledToolIds = new Set<string>();
   let toolChain = Promise.resolve();
@@ -212,6 +254,14 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       outcome,
       elapsedMs: Math.max(0, now() - startedAt),
       ...(latestUsage ? { usage: latestUsage } : {}),
+    });
+  };
+
+  const failUpstreamSend = () => {
+    closeAll("upstream_send_failed", 1011, {
+      type: "error",
+      code: "LIVE_UPSTREAM_ERROR",
+      message: "音声接続が途切れました。もう一度お試しください。",
     });
   };
 
@@ -306,6 +356,13 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
 
     if (parsed.kind === "usage") {
       latestUsage = { input: parsed.input, output: parsed.output };
+      if (parsed.input + parsed.output > maxSessionTotalTokens) {
+        closeAll("token_limit", 1000, {
+          type: "closed",
+          reason: "token_limit",
+          message: "1回の会話の利用上限に達したため音声会話を終了しました。",
+        });
+      }
       return;
     }
 
@@ -329,9 +386,18 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       toolChain = toolChain.then(async () => {
         if (closed) return;
         const responses: { id?: string; name: string; response: unknown }[] = [];
-        for (const call of calls) {
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
           if (closed) return;
           if (call.id && cancelledToolIds.has(call.id)) continue;
+          if (i >= maxToolCallsPerBatch) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
           if (!toolsProfile.allows(call.name)) {
             responses.push({
               ...(call.id ? { id: call.id } : {}),
@@ -340,6 +406,27 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
             });
             continue;
           }
+          if (toolCallCount >= maxToolCallsPerSession) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
+          if (
+            call.name === "list_github_reviews" &&
+            githubToolCallCount >= maxGithubToolCallsPerSession
+          ) {
+            responses.push({
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: { error: "tool_limit_exceeded" },
+            });
+            continue;
+          }
+          toolCallCount += 1;
+          if (call.name === "list_github_reviews") githubToolCallCount += 1;
           safeSend(client, { type: "toolActivity", tool: call.name });
           try {
             const result = await executeTool(call);
@@ -382,7 +469,9 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
           }
         }
         if (responses.length && !closed) {
-          safeSend(upstream, buildLiveToolResponse(responses));
+          if (!safeSend(upstream, buildLiveToolResponse(responses))) {
+            failUpstreamSend();
+          }
         }
       });
       return;
@@ -411,6 +500,14 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     if (closed) return;
     const raw = event.data;
     if (isLiveBlob(raw) || pendingUpstreamBlobs > 0) {
+      if (pendingUpstreamBlobs >= maxPendingBlobs) {
+        closeAll("upstream_frame_queue_overflow", 1011, {
+          type: "error",
+          code: "LIVE_UPSTREAM_ERROR",
+          message: "音声接続が混雑したため終了しました。もう一度お試しください。",
+        });
+        return;
+      }
       pendingUpstreamBlobs += 1;
       upstreamFrameChain = upstreamFrameChain
         .then(async () => {
@@ -459,6 +556,32 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
   let clientFrameChain: Promise<void> = Promise.resolve();
   const handleClientPayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
     if (closed) return;
+    if (payload !== undefined) {
+      const bytes = measureLivePayloadBytes(payload);
+      clientTotalBytes += bytes;
+      if (clientTotalBytes > maxClientTotalBytes) {
+        closeAll("client_bytes_limit", 1008, {
+          type: "closed",
+          reason: "client_bytes_limit",
+          message: "送信データ量の上限に達したため音声会話を終了しました。",
+        });
+        return;
+      }
+      const ts = now();
+      if (ts - rateWindowStart >= 1000) {
+        rateWindowStart = ts;
+        rateWindowBytes = 0;
+      }
+      rateWindowBytes += bytes;
+      if (rateWindowBytes > maxClientBytesPerSec) {
+        closeAll("client_rate_limit", 1008, {
+          type: "closed",
+          reason: "client_rate_limit",
+          message: "音声データの送信頻度が高すぎるため終了しました。",
+        });
+        return;
+      }
+    }
     const msg = payload !== undefined ? parseLiveClientMessage(payload) : undefined;
     if (!msg) {
       closeAll("invalid_client_frame", 1008);
@@ -471,10 +594,23 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     if (!setupDone) return;
     if (msg.type === "audio") {
       // Raw PCM audio frames stream continuously even during silence; do NOT reset idle timeout here.
-      safeSend(upstream, buildLiveAudioChunk(msg.data));
+      if (!safeSend(upstream, buildLiveAudioChunk(msg.data))) {
+        failUpstreamSend();
+      }
     } else if (msg.type === "text") {
+      clientTextTurns += 1;
+      if (clientTextTurns > maxClientTextTurns) {
+        closeAll("client_text_limit", 1008, {
+          type: "closed",
+          reason: "client_text_limit",
+          message: "1回の会話で送信できるメッセージ数の上限に達したため終了しました。",
+        });
+        return;
+      }
       noteDialogueActivity();
-      safeSend(upstream, buildLiveRealtimeText(msg.text));
+      if (!safeSend(upstream, buildLiveRealtimeText(msg.text))) {
+        failUpstreamSend();
+      }
     }
   };
 
@@ -482,6 +618,14 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     if (closed) return;
     const raw = event.data;
     if (isLiveBlob(raw) || pendingClientBlobs > 0) {
+      if (pendingClientBlobs >= maxPendingBlobs) {
+        closeAll("client_frame_queue_overflow", 1008, {
+          type: "error",
+          code: "LIVE_RATE_LIMITED",
+          message: "送信量が上限を超えたため音声会話を終了しました。",
+        });
+        return;
+      }
       pendingClientBlobs += 1;
       clientFrameChain = clientFrameChain
         .then(async () => {
