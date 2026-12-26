@@ -39,6 +39,7 @@ const conditions = {
   keyword: line(500).describe("名前、説明、履歴、プロジェクト、担当に部分一致").optional(),
   project: line(160).optional(),
   agent: line(160).optional(),
+  hasArtifacts: z.boolean().optional().describe("提出された成果物の有無。成果物一覧はtrue"),
   unassigned: z.boolean().optional(),
   status: z.enum(statuses).optional(),
   priority: z.enum(priorities).optional(),
@@ -63,6 +64,9 @@ const schemas = {
     question: line(500),
     options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
   }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
+  show_calendar: z.strictObject({
+    date: day.optional().describe("表示日。日本時間 YYYY-MM-DD。省略時は今日"),
+  }).describe("指定日を含む週の定期予定カレンダーを画面に表示する。予定の作成や変更は行わない。"),
   propose_bulk: z.strictObject({
     action: z.enum(["assign", "pause", "restart"]),
     agent: line(160).optional(),
@@ -132,14 +136,19 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
 // Only server-owned names in schema order enter the key.
 // No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
-const needsSelection = (name: Name) => name === "propose_action" || name === "propose_bulk";
+const workspaceOnly = (name: Name) => name === "propose_action" || name === "propose_bulk" || name === "show_calendar";
 export function selectHayateTools(enabled?: readonly Name[]) {
-  return profile(declarations.filter(d => !needsSelection(d.name) && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
+  return profile(declarations.filter(d => !workspaceOnly(d.name) && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
 }
 
 // No explicit list of names can grant access to a personal integration.
 export async function linkedChatTools(db: TaskDatabase, userId: string, github: GithubSource) {
-  if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => !needsSelection(d.name)));
+  if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => !workspaceOnly(d.name)));
+}
+
+// Calendar entries are loaded by the browser. Only the display date goes through the model.
+export function withCalendar(tools: ReturnType<typeof buildProfile>) {
+  return profile(declarations.filter(d => tools.allows(d.name) || d.name === "show_calendar"));
 }
 
 // The model cannot name another target or provide an approval decision.
@@ -292,6 +301,7 @@ export function boardTools(
     }
     return rows.filter(t => {
       if (f.number && f.number !== t.number) return false;
+      if (f.hasArtifacts !== undefined && f.hasArtifacts !== Boolean(t.artifactCount)) return false;
       if (f.status && f.status !== t.status || f.priority && f.priority !== t.priority) return false;
       if (f.project && normalize(t.projectName ?? "") !== normalize(f.project)) return false;
       if (f.agent && normalize(agent(t) ?? "") !== normalize(f.agent)) return false;
@@ -324,6 +334,13 @@ export function boardTools(
         return { card: { tool: name, error: error.message, reconnect: error.status === 403 } as const };
       }
     }
+    if (name === "show_calendar") {
+      const params = parse(name, args);
+      if (!params) return;
+      const date = params.date ?? today;
+      if (date < "2000-01-01" || date > "2100-12-31") return;
+      return { card: { tool: name, date } as const };
+    }
     if (name === "propose_action" || name === "propose_bulk") {
       const proposal = parse(name, args);
       return proposal && { card: { tool: name, ...proposal } as const };
@@ -352,13 +369,15 @@ export function boardTools(
     const { offset = 0, by, explain } = f;
     const counts = new Map<string, number>();
     let matches = rows;
-    if (by === "morning") {
-      const sections = hayateGroups({ tasks: rows, today });
+    const labelFor = (t: Item) => by === "agent" ? agent(t) ?? "未割当" : by === "project" ? t.projectName ?? "未指定"
+      : by === "status" || by === "priority" ? t[by] : "";
+    const sections = by === "morning" ? hayateGroups({ tasks: rows, today }) : undefined;
+    if (sections) {
       for (const label of morningGroups) counts.set(label, sections[label].length);
       matches = [...new Set(morningGroups.flatMap(key => sections[key]))];
     } else if (by) {
       for (const t of rows) {
-        const label = by === "agent" ? agent(t) ?? "未割当" : by === "project" ? t.projectName ?? "未指定" : t[by];
+        const label = labelFor(t);
         counts.set(label, (counts.get(label) ?? 0) + 1);
       }
     }
@@ -367,11 +386,17 @@ export function boardTools(
     const summary = { label, total: matches.length, offset,
       counts: Array.from(counts, ([label, count]) => ({ label, count })).slice(0, 50),
       moreGroups: counts.size > 50, more: offset + page.length < matches.length };
+    // Local drill-down uses the same grouping and snapshot as the total, including overlapping morning groups.
+    const segments = summary.counts.map(({ label }) => {
+      const section = sections?.[label as keyof NonNullable<typeof sections>];
+      return page.flatMap((t, index) => (section ? section.includes(t) : labelFor(t) === label) ? [index] : []);
+    });
     // Model responses use public numbers. Internal IDs stay in first-party links.
     return {
       message: lookupMessage(f, summary.total, !!projectId),
       data: { ...summary, items: page.map(publicItem) },
-      view: { ...summary, tool: name, filter: f, items: page.map(t => ({ id: t.id, ...publicItem(t) })) },
+      view: { ...summary, tool: name, filter: f, ...(by && { segments }),
+        items: page.map(t => ({ id: t.id, ...publicItem(t), artifactCount: t.artifactCount })) },
       explain,
     };
   };

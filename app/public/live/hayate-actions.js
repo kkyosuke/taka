@@ -23,6 +23,13 @@ function hayateAvailableActions(task) {
 function hayateActionControls(host, task) {
   const controls = document.createElement("div");
   controls.className = "hayate-controls";
+  if (task.artifactCount) {
+    const artifacts = document.createElement("button");
+    artifacts.type = "button";
+    artifacts.dataset.artifacts = task.id;
+    artifacts.textContent = "成果物を見る（" + task.artifactCount + "件）";
+    controls.append(artifacts);
+  }
   for (const action of hayateAvailableActions(task)) {
     const button = document.createElement("button");
     button.type = "button";

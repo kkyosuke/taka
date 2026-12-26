@@ -66,3 +66,13 @@ test("全件共通の操作とプロジェクト共通の担当候補のみを�
   assert.equal(next({ total:2, items:[a,b] })[0][0], "担当を相談");
   assert.equal(next({ total:2, more:true, items:[active] })[0][0], "続きを見る");
 });
+
+test("予定表は選択日とプロジェクトの両方で絞り、別の予定を表示しない", () => {
+  const items = runInNewContext(readFileSync("public/live/hayate-views.js", "utf8") + "\nhayateDayItems");
+  const plans = new Map([["a", {projectId:"p"}],["b", {projectId:"q"}]]);
+  const entries = [{scheduleId:"a"}, {scheduleId:"b"}, {scheduleId:"missing"}];
+  const data = {days:{"2028-02-29":entries}};
+  assert.deepEqual(items(data, "2028-02-29", plans, "p"), [entries[0]]);
+  assert.equal(items(data, "2028-02-29", plans, "").length, 3);
+  assert.equal(items(data, "2028-03-01", plans, "p").length, 0);
+});

@@ -1,6 +1,7 @@
 export default {
-  files: { actions: "public/live/hayate-actions.js", contexts: "public/live/hayate-contexts.js" },
+  files: { views: "public/live/hayate-views.js", actions: "public/live/hayate-actions.js", contexts: "public/live/hayate-contexts.js" },
   cases: [
+    ["views", "!projectId || schedules.get(item.scheduleId)?.projectId === projectId", "true"],
     ["actions", "task.canEdit === false", "false"],
     ["actions", "task.canReply !== false", "true"],
     ["actions", 'task.paused ? "restart" : "pause"', '"pause"'],
