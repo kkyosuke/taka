@@ -211,6 +211,9 @@ time,
 }
 .hero img {
   width: 72px;
+  height: auto;
+  aspect-ratio: 728 / 832;
+  object-fit: contain;
 }
 .hero strong {
   font-size: calc(19px * var(--taka-text-scale, 1));

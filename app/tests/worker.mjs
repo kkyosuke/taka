@@ -1535,7 +1535,8 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.equal(synced.plan.id, "pro");
   assert.equal(synced.billing.cancelAtPeriodEnd, true);
 
-  // Cron POST /api/internal/billing requires Cron secret (401 without), then reconciles expired subscription and logs heartbeat.
+  // Cron POST /api/internal/billing requires Cron secret (401 without), respects the 5-minute
+  // cooldown for recently synced rows, and reconciles once past cooldown while logging heartbeat.
   await check("/api/internal/billing", 401, { method: "POST" });
   liveSub = {
     ...liveSub,
@@ -1546,6 +1547,17 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   await db
     .prepare("UPDATE board_billing SET current_period_end = ? WHERE board_id = ?")
     .bind(Date.now() - 120_000, capturedBoardId)
+    .run();
+  const cooledDown = await (
+    await check("/api/internal/billing", 200, {
+      method: "POST",
+      headers: { authorization: "Bearer " + "c".repeat(32) },
+    })
+  ).json();
+  assert.deepEqual(cooledDown, { checked: 0, updated: 0, failed: 0, remaining: 0 });
+  await db
+    .prepare("UPDATE board_billing SET updated_at = ? WHERE board_id = ?")
+    .bind(Date.now() - 10 * 60_000, capturedBoardId)
     .run();
   const reconciled = await (
     await check("/api/internal/billing", 200, {

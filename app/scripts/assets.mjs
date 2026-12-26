@@ -563,9 +563,19 @@ const board = demo
   .replace('<dialog id="w02"></dialog>', "")
   .replace("<body data-authenticated>", () => `<body data-authenticated>
 ${mobileSky}${displaySettings}${companionTemplates}<script src="${companionBundle}"></script>`)
-  .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />');
+  .replace(
+    '<button\n            id="profile"',
+    `<button id="ask-hayate" type="button" class="header-shortcut" aria-haspopup="dialog" data-companion-label="{name}に聞く" data-companion-title="{name}に聞く" aria-label="${defaultCompanion.name}に聞く" title="${defaultCompanion.name}に聞く"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.6 2.6 0 1 1 4.35 1.92c-1.03.9-1.75 1.1-1.75 2.58M12 16.75h.01"/></svg></button>
+          <button
+            id="profile"`,
+  )
+  .replace(
+    '<img src="/brand/mascot.svg" alt="" />',
+    '<img src="/brand/mascot.svg" width="728" height="832" data-companion-image="front" alt="" />',
+  );
 
 if (!board.includes('id="connect-agent"')) throw new Error("Missing agent guide button in board header");
+if (!board.includes('id="ask-hayate"')) throw new Error("Missing ask-hayate button in board header");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 await writeFile(".generated/release.json", JSON.stringify(release));
