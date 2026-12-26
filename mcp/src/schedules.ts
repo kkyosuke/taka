@@ -139,7 +139,10 @@ const workflow = z.strictObject({
     .describe("steps と同じ順の開始タイミング。null は前工程の完了後すぐ。親の予定日を基準に day_offset（0=当日、1=翌日、最大30）と任意の hour/minute（省略時は 00:00）を指定。親の予定時刻以降かつ前の工程以降にする"),
 })
   .refine(w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length)
-  .refine(w => !w.step_starts || w.step_starts.length === w.steps.length)
+  .refine(
+    w => !w.step_starts || w.step_starts.length === w.steps.length,
+    "子タスクの開始タイミングの件数が工程数と一致していません。",
+  )
   .refine(w => validateStepStarts(w.step_starts) === null, "子タスクの開始時刻は前の工程以降を指定してください。");
 export type ScheduleWorkflow = z.infer<typeof workflow>;
 export const scheduleFieldsSchema = z.strictObject({

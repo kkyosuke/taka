@@ -25,12 +25,16 @@ import {
   type Revision,
 } from "../../src/server/schedules/clock.ts";
 import { claimableTasks } from "../../src/server/db/queries.ts";
+import { formatHealth, healthQueries } from "../../src/server/health.ts";
 import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
+import { acceptInviteToken, createInviteLink } from "../../src/server/tasks/sharing.ts";
 import { listTodoNotices } from "../../src/server/tasks/todo-notices.ts";
 import {
   assignTask,
   boardSnapshot,
   completeOwnTask,
+  controlTask,
   listTasks,
   saveRequest,
   recordEvent,
@@ -1211,4 +1215,500 @@ test("resolveStepStartAt は月またぎ・うるう年・夏時間の切替を�
     resolveStepStartAt(Date.parse("2026-10-31T19:00:00-04:00"), "America/New_York", { day_offset: 1, hour: 1, minute: 30 }).toISOString(),
     "2026-11-01T05:30:00.000Z",
   );
+  // Year boundary: 2026-12-31 23:00 JST + 1 day 09:00 => 2027-01-01 09:00 JST
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-12-31T23:00:00+09:00"), "Asia/Tokyo", { day_offset: 1, hour: 9, minute: 0 }).toISOString(),
+    "2027-01-01T00:00:00.000Z",
+  );
+  // Timezones where local date differs from UTC date (UTC-10 and UTC+14).
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-05-01T22:00:00-10:00"), "Pacific/Honolulu", { day_offset: 1, hour: 8, minute: 0 }).toISOString(),
+    "2026-05-02T18:00:00.000Z",
+  );
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-05-02T01:00:00+14:00"), "Pacific/Kiritimati", { day_offset: 0, hour: 2, minute: 0 }).toISOString(),
+    "2026-05-01T12:00:00.000Z",
+  );
+  // Monotonic safety clamp: even if a DST gap/edge yields an earlier wall instant, never return < parentScheduledAtMs.
+  const springShiftedParent = Date.parse("2026-03-08T03:30:00-04:00");
+  assert.equal(
+    resolveStepStartAt(springShiftedParent, "America/New_York", { day_offset: 0, hour: 3, minute: 0 }).getTime(),
+    springShiftedParent,
+  );
+});
+
+test("遅延子タスクの開始前・猶予1時間・正常作業中・人への質問中は親を停滞扱いせず、放置・停滞・停止・返信放置・中止で親停滞を検知する", async (t) => {
+  const { db } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const healthStalled = async (now: Date) => {
+    const q = healthQueries(db, now);
+    const [beats, active, [emails], [web], [reminders], [overdueEmails], [events]] = await db.batch([
+      q.beats, q.active, q.emails, q.web, q.reminders, q.overdueEmails, q.events,
+    ]);
+    return formatHealth(beats, active, emails, web, reminders, overdueEmails, events, now).stalled;
+  };
+  const parentStalled = async (parentId: string, now: Date) => {
+    const rows = await listTasks(db, actor, new URLSearchParams(), undefined, false, now);
+    const listed = rows.find((r) => r.id === parentId)!.stalled;
+    const inbox = (await getPendingActions(db, actor, { limit: 20, offset: 0 }, now)).actions.some(
+      (a) => a.id === parentId && a.reason === "stalled",
+    );
+    const notice = (await listTodoNotices(db, owner, now)).some(
+      (n) => n.kind === "stalled" && n.taskId === parentId,
+    );
+    assert.equal(listed, inbox);
+    assert.equal(listed, notice);
+    return listed;
+  };
+
+  // Control: an immediate child (step_start_at IS NULL) must NOT suppress parent stall detection, even while in_progress.
+  const immediatePlan = await saveSchedule(db, actor, {
+    title: "通常フロー",
+    brief: { goal: "即時実行", work: "すぐ作業", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 10, minute: 0 },
+    workflow: { overlap: "parallel", depends_on: [], steps: ["即時工程"] },
+  }, at(9));
+  const immRun = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(10)))
+    .find((r) => r.scheduleId === immediatePlan.id)!;
+  await recordEvent(db, actor, immRun.id, "claim", {}, undefined, at(10));
+  const immChild = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(10)))
+    .find((r) => r.parentId === immRun.id)!;
+  await recordEvent(db, actor, immChild.id, "claim", {}, undefined, at(10.5));
+  assert.equal(await parentStalled(immRun.id, at(11.1)), true);
+  // Clean up control run so healthStalled only reflects the delayed workflow below.
+  await recordEvent(db, actor, immChild.id, "complete", { version: 1, message: "制御完了" }, undefined, at(11.2));
+  await recordEvent(db, actor, immRun.id, "complete", { version: 1, message: "制御親完了" }, undefined, at(11.3));
+
+  // Delayed workflow: parent at 19:00, step 0 starts next day 09:00.
+  const plan = await saveSchedule(db, actor, {
+    title: "翌朝引継ワークフロー",
+    brief: { goal: "翌朝へ引き継ぐ", work: "準備と翌朝処理", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["翌朝処理"],
+      step_starts: [{ day_offset: 1, hour: 9, minute: 0 }],
+    },
+  }, at(12));
+  const run = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.scheduleId === plan.id)!;
+  await recordEvent(db, actor, run.id, "claim", {}, undefined, at(19));
+  const step0 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.parentId === run.id)!;
+  const wakeAt = at(24 + 9); // Next day 09:00 JST
+
+  // 1) Before wakeAt (20:30, next day 08:59): parent is NOT stalled.
+  assert.equal(await parentStalled(run.id, at(20.5)), false);
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() - 60_000)), false);
+  assert.equal(await healthStalled(new Date(wakeAt.getTime() - 60_000)), 0);
+
+  // 2) Exact wakeAt (09:00) and mid-grace window (09:30): step0 is assigned_ready AND parent stays NOT stalled.
+  assert.equal(await parentStalled(run.id, wakeAt), false);
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 30 * 60_000)), false);
+  assert.equal(await healthStalled(new Date(wakeAt.getTime() + 30 * 60_000)), 0);
+  const actionsAtWake = await getPendingActions(db, actor, { limit: 20, offset: 0 }, wakeAt);
+  assert.equal(actionsAtWake.actions.find((a) => a.id === step0.id)?.reason, "assigned_ready");
+  assert.equal(actionsAtWake.actions.some((a) => a.id === run.id && a.reason === "stalled"), false);
+
+  // 3) Past 1h grace window (10:00) while still unclaimed: step0 is assigned_overdue AND parent becomes stalled.
+  const pastGrace = new Date(wakeAt.getTime() + HOUR);
+  assert.equal(await parentStalled(run.id, pastGrace), true);
+  assert.equal(await healthStalled(pastGrace), 1);
+
+  // 4) AI claims step0 at 09:05 -> actively working on schedule (09:30): parent is NOT stalled.
+  await recordEvent(db, actor, step0.id, "claim", {}, undefined, new Date(wakeAt.getTime() + 5 * 60_000));
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 30 * 60_000)), false);
+
+  // 5) If step0 itself stalls (10:10, > 1h since 09:05): parent IS flagged stalled again.
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 65 * 60_000)), true);
+
+  // 6) Step0 asks human question at 09:40 -> while waiting for human answer (11:30), parent is NOT stalled.
+  const asked = await recordEvent(
+    db, actor, step0.id, "questions",
+    { version: 1, message: "このまま配信してよいですか？", questionType: "text" },
+    undefined,
+    new Date(wakeAt.getTime() + 40 * 60_000),
+  );
+  const qId = asked.events.at(-1)!.id;
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 150 * 60_000)), false);
+
+  // 7) Human replies at 11:35 -> child now awaits AI resume (latest_kind='reply'), so parent stall resumes.
+  await recordEvent(
+    db, owner, step0.id, "replies",
+    { version: 2, questionId: qId, message: "配信してください" },
+    undefined,
+    new Date(wakeAt.getTime() + 155 * 60_000),
+  );
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 160 * 60_000)), true);
+
+  // 8) AI resumes step0 at 11:40 -> parent not stalled while active; owner pauses step0 -> parent stalls.
+  await recordEvent(
+    db, actor, step0.id, "resume",
+    { version: 3, message: "再開します" },
+    undefined,
+    new Date(wakeAt.getTime() + 160 * 60_000),
+  );
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 170 * 60_000)), false);
+  await changeWork(db, owner, step0.id, { kind: "pause", version: 4 });
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 175 * 60_000)), true);
+
+  // 9) Cancelling the delayed child removes suppression too.
+  const pausedVersion = (await detail(db, owner, step0.id)).version;
+  await controlTask(db, owner, step0.id, "cancel", { version: pausedVersion });
+  assert.equal(await parentStalled(run.id, new Date(wakeAt.getTime() + 180 * 60_000)), true);
+});
+
+test("工程0の開始時刻指定・複数AI割当・担当変更・担当AI削除後の未割当フォールバックと自動再開完了の時刻刻印を検証する", async (t) => {
+  const { sqlite, db } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const agentB = { boardId: "b", agentId: "c" };
+  sqlite.exec("INSERT INTO agent(id,board_id,name,created_at) VALUES('e','b','AI-E',0)");
+  await manage(db, owner, ["agents", "a"], "PATCH", { assignScheduleSteps: true });
+
+  const plan = await saveSchedule(db, actor, {
+    title: "多段AI連携",
+    brief: { goal: "別AIで段階実行", work: "3工程を実行", done: "報告完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["工程0・当日20時", "工程1・翌日09時", "工程2・翌日10時"],
+      step_agent_ids: ["c", "e", null],
+      step_starts: [
+        { day_offset: 0, hour: 20, minute: 0 },
+        { day_offset: 1, hour: 9, minute: 0 },
+        { day_offset: 1, hour: 10, minute: 0 },
+      ],
+    },
+  }, at(10));
+
+  const run = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.scheduleId === plan.id)!;
+  await recordEvent(db, actor, run.id, "claim", {}, undefined, at(19));
+
+  // Step 0 assigned to agentB ("c") with stepStartAt = Day 0 20:00.
+  const step0 = (await listTasks(db, agentB, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.parentId === run.id && r.title === "工程0・当日20時")!;
+  assert.equal(step0.assignedAgentId, "c");
+  assert.equal(step0.stepStartAt?.getTime(), at(20).getTime());
+  assert.equal((await listTasks(db, agentB, new URLSearchParams("assigned_only=true"), undefined, false, at(19.5))).some((r) => r.id === step0.id), false);
+  await assert.rejects(
+    recordEvent(db, agentB, step0.id, "claim", {}, undefined, at(19.5)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("開始時刻"),
+  );
+  await assert.rejects(
+    recordEvent(db, actor, step0.id, "claim", {}, undefined, at(19.5)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("別の AI"),
+  );
+
+  // Reassign step 0 from agentB to actor ("a") at 19:45 -> stepStartAt stays 20:00 and blocks until 20:00.
+  await assignTask(db, owner, step0.id, { agentId: "a", assignmentVersion: step0.assignmentVersion });
+  await assert.rejects(
+    recordEvent(db, actor, step0.id, "claim", {}, undefined, new Date(at(20).getTime() - 1)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("開始時刻"),
+  );
+  await recordEvent(db, actor, step0.id, "claim", {}, undefined, at(20));
+
+  // Disable agent "e" BEFORE step 0 finishes via review approval + direct auto-resume complete.
+  await manage(db, owner, ["agents", "e"], "DELETE", {});
+  const reviewQ = await recordEvent(
+    db, actor, step0.id, "questions",
+    { version: 1, message: "工程0の成果を確認してください", questionType: "review" },
+    undefined,
+    at(20.1),
+  );
+  await recordEvent(
+    db, owner, step0.id, "replies",
+    { version: 2, questionId: reviewQ.events.at(-1)!.id, message: "承認します", reviewDecision: "approve" },
+    undefined,
+    at(20.2),
+  );
+  // Auto-resume completion (version 3 -> inserts resume + complete + assignStep atomically).
+  await recordEvent(db, actor, step0.id, "complete", { version: 3, message: "工程0完了" }, undefined, at(20.3));
+
+  // Step 1 must have assignedAgentId=null (deleted agent "e") AND stepStartAt = Day 1 09:00.
+  const step1 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(20.3)))
+    .find((r) => r.parentId === run.id && r.title === "工程1・翌日09時")!;
+  assert.equal(step1.assignedAgentId, null);
+  assert.equal(step1.stepStartAt?.getTime(), at(24 + 9).getTime());
+  // Even with assignedOnly=false, unassigned step1 cannot be claimed before 09:00!
+  assert.equal(
+    (await listTasks(db, actor, new URLSearchParams("claimable_only=true"), undefined, false, new Date(at(24 + 9).getTime() - 1)))
+      .some((r) => r.id === step1.id),
+    false,
+  );
+  await assert.rejects(
+    recordEvent(db, actor, step1.id, "claim", { assignedOnly: false }, undefined, new Date(at(24 + 9).getTime() - 1)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("開始時刻"),
+  );
+  // At 09:00, step1 is claimable_only (not assigned_only) and claim with assignedOnly=false succeeds.
+  assert.equal(
+    (await listTasks(db, actor, new URLSearchParams("claimable_only=true"), undefined, false, at(24 + 9)))
+      .some((r) => r.id === step1.id),
+    true,
+  );
+  assert.equal(
+    (await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, at(24 + 9)))
+      .some((r) => r.id === step1.id),
+    false,
+  );
+  await recordEvent(db, actor, step1.id, "claim", { assignedOnly: false }, undefined, at(24 + 9));
+  await recordEvent(db, actor, step1.id, "complete", { version: 1, message: "工程1完了" }, undefined, at(24 + 9.2));
+
+  // Step 2 inherits parent's pilot ("a") and gets stepStartAt = Day 1 10:00.
+  const step2 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(24 + 9.2)))
+    .find((r) => r.parentId === run.id && r.title === "工程2・翌日10時")!;
+  assert.equal(step2.assignedAgentId, "a");
+  assert.equal(step2.stepStartAt?.getTime(), at(24 + 10).getTime());
+});
+
+test("直列(serial)で日をまたぐ工程が次回実行を待たせ、次回の工程時刻は次回自身の予定日基準で解決される", async (t) => {
+  const { db } = fixture(t);
+  const plan = await saveSchedule(db, actor, {
+    title: "日跨ぎ直列バッチ",
+    brief: { goal: "前回完了を待つ", work: "翌夜仕上げまで直列実行", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "serial",
+      depends_on: [],
+      steps: ["翌夜仕上げ"],
+      step_starts: [{ day_offset: 1, hour: 20, minute: 0 }],
+    },
+  }, at(10));
+  const day2Str = jstDate(at(24));
+  await generateDay(db, day2Str, at(24));
+  const runs = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(24 + 19)))
+    .filter((r) => r.scheduleId === plan.id)
+    .sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime());
+  assert.equal(runs.length, 2);
+  const [run1, run2] = runs;
+
+  // Claim Day 1 run at Day 1 19:00 -> step waits until Day 2 20:00.
+  await recordEvent(db, actor, run1.id, "claim", {}, undefined, at(19));
+  const run1Step = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.parentId === run1.id)!;
+  assert.equal(run1Step.stepStartAt?.getTime(), at(24 + 20).getTime());
+
+  // At Day 2 19:30, Day 2 run is still blocked by Day 1's unfinished run.
+  await assert.rejects(
+    recordEvent(db, actor, run2.id, "claim", {}, undefined, at(24 + 19.5)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("先行タスク"),
+  );
+
+  // Finish Day 1 step and parent at Day 2 20:15 -> Day 2 unblocks and gets claimed at Day 2 20:15.
+  await recordEvent(db, actor, run1Step.id, "claim", {}, undefined, at(24 + 20));
+  await recordEvent(db, actor, run1Step.id, "complete", { version: 1, message: "1日目工程完了" }, undefined, at(24 + 20.1));
+  await recordEvent(db, actor, run1.id, "complete", { version: 1, message: "1日目完了" }, undefined, at(24 + 20.2));
+
+  await recordEvent(db, actor, run2.id, "claim", {}, undefined, at(24 + 20.25));
+  const run2Step = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(24 + 20.25)))
+    .find((r) => r.parentId === run2.id)!;
+  // Anchored to Day 2's scheduledAt (Day 2 19:00) + 1 day 20:00 => Day 3 20:00!
+  assert.equal(run2Step.stepStartAt?.getTime(), at(48 + 20).getTime());
+});
+
+test("毎時・月末・30日後・同刻連続・設定解除・assignScheduleSteps無権限での step_starts 設定を検証する", async (t) => {
+  const { db } = fixture(t);
+
+  // 1) Agent WITHOUT assignScheduleSteps permission CAN configure step_starts (no delegation involved).
+  const hourly = await saveSchedule(db, actor, {
+    title: "毎時集計",
+    brief: { goal: "毎時集める", work: "当日最終後に締める", done: "締め完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 30 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["当日最終締め", "同刻確認", "翌日精算"],
+      step_starts: [
+        { day_offset: 0, hour: 23, minute: 30 },
+        { day_offset: 0, hour: 23, minute: 30 },
+        { day_offset: 1 },
+      ],
+    },
+  }, at(0));
+  // 23:29 on hourly :30 must be rejected.
+  await assert.rejects(
+    saveSchedule(db, actor, {
+      schedule_id: hourly.id,
+      version: hourly.version,
+      workflow: {
+        overlap: "parallel",
+        depends_on: [],
+        steps: ["早すぎる"],
+        step_starts: [{ day_offset: 0, hour: 23, minute: 29 }],
+      },
+    }, at(0.1)),
+    { status: 400 },
+  );
+  // Both 00:30 and 23:30 occurrences resolve step 0 to same day 23:30.
+  const hourlyRuns = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(23.5)))
+    .filter((r) => r.scheduleId === hourly.id)
+    .sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime());
+  const firstHourly = hourlyRuns[0]!;
+  const lastHourly = hourlyRuns.at(-1)!;
+  await recordEvent(db, actor, firstHourly.id, "claim", {}, undefined, at(0.5));
+  const firstStep0 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(0.5)))
+    .find((r) => r.parentId === firstHourly.id)!;
+  assert.equal(firstStep0.stepStartAt?.getTime(), at(23.5).getTime());
+  await recordEvent(db, actor, lastHourly.id, "claim", {}, undefined, at(23.5));
+  const lastStep0 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(23.5)))
+    .find((r) => r.parentId === lastHourly.id)!;
+  assert.equal(lastStep0.stepStartAt?.getTime(), at(23.5).getTime());
+
+  // Consecutive identical timestamp (23:30 -> 23:30): once step 0 finishes at 23:35, step 1 is immediately ready.
+  await recordEvent(db, actor, lastStep0.id, "claim", {}, undefined, at(23.5));
+  await recordEvent(db, actor, lastStep0.id, "complete", { version: 1, message: "締め済み" }, undefined, at(23.6));
+  const lastStep1 = (await listTasks(db, actor, new URLSearchParams(), undefined, false, at(23.6)))
+    .find((r) => r.parentId === lastHourly.id && r.title === "同刻確認")!;
+  assert.equal(lastStep1.stepStartAt?.getTime(), at(23.5).getTime());
+  await recordEvent(db, actor, lastStep1.id, "claim", {}, undefined, at(23.6));
+
+  // 2) Monthly "last" + max offset 30 days 23:59 across short February (2026-01-31 -> 2026-03-02 23:59 JST).
+  const jan31 = new Date("2026-01-31T10:00:00+09:00");
+  const monthly = await saveSchedule(db, actor, {
+    title: "月末請求フロー",
+    brief: { goal: "30日後に回収確認", work: "請求と回収確認", done: "確認完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "monthly", day_of_month: "last", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["30日後回収確認"],
+      step_starts: [{ day_offset: 30, hour: 23, minute: 59 }],
+    },
+  }, jan31);
+  const janRun = (await listTasks(db, actor, new URLSearchParams(), undefined, false, new Date("2026-01-31T19:00:00+09:00")))
+    .find((r) => r.scheduleId === monthly.id)!;
+  await recordEvent(db, actor, janRun.id, "claim", {}, undefined, new Date("2026-01-31T19:00:00+09:00"));
+  const mar2Step = (await listTasks(db, actor, new URLSearchParams(), undefined, false, new Date("2026-01-31T19:00:00+09:00")))
+    .find((r) => r.parentId === janRun.id)!;
+  assert.equal(mar2Step.stepStartAt?.getTime(), Date.parse("2026-03-02T23:59:00+09:00"));
+
+  // 3) Clearing step_starts by editing workflow without step_starts makes future runs immediate.
+  const cleared = await saveSchedule(db, actor, {
+    schedule_id: monthly.id,
+    version: monthly.version,
+    workflow: { overlap: "parallel", depends_on: [], steps: ["即時確認"] },
+  }, new Date("2026-02-01T10:00:00+09:00"));
+  assert.equal(cleared.workflow?.step_starts, undefined);
+  await generateDay(db, "2026-02-28", new Date("2026-02-28T00:00:00+09:00"));
+  const febRun = (await listTasks(db, actor, new URLSearchParams(), undefined, false, new Date("2026-02-28T19:00:00+09:00")))
+    .find((r) => r.scheduleId === monthly.id && r.scheduledAt?.getTime() === Date.parse("2026-02-28T19:00:00+09:00"))!;
+  await recordEvent(db, actor, febRun.id, "claim", {}, undefined, new Date("2026-02-28T19:00:00+09:00"));
+  const febStep = (await listTasks(db, actor, new URLSearchParams(), undefined, false, new Date("2026-02-28T19:00:00+09:00")))
+    .find((r) => r.parentId === febRun.id)!;
+  assert.equal(febStep.stepStartAt, null);
+});
+
+test("共有プロジェクトの代理AI実行と先行タスク(blockedBy)併用時の待機制御・Todo通知を検証する", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(`
+    CREATE TABLE session(userId TEXT);
+    CREATE TABLE user(
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL DEFAULT 'User',
+      email TEXT NOT NULL,
+      emailVerified INTEGER NOT NULL DEFAULT 1,
+      email_verified INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO user(id,name,email,emailVerified,email_verified) VALUES
+      ('u','オーナー','u@example.test',1,1),
+      ('v','メンバー','v@example.test',1,1);
+  `);
+  migrateDomain(sqlite);
+  sqlite.exec(`
+    INSERT INTO board VALUES ('b','u',0),('other','v',0);
+    INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('b','pro','premium',0),('other','pro','premium',0);
+    INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI-Owner',0),('d','other','AI-Member',0);
+  `);
+  const db = localDatabase(sqlite);
+  const owner = { boardId: "b", userId: "u" };
+  const member = { boardId: "other", userId: "v" };
+  const memberAgent = { boardId: "other", agentId: "d" };
+
+  // Create shared project and invite member as editor.
+  const proj = await saveProject(db, owner, { name: "共有ワークフロー", color: "#2563eb" });
+  const invite = await createInviteLink(
+    db, owner, proj.id,
+    { role: "editor", expiresInDays: 7, maxUses: 1 },
+    { origin: "https://taka.example.test", now: at(9) },
+  );
+  await acceptInviteToken(
+    db, member,
+    { token: invite.url.split("/invite/")[1]! },
+    { email: "v@example.test", emailVerified: true },
+    at(9),
+  );
+
+  // Member's AI creates a schedule with step_starts in the shared project.
+  const plan = await saveSchedule(db, memberAgent, {
+    title: "共有夜間バッチ",
+    project_id: proj.id,
+    brief: { goal: "共有プロジェクトで翌朝処理", work: "準備と翌朝報告", done: "報告完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["準備", "翌朝報告"],
+      step_starts: [null, { day_offset: 1, hour: 9, minute: 0 }],
+    },
+  }, at(10));
+
+  const run = (await listTasks(db, memberAgent, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.scheduleId === plan.id)!;
+  assert.ok(run);
+  await recordEvent(db, memberAgent, run.id, "claim", {}, undefined, at(19));
+  const step0 = (await listTasks(db, memberAgent, new URLSearchParams(), undefined, false, at(19)))
+    .find((r) => r.parentId === run.id && r.title === "準備")!;
+  await recordEvent(db, memberAgent, step0.id, "claim", {}, undefined, at(19.1));
+  await recordEvent(db, memberAgent, step0.id, "complete", { version: 1, message: "準備OK" }, undefined, at(19.2));
+
+  // Step 1 on owner's board has stepStartAt = Day 1 09:00 and blocks member's proxy agent until 09:00.
+  const step1 = (await listTasks(db, memberAgent, new URLSearchParams(), undefined, false, at(19.2)))
+    .find((r) => r.parentId === run.id && r.title === "翌朝報告")!;
+  assert.equal(step1.stepStartAt?.getTime(), at(24 + 9).getTime());
+  assert.equal(
+    (await listTasks(db, memberAgent, new URLSearchParams("assigned_only=true"), undefined, false, at(24 + 8)))
+      .some((r) => r.id === step1.id),
+    false,
+  );
+  assert.equal(
+    (await getPendingActions(db, memberAgent, { limit: 20, offset: 0 }, at(24 + 8)))
+      .actions.some((a) => a.id === step1.id),
+    false,
+  );
+  await assert.rejects(
+    recordEvent(db, memberAgent, step1.id, "claim", {}, undefined, at(24 + 8)),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("開始時刻"),
+  );
+
+  // Add a manual prerequisite task to step1 -> complete prerequisite BEFORE 09:00 -> todo notice shows eligibility="scheduled".
+  const prereqId = "11111111-1111-4111-8111-111111111111";
+  sqlite.prepare(
+    "INSERT INTO task(id,board_id,project_id,title,description,created_at,created_by,assigned_agent_id) VALUES (?,?,?,?,?,?,?,?)",
+  ).run(prereqId, "b", proj.id, "事前チェック", "事前チェック", at(19.5).getTime(), "a", "a");
+  sqlite.prepare("UPDATE task SET dependency_ids = ? WHERE id = ?").run(JSON.stringify([prereqId]), step1.id);
+  await recordEvent(db, actor, prereqId, "claim", {}, undefined, at(20));
+  await recordEvent(db, actor, prereqId, "complete", { version: 1, message: "チェック完了" }, undefined, at(20.5));
+  const notices = await listTodoNotices(db, owner, at(20.6));
+  const depNotice = notices.find((n) => n.kind === "dependency" && n.taskId === step1.id);
+  assert.equal(depNotice?.kind === "dependency" ? depNotice.eligibility : undefined, "scheduled");
+
+  // At Day 1 09:00, prerequisite is already done and start time is reached -> member's proxy agent claims cleanly!
+  assert.equal(
+    (await listTasks(db, memberAgent, new URLSearchParams("assigned_only=true"), undefined, false, at(24 + 9)))
+      .some((r) => r.id === step1.id),
+    true,
+  );
+  await recordEvent(db, memberAgent, step1.id, "claim", {}, undefined, at(24 + 9));
+  assert.equal((await detail(db, memberAgent, step1.id)).status, "in_progress");
 });

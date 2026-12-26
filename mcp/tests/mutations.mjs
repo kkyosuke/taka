@@ -61,6 +61,7 @@ const cases = [
   ["定期", "length > 2", "length >= 2", "schedules.ts"],
   ["定期", "w.step_agent_ids.length === w.steps.length", "true", "schedules.ts"],
   ["定期", "w.step_starts.length === w.steps.length", "true", "schedules.ts"],
+  ["定期", "子タスクの開始タイミングの件数が工程数と一致していません。", "invalid", "schedules.ts"],
   ["定期", "(s.hour === undefined) === (s.minute === undefined)", "true", "schedules.ts"],
   ["定期", "export const MAX_STEP_DAY_OFFSET = 30;", "export const MAX_STEP_DAY_OFFSET = 31;", "schedules.ts"],
   ["定期", "if (minParent !== null && cur < minParent)", "if (false && minParent !== null && cur < minParent)", "schedules.ts"],

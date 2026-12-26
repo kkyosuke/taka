@@ -711,3 +711,73 @@ test("子タスクの相対日数と開始時刻を編集・検証・再編集�
   expect(tasksCls).toBeLessThan(0.001);
   await capture(page, "step-starts-task-list-390");
 });
+
+test("毎時予定の子タスク開始時刻検証・AI⇄自分切替時の値保持と破棄確認・未割当の開始時刻待ち表示を検証する", async ({ page }) => {
+  const { api, agent } = await setup(page, "step-starts-edge");
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/app#schedules");
+  await page.getByRole("button", { name: "定期予定を追加" }).click();
+  const form = page.locator(".plan-form");
+  await form.locator("[name=title]").fill("毎時締めフロー");
+  await form.locator("[name=goal]").fill("毎時収集し翌朝共有");
+  await form.locator("[name=work]").fill("収集と翌朝まとめ");
+  await form.locator("[name=done]").fill("共有完了");
+  await chooseOption(form.locator("[name=agentId]"), agent.id);
+  await chooseOption(form.locator("[name=frequency]"), "hourly");
+  await form.locator("[name=minute]").fill("30");
+
+  await form.getByRole("button", { name: "＋ 子タスクを追加" }).click();
+  await form.locator("[name=step]").first().fill("当日締め");
+  await chooseOption(form.getByRole("combobox", { name: "子タスク 1の開始日" }), "0");
+  await form.getByLabel("子タスク 1の開始時刻").fill("23:00");
+  await form.locator("[type=submit]").click();
+  await expect(form.locator("p[role=alert]")).toContainText("毎時予定の当日最終回以降");
+
+  // Fix to next day 09:00 -> alert clears and toggles cleanly across AI -> 自分 -> AI.
+  await chooseOption(form.getByRole("combobox", { name: "子タスク 1の開始日" }), "1");
+  await expect(form.locator("p[role=alert]")).toBeEmpty();
+  await form.getByLabel("子タスク 1の開始時刻").fill("09:00");
+  await chooseOption(form.locator("[name=agentId]"), "__owner__");
+  await expect(form.locator(".plan-steps")).toBeHidden();
+  await chooseOption(form.locator("[name=agentId]"), agent.id);
+  await expect(form.locator(".plan-steps")).toBeVisible();
+  await expect(form.locator("[name=stepDay]").first()).toHaveValue("1");
+  await expect(form.getByLabel("子タスク 1の開始時刻")).toHaveValue("09:00");
+  await form.locator("[type=submit]").click();
+
+  const card = page.locator("#plans .plan").filter({ hasText: "毎時締めフロー" });
+  await card.click();
+  await expect(card.locator(".plan-flow .step-start-meta")).toHaveText(["開始 · 翌日 09:00〜"]);
+
+  // Re-open, edit only stepClock, attempt to close -> draft discard prompt appears.
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await form.getByLabel("子タスク 1の開始時刻").fill("10:30");
+  await page.locator(".work-dialog header button").click();
+  await expect(page.locator(".draft-discard")).toBeVisible();
+  await page.locator(".draft-discard").getByRole("button", { name: /破棄/ }).click();
+  await expect(page.locator(".work-dialog")).toBeHidden();
+
+  // Unassigned waiting step detail shows distinct copy prompting assignment.
+  const parentTask = await api("", { title: "未割当遅延親" }, 201);
+  const unassignedChild = await api("", { title: "未割当の翌朝工程", parentId: parentTask.id }, 201);
+  const futureStartIso = new Date(Date.now() + 12 * 3_600_000).toISOString();
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await fetchUnconditional(route);
+    const data = await response.json();
+    const c = data.tasks.find((t: { id: string }) => t.id === unassignedChild.id);
+    if (c) Object.assign(c, { flowStep: 0, stepStartAt: futureStartIso, assignedAgentId: null });
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(`**/api/tasks/${unassignedChild.id}`, async (route) => {
+    const response = await fetchUnconditional(route);
+    const data = await response.json();
+    Object.assign(data, { flowStep: 0, stepStartAt: futureStartIso, assignedAgentId: null });
+    await route.fulfill({ response, json: data });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/app?unassigned-wait#tasks/${unassignedChild.id}`);
+  await expect(page.locator("#w02")).toBeVisible();
+  await expect(page.locator("#w02 .wait-label")).toHaveText("開始時刻待ち");
+  await expect(page.locator("#w02 .w-empty")).toHaveText("開始時刻になると着手できます。担当 AI を指定しておけます。");
+  await capture(page, "step-starts-unassigned-detail-390");
+});
