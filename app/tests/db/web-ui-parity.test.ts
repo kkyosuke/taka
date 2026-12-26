@@ -515,6 +515,7 @@ test("app-badge.js / undo-bar.js / morning.js / desk-monitor.js: 失敗再試行
 
   // 3. morning.js: Radio button opens with fresh liveBoard.overview()
   const openedWith: unknown[] = [];
+  const playOnOpen: boolean[] = [];
   const noticeList = new MiniNode("div");
   const radioBtn = new MiniNode("button");
   const dismissBtn = new MiniNode("button");
@@ -545,7 +546,7 @@ test("app-badge.js / undo-bar.js / morning.js / desk-monitor.js: 失敗再試行
       "今日の定期タスク": [],
     }),
     liveBoard: { overview: () => freshData },
-    window: { takaRadioMode: { open: (d: unknown) => openedWith.push(d) } },
+    window: { takaRadioMode: { open: (d: unknown, options: { playOnOpen: boolean }) => { openedWith.push(d); playOnOpen.push(options.playOnOpen); } } },
     Date: class extends Date {
       static override now() {
         return Date.parse("2026-12-26T08:00:00+09:00");
@@ -558,9 +559,11 @@ test("app-badge.js / undo-bar.js / morning.js / desk-monitor.js: 失敗再試行
     ...morningCtx,
     staleData,
   });
-  radioBtn.onclick?.();
+  radioBtn.onclick?.({isTrusted:true});
   assert.equal(openedWith.length, 1);
   assert.equal(openedWith[0], freshData);
+  radioBtn.onclick?.({isTrusted:false});
+  assert.deepEqual(playOnOpen, [true, false]);
 
   // 4. desk-monitor.js: excludes paused, sleeping delayed-workflow parent, unreplyable questions; resolves agentName & sharedAgents
   const deskWin: Record<string, unknown> = { addEventListener: () => {} };

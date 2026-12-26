@@ -792,6 +792,7 @@ test("radio-mode は古い読み上げ/音声認識コールバックを無視�
   };
 
   runInNewContext(readFileSync("public/live/radio-mode.js", "utf8"), {
+    setTimeout, clearTimeout,
     window: windowObj,
     document: doc,
     liveBoard,

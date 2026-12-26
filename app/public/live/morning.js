@@ -55,9 +55,9 @@ function showMorning(data, refreshNotices) {
       <button type="button" data-morning-radio>${morningIcon("M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3M4 13h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2z")}耳で聴く</button>
       <button type="button" data-morning-dismiss>${morningIcon("M5 12l4 4L19 6")}確認済みにする</button>
     </div>`;
-  panel.querySelector("[data-morning-radio]").onclick = () => {
+  panel.querySelector("[data-morning-radio]").onclick = event => {
     const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;
-    window.takaRadioMode?.open(fresh);
+    window.takaRadioMode?.open(fresh, { playOnOpen: event.isTrusted });
   };
   panel.querySelector("[data-morning-dismiss]").onclick = () => {
     panel.hidden = true;

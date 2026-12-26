@@ -31,7 +31,8 @@ test("ラジオ／ブリーフィングモードで読み上げ・速度変更�
     Object.defineProperty(window, "speechSynthesis", {
       configurable: true,
       value: {
-        speak(u: FakeUtterance) {
+        speak(u: FakeUtterance & { onstart?: () => void }) {
+          u.onstart?.();
           spoken.push({ text: u.text, rate: u.rate, lang: u.lang });
         },
         cancel() {},
@@ -79,6 +80,7 @@ test("ラジオ／ブリーフィングモードで読み上げ・速度変更�
   await expect(dialog).toContainText("1 / 2");
   await expect(dialog).toContainText("確認待ちの Todo が 1 件あります");
 
+  expect(await page.evaluate(() => (window as unknown as { __spoken: unknown[] }).__spoken)).toHaveLength(0);
   // Play summary, change speed to 1.25x, advance to question segment.
   await dialog.locator("[data-radio-play]").click();
   await dialog.locator("[data-radio-rate]").click();
