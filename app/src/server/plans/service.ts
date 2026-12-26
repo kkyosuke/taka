@@ -173,14 +173,23 @@ export async function updateBoardPlan(
   return boardPlanOverview(db, actor.boardId, now);
 }
 
-// Atomically reserves one monthly AI call against the board's live plan limit.
-// Returns { ok: false } without modifying the counter when at or above the limit.
+function validateAiCallCost(cost: number): number {
+  if (!Number.isSafeInteger(cost) || cost < 1 || cost > 10) {
+    throw new RangeError("Invalid AI call cost");
+  }
+  return cost;
+}
+
+// Atomically reserves `cost` monthly AI calls (default 1) against the board's live plan limit.
+// Returns { ok: false } without modifying the counter when adding `cost` would exceed the limit.
 export async function reserveAiCall(
   db: TaskDatabase,
   boardId: string,
   now = new Date(),
   planOverride?: BoardPlan,
+  cost = 1,
 ): Promise<{ ok: boolean; month: string }> {
+  const weight = validateAiCallCost(cost);
   const { month } = jstMonthBounds(now);
   if (planOverride && planOverride.monthlyAiCallsLimit === null) {
     return { ok: true, month };
@@ -196,40 +205,42 @@ export async function reserveAiCall(
         .select({
           boardId: board.id,
           month: sql<string>`${month}`.as("month"),
-          usedCount: sql<number>`1`.as("used_count"),
+          usedCount: sql<number>`${weight}`.as("used_count"),
           updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
         })
         .from(board)
         .where(
           and(
             eq(board.id, boardId),
-            sql`(${limitSql} IS NULL OR 1 <= ${limitSql})`,
+            sql`(${limitSql} IS NULL OR ${weight} <= ${limitSql})`,
           ),
         ),
     )
     .onConflictDoUpdate({
       target: [boardAiUsage.boardId, boardAiUsage.month],
       set: {
-        usedCount: sql`${boardAiUsage.usedCount} + 1`,
+        usedCount: sql`${boardAiUsage.usedCount} + ${weight}`,
         updatedAt: now,
       },
-      setWhere: sql`(${limitSql} IS NULL OR ${boardAiUsage.usedCount} < ${limitSql})`,
+      setWhere: sql`(${limitSql} IS NULL OR ${boardAiUsage.usedCount} + ${weight} <= ${limitSql})`,
     })
     .returning({ usedCount: boardAiUsage.usedCount });
   return { ok: Boolean(reserved), month };
 }
 
-// Refunds a previously reserved AI call when the upstream model fails before answering.
+// Refunds previously reserved AI calls when the upstream model or session setup fails before answering.
 export async function releaseAiCall(
   db: TaskDatabase,
   boardId: string,
   month: string,
   now = new Date(),
+  cost = 1,
 ): Promise<void> {
+  const weight = validateAiCallCost(cost);
   await db
     .update(boardAiUsage)
     .set({
-      usedCount: sql`CASE WHEN ${boardAiUsage.usedCount} > 0 THEN ${boardAiUsage.usedCount} - 1 ELSE 0 END`,
+      usedCount: sql`CASE WHEN ${boardAiUsage.usedCount} > ${weight} THEN ${boardAiUsage.usedCount} - ${weight} ELSE 0 END`,
       updatedAt: now,
     })
     .where(and(eq(boardAiUsage.boardId, boardId), eq(boardAiUsage.month, month)));
