@@ -20,7 +20,22 @@ function hayateAvailableActions(task) {
   return actions;
 }
 
-function hayateActionControls(host, task) {
+// Keep task text, internal IDs and the person's optional note out of Live messages.
+function hayateDecision(value, proposal) {
+  if (proposal) {
+    if (value === "approve") return { message: proposal + "を承認しました", positive: true };
+    if (value === "reject") return { message: proposal + "を却下しました", positive: false };
+    return;
+  }
+  switch (value) {
+    case "approve": return { message: "成果を承認しました", positive: true };
+    case "request_changes": return { message: "成果の修正を依頼しました", positive: false };
+    case "allow": return { message: "実行を許可しました", positive: true };
+    case "deny": return { message: "実行を拒否しました", positive: false };
+  }
+}
+
+function hayateActionControls(host, task, onDecision) {
   const controls = document.createElement("div");
   controls.className = "hayate-controls";
   if (task.artifactCount) {
@@ -33,14 +48,16 @@ function hayateActionControls(host, task) {
   for (const action of hayateAvailableActions(task)) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = hayateActions[action];
-    button.onclick = () => openHayateAction(host, task, { action, questionId: task.latestEventId }, button);
+    const decisionLabel = task.questionType === "review" ? "承認・修正依頼"
+      : task.questionType === "permission" ? "許可・拒否" : "";
+    button.textContent = action === "reply" && decisionLabel ? decisionLabel : hayateActions[action];
+    button.onclick = () => openHayateAction(host, task, { action, questionId: task.latestEventId }, button, onDecision);
     controls.append(button);
   }
   return controls;
 }
 
-function hayateProposal(host, answer, turn, proposal, sentContexts) {
+function hayateProposal(host, answer, turn, proposal, sentContexts, onDecision) {
   const tasks = sentContexts.filter(c => c.kind === "task");
   if (tasks.length !== 1 || !Object.hasOwn(hayateActions, proposal.action)) throw Error();
   const target = tasks[0];
@@ -53,10 +70,10 @@ function hayateProposal(host, answer, turn, proposal, sentContexts) {
   label.textContent = turn.answer;
   const detail = document.createElement("div");
   detail.textContent = [proposal.agent && "担当候補　" + proposal.agent, proposal.message].filter(Boolean).join(" · ");
-  button.onclick = () => openHayateAction(host, { id: target.taskId, number: target.number }, proposal, button, () => {
+  button.onclick = () => openHayateAction(host, { id: target.taskId, number: target.number }, proposal, button, onDecision, decision => {
     turn.answer = "#" + target.number + " " + hayateActions[proposal.action] + "・保存済み";
     label.textContent = turn.answer;
-    turn.notify?.("画面での操作結果：" + turn.answer);
+    if (!decision) turn.notify?.("画面での操作結果：" + turn.answer);
     button.remove();
   });
   answer.append(label, detail, button);
@@ -73,7 +90,7 @@ function refreshHayateTask(host, id, board) {
     if (card.dataset.task !== id) continue;
     card.dataset.status = task.status;
     card.querySelector("strong").textContent = task.title;
-    card.querySelector("small").textContent = "#" + task.number + " · " + statusLabels[task.status];
+    card.querySelector("small").textContent = "#" + task.number + " · " + hayateTaskStatus(task);
     card.querySelector("small:last-of-type").textContent = item.assigneeName + " · " + formatTime(task.updatedAt) + " 更新";
   }
   host.dispatchEvent(new CustomEvent("hayate:updated", { detail: item }));
@@ -83,7 +100,7 @@ function hayateSameQuestion(task, questionId) {
   return Boolean(questionId) && questionId === task.latestEventId;
 }
 
-async function openHayateAction(host, { id, number }, proposal, trigger, onSaved) {
+async function openHayateAction(host, { id, number }, proposal, trigger, onDecision, onSaved) {
   const board = liveBoard.boardId();
   if (!board || host.dataset.boardId !== board || !host.open || !trigger.isConnected || trigger.disabled) return;
   const { action } = proposal;
@@ -91,9 +108,9 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onSaved
   box.classList.add("hayate-action-dialog");
   const body = box.querySelector(".work-body");
   const alive = () => host.open && box.open && liveBoard.boardId() === board;
-  const saved = () => {
+  const saved = decision => {
     if (!host.open || board !== liveBoard.boardId()) return;
-    onSaved?.();
+    onSaved?.(decision);
     refreshHayateTask(host, id, board);
   };
   let task;
@@ -118,7 +135,7 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onSaved
   }
   if (action === "edit" || action === "child") {
     box.close();
-    return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, saved);
+    return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, () => saved());
   }
   const title = document.createElement("strong");
   title.textContent = "#" + number + " " + task.title;
@@ -196,8 +213,10 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onSaved
       return;
     }
     box.close();
+    const decision = hayateDecision(payload.reviewDecision ?? payload.permissionDecision);
+    if (decision) onDecision({ ...task, number }, decision);
     await liveBoard.syncAfterSave();
-    saved();
+    saved(decision);
   };
 }
 

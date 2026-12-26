@@ -6,6 +6,8 @@ export default {
     "liveSession": "src/server/live/session.ts",
   },
   cases: [
+    ["liveRelay", 'if (name === "show_task") response = result.data;', ''],
+    ["voiceTools", 'displayed: true, number: task.number', 'displayed: true, number: task.number, id: task.id'],
     ["liveSession", "...(input.workspace ? { workspace: true as const } : {}),", ""],
     ["liveRelay", "ticket.workspace ? withLiveWorkspace(baseTools) : baseTools", "baseTools"],
     ["voiceTools", 'if (reply && task.latestKind !== "question")', "if (false)"],

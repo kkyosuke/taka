@@ -407,10 +407,12 @@ function workProposals(task) {
   );
 }
 
-function bindWork(root, task, modal) {
+function bindWork(root, task, modal, onVote) {
+  const board = liveBoard.boardId();
   for (const button of root.querySelectorAll("[data-work], [data-vote]"))
     button.onclick = async () => {
       const card = button.closest(".work-card");
+      if (card.inert || board !== liveBoard.boardId() || !card.isConnected) return;
       const error = card.querySelector('[role="alert"]');
       const kind = button.dataset.work;
       const input = { version: task.version, kind, decision: button.dataset.vote };
@@ -476,7 +478,9 @@ function bindWork(root, task, modal) {
         }
         error.textContent = e.message;
         error.hidden = false;
+        return;
       }
+      if (input.decision) onVote?.(card.dataset.proposal, input.decision);
     };
 }
 

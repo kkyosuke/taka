@@ -149,7 +149,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & .precipitation { opacity:.5; }
     & .hayate-ask {
       color:var(--bright);
-      & form, & section:not([hidden]) {
+      & form, & > section:not([hidden]) {
         background:var(--surface);
         box-shadow:0 0 0 1px var(--edge);
       }

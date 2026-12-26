@@ -50,7 +50,7 @@ for (const width of [390, 1280]) {
     await expect(card).toContainText("Codex");
     expect((await api("/" + pending.id)).assignedAgentId).toBe(agent.id);
     await chat.locator(".hayate-result").filter({ hasText: "写真" }).click();
-    await panel.getByText("質問に返信").click();
+    await panel.getByText("承認・修正依頼").click();
     const box = page.locator(".hayate-action-dialog[open]");
     await expect(box).toContainText("#2 掲載する写真を確認");
     await expect(box).toContainText("この写真で進めてよいですか");
@@ -65,10 +65,12 @@ for (const width of [390, 1280]) {
       route => route.fulfill({ status: 503, json: { error: "一時エラー" } }), { times: 1 });
     await save.click();
     await expect(box.getByRole("alert")).toContainText("再試行");
+    await expect(chat.locator(".hayate-decision")).toHaveCount(0);
     await expect(box.locator("textarea")).toHaveValue("明るさを調整してください");
     await save.click();
     await expect(box).toHaveCount(0);
     await expect(panel).toContainText("明るさを調整してください");
+    await expect(chat.locator(".hayate-decision")).toHaveText("成果の修正を依頼しました#2 掲載する写真を確認");
     const result = await api("/" + review.id);
     expect(result.events.at(-1)).toMatchObject({ kind: "reply", reviewDecision: "request_changes" });
     await expect(chat).toBeVisible();
@@ -117,7 +119,7 @@ for (const [type, choice, expected] of [
     await chat.getByRole("textbox").fill("一覧");
     await chat.getByRole("textbox").press("Control+Enter");
     await chat.locator(".hayate-result").click();
-    await chat.getByText("質問に返信", { exact: true }).click();
+    await chat.getByText(type === "review" ? "承認・修正依頼" : "許可・拒否", { exact: true }).click();
     const box = page.locator(".hayate-action-dialog[open]");
     await expect(box).toContainText("#1 告知を確認");
     const save = box.getByRole("button", { name: "この内容で返信" });

@@ -84,3 +84,18 @@ test("返信は元の質問と一致する場合だけ開き、質問が変わ�
   assert.equal(current({ latestEventId: "new" }, undefined), false);
   assert.equal(current({}, undefined), false);
 });
+
+test("確認済みの判断だけを成果・実行・提案ごとに区別し、通常返信や未知の値は通知しない", () => {
+  const decide = runInNewContext(readFileSync("public/live/hayate-actions.js", "utf8") + "\nhayateDecision");
+  for (const [value, subject, message, positive] of [
+    ["approve", undefined, "成果を承認しました", true],
+    ["request_changes", undefined, "成果の修正を依頼しました", false],
+    ["allow", undefined, "実行を許可しました", true],
+    ["deny", undefined, "実行を拒否しました", false],
+    ["approve", "タスク分解案", "タスク分解案を承認しました", true],
+    ["reject", "引き継ぎ案", "引き継ぎ案を却下しました", false],
+    ["reject", "追加タスクの提案", "追加タスクの提案を却下しました", false],
+  ]) assert.deepEqual({ ...decide(value, subject) }, { message, positive });
+  for (const value of [undefined, "", "toString", "reject"]) assert.equal(decide(value), undefined);
+  assert.equal(decide("deny", "タスク分解案"), undefined);
+});

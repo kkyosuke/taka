@@ -1621,7 +1621,7 @@ test("Liveの相談対象は重複なしで最大5件。クライアントによ
     assert.equal(parseLiveClientMessage(JSON.stringify({ type, response: { ok: true } })), undefined);
   const base = selectHayateTools();
   const voice = withLiveWorkspace(base);
-  for (const tool of ["get_selected_tasks", "show_calendar", "propose_action", "propose_bulk"]) {
+  for (const tool of ["get_selected_tasks", "show_task", "show_calendar", "propose_action", "propose_bulk"]) {
     assert.equal(base.allows(tool), false);
     assert.equal(voice.allows(tool), true);
   }
@@ -1707,6 +1707,11 @@ test("Liveの検索・選択・詳細・返信案を画面とモデルに返し�
     { displayed: true, requiresUserConfirmation: true, numbers: [1, 2] },
     { displayed: true, date: "2027-02-01" }, { displayed: true, awaitingUserAnswer: true },
   ]);
+  const opened = await call({ name: "show_task", id: "open", args: { number: 1 } },
+    { name: "show_task", id: "outside", args: { number: 3 } });
+  assert.deepEqual(opened.map(r => r.response), [{ displayed: true, number: 1 }, { displayed: false, found: false }]);
+  assert.match(JSON.stringify(cards().at(-2)?.result), new RegExp(first.id));
+  assert.deepEqual(cards().at(-1)?.result, { tool: "show_task", item: null });
   const count = cards().length;
   for (const invalid of [foreign, elsewhere]) {
     select(first.id, invalid.id);
