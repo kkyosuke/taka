@@ -109,6 +109,12 @@ test("ツール結果は署名と呼出IDを保ってモデルへ戻し、検索
   const result=await askBoard(db,actor,input,env);
   assert.match(JSON.stringify(result),/通知の依頼は #1/);
   assert.ok("view" in result && result.view?.items[0].number === 1);
+  const card = result.view.items[0];
+  assert.equal(card.id, saved.id);
+  assert.equal(card.status, "pending");
+  assert.ok(card.updatedAt);
+  assert.ok("agent" in card && !("description" in card));
+  assert.equal(queries[1].includes(saved.id), false);
   assert.equal(queries.length,3);
   assert.doesNotMatch(queries[0],/通知を改善/);
   assert.match(queries[1],/通知を改善/);

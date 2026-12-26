@@ -1384,3 +1384,25 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 
 
+
+/* Search results remain inspectable when cloned into chat history. */
+.hayate-ask :is(.hayate-answer,.hayate-chat-reply) a.hayate-result {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px;
+  padding:11px 14px; margin:8px 0; border:1px solid var(--edge,#cfdef6);
+  border-radius:14px; background:var(--surface,#fff); text-decoration:none;
+  line-height:1.5; white-space:normal; color:var(--bright,#142c52);
+}
+.hayate-ask a.hayate-result:is(:hover,:focus-visible) { border-color:var(--accent,#2454b6); }
+.hayate-result small { font-size:12px; color:var(--soft,#506586); }
+.hayate-result small:first-child { color:var(--accent,#2454b6); font-weight:700; }
+.hayate-result > span { grid-column:2; grid-row:1/4; font-size:22px; }
+.hayate-workspace .hayate-ctx-modal-head { touch-action:none; }
+@media (min-width:960px) {
+  .hayate-ask:has(> .hayate-workspace[open]) {
+    --pane:min(560px,48vw);
+    width:calc(2 * var(--pane)); padding-right:calc(var(--pane) + 24px);
+  }
+  .hayate-ask dialog.hayate-workspace {
+    position:absolute; inset:0 0 0 auto; width:var(--pane); height:100%; z-index:10; box-shadow:-8px 0 32px #142c5226;
+  }
+}

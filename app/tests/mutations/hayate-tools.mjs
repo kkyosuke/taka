@@ -14,6 +14,7 @@ export default {
     ["tools", "    projectId ?? \"\",\n    session,\n    q,", "    projectId ?? \"\",\n    q,"],
     ["tools", "[t.id, t.version, t.latestEventId]", "[t.id]"],
     ["tools", "total: matches.length", "total: page.length"],
+    ["tools", "id: t.id, ...publicItem(t)", "id: t.id, title: t.title, number: t.number"],
     ["tools", "(!enabled || enabled.includes(d.name))", "true"],
     ["tools", "if (cached) return cached;", "if (false) return cached;"],
     ["tools", "...selected.map(d => guidance[d.name])", "...declarations.map(d => guidance[d.name])"],

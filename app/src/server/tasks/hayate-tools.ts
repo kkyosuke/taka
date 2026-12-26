@@ -350,7 +350,7 @@ export function boardTools(
     return {
       message: lookupMessage(f, summary.total, !!projectId),
       data: { ...summary, items: page.map(publicItem) },
-      view: { ...summary, tool: name, filter: f, items: page.map(t => ({ id: t.id, title: t.title, number: t.number })) },
+      view: { ...summary, tool: name, filter: f, items: page.map(t => ({ id: t.id, ...publicItem(t) })) },
       explain,
     };
   };

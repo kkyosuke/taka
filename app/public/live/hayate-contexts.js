@@ -244,9 +244,14 @@ function animateHayateContextFlight(dialog, chip, sourceRect) {
 
 // Fullscreen inspection modal when clicking any context block (in composer or chat history).
 function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigate } = {}) {
-  if (!hostDialog.open || hostDialog.querySelector(".hayate-context-modal[open]")) return;
+  if (!hostDialog.open) return;
+  hostDialog.querySelector(".hayate-workspace[open]")?.close();
+  if (hostDialog.querySelector(".hayate-context-modal[open]")) return;
+  const workspace = originEl?.matches(".hayate-result");
+  const wide = matchMedia("(min-width:960px)");
   const modal = document.createElement("dialog");
   modal.className = "hayate-context-modal";
+  if (workspace) modal.classList.add("hayate-workspace");
   modal.setAttribute("aria-labelledby", "hayate-ctx-modal-title");
   const hooks = window.instructionHooks || [];
   const hookById = new Map(hooks.map(h => [h.id, h]));
@@ -298,7 +303,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       if (modal.open) modal.close();
       modal.remove();
       if (!immediate && originEl?.isConnected && hostDialog.open) {
-        const focusTarget = originEl.matches("button") ? originEl : originEl.querySelector("button");
+        const focusTarget = originEl.matches("button,a") ? originEl : originEl.querySelector("button");
         focusTarget?.focus({ preventScroll: true });
       }
     };
@@ -549,12 +554,16 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     feedList.textContent = "履歴を読み込んでいます…";
     feedCard.append(feedTitle, feedList);
 
-    body.append(heading, metaBar, descCard, feedCard);
+    if (workspace) {
+      body.innerHTML = window.takaLoading.dialogBody("タスクを確認中");
+      body.prepend(heading);
+    } else body.append(heading, metaBar, descCard, feedCard);
 
     try {
       const detail = await liveBoard.api(encodeURIComponent(target.taskId));
       if (ticket !== loadSeq || !modal.open) return;
       if (boardId && liveBoard.boardId() && liveBoard.boardId() !== boardId) return;
+      if (workspace) body.replaceChildren(heading, metaBar, descCard, feedCard);
       heading.textContent = detail.title;
       pillLabel.textContent = statusLabels?.[detail.status] || initialStatus;
       const assignee = detail.assignedToOwner
@@ -614,11 +623,32 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     } catch {
       if (ticket !== loadSeq || !modal.open) return;
       feedList.textContent = "詳細を取得できませんでした。";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "hayate-ctx-modal-jump";
+      retry.textContent = "再読み込み";
+      retry.onclick = () => void renderTaskDetail(target);
+      feedList.append(retry);
+      if (workspace) body.replaceChildren(heading, feedCard);
     }
   }
 
   hostDialog.append(modal);
-  modal.showModal();
+  if (workspace) {
+    const dispose = () => closeModal(true);
+    wide.addEventListener("change", dispose);
+    hostDialog.addEventListener("close", dispose);
+    modal.addEventListener("close", () => {
+      wide.removeEventListener("change", dispose);
+      hostDialog.removeEventListener("close", dispose);
+      modal.remove();
+    }, { once: true });
+    bindAskPull(modal, () => modal.open && !closing, settle => settle(true),
+      modal.querySelector(".hayate-ctx-modal-head"));
+  }
+  // Keep the composer interactive next to the inspector on desktop.
+  if (workspace && wide.matches) modal.show();
+  else modal.showModal();
   if (!reducedMotion.matches) {
     modal.animate([
       { opacity: 0, transform: "scale(.88)", borderRadius: "24px" },

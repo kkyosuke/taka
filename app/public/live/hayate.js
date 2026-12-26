@@ -34,8 +34,12 @@ if (typeof window !== "undefined") {
 }
 
 function hayateLinks(items) {
-  return items.map(t => `<a href="${link(t, "tasks")}"><span>#${t.number}</span>
-    <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
+  return items.map(t => `<a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
+    data-task="${escapeHtml(t.id)}" data-number="${t.number}" data-status="${escapeHtml(t.status)}">
+    <small>#${t.number} · ${escapeHtml(statusLabels[t.status])}</small>
+    <strong>${escapeHtml(t.title)}</strong>
+    <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(formatTime(t.updatedAt))} 更新</small>
+    <span aria-hidden="true">›</span></a>`).join("");
 }
 
 // The orb path is reversible while the full-size pose is still on screen.
@@ -951,8 +955,7 @@ function crossesAskPull(distance, height) {
 }
 
 // Only the non-interactive part of the phone header owns this gesture.
-function bindAskPull(dialog, available, release) {
-  const header = dialog.querySelector("header");
+function bindAskPull(dialog, available, release, header = dialog.querySelector("header")) {
   const screen = matchMedia("(max-width:600px)");
   const events = new AbortController();
   let drag, motion;
@@ -1178,8 +1181,17 @@ function openHayate(orb = null, consultation = null, options = null) {
     confirmDraftDiscard(dialog, "下書きを破棄しますか？", proceed);
   }
   dialog.querySelector('header button[aria-label="閉じる"]').onclick = () => requestDismiss();
+  dialog.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || contexts.isPickerOpen()) return;
+    const panel = dialog.querySelector(".hayate-workspace[open]:not(:modal)");
+    if (!panel || dialog.querySelector("dialog:modal")) return;
+    event.preventDefault();
+    panel.close();
+  });
   dialog.oncancel = event => {
     event.preventDefault();
+    const workspace = dialog.querySelector(".hayate-workspace[open]");
+    if (workspace) return workspace.close();
     if (contexts.isPickerOpen()) {
       contexts.closePicker(true);
       return;
@@ -1517,6 +1529,15 @@ function openHayate(orb = null, consultation = null, options = null) {
   dialog.addEventListener("click", event => {
     const link = event.target.closest("a");
     if (!link || link.target === "_blank" || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (link.matches(".hayate-result")) {
+      event.preventDefault();
+      if (board !== liveBoard.boardId()) return;
+      openContextModal({
+        kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
+        title: link.querySelector("strong").textContent, status: link.dataset.status,
+      }, link);
+      return;
+    }
     if (!hasDraft()) return close();
     event.preventDefault();
     event.stopPropagation();
