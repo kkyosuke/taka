@@ -34,12 +34,13 @@ if (typeof window !== "undefined") {
 }
 
 function hayateLinks(items) {
-  return items.map(t => `<a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
+  return items.map(t => `<div class="hayate-pick-row"><a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
     data-task="${escapeHtml(t.id)}" data-number="${t.number}" data-status="${escapeHtml(t.status)}">
     <small>#${t.number} · ${escapeHtml(statusLabels[t.status])}</small>
     <strong>${escapeHtml(t.title)}</strong>
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(formatTime(t.updatedAt))} 更新</small>
-    <span aria-hidden="true">›</span></a>`).join("");
+    <span aria-hidden="true">›</span></a>
+    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} を選択" aria-pressed="false">選択</button></div>`).join("");
 }
 
 // The orb path is reversible while the full-size pose is still on screen.
@@ -1248,6 +1249,8 @@ function openHayate(orb = null, consultation = null, options = null) {
   measure.observe(field);
   dialog.addEventListener("close", () => measure.disconnect(), { once:true });
   function syncSubmit() {
+    const suggestions = answer.querySelector(".hayate-suggestions");
+    if (suggestions) suggestions.hidden = Boolean(field.value);
     fitMessage();
     field.setCustomValidity(attachments.warning());
     submit.disabled = sending || attachments.busy() || field.readOnly || composing ||
@@ -1258,7 +1261,13 @@ function openHayate(orb = null, consultation = null, options = null) {
   function highlightSelection() {
     const selected = new Set(contexts.pending().filter(item => item.pinned).map(item => item.taskId));
     for (const result of dialog.querySelectorAll(".hayate-result")) {
-      if (selected.has(result.dataset.task)) result.setAttribute("aria-current", "true");
+      const checked = selected.has(result.dataset.task);
+      const pick = result.parentElement.querySelector(".hayate-pick");
+      if (pick) {
+        pick.setAttribute("aria-pressed", String(checked));
+        pick.textContent = checked ? "解除" : "選択";
+      }
+      if (checked) result.setAttribute("aria-current", "true");
       else result.removeAttribute("aria-current");
     }
   }
@@ -1316,6 +1325,24 @@ function openHayate(orb = null, consultation = null, options = null) {
       return;
     }
     quick.clear();
+    if (result.tool === "propose_bulk") {
+      const targets = sentContexts.filter(c => c.kind === "task");
+      if (targets.length < 2) throw Error();
+      const label = document.createElement("p");
+      const action = hayateActions[result.action];
+      turn.answer = label.textContent = targets.map(t => "#" + t.number).join("、") + " の操作案（未確定）";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "hayate-action-proposal";
+      button.textContent = targets.length + "件の操作を確認（" + action + "）";
+      button.onclick = () => openHayateBulk(dialog, targets, result, saved => {
+        turn.answer = label.textContent = action + "・" + saved + "/" + targets.length + "件を保存";
+        button.remove();
+      });
+      answer.append(label, button);
+      feedback.show("ask");
+      return;
+    }
     if (result.tool === "propose_action") {
       hayateProposal(dialog, answer, turn, result, sentContexts);
       feedback.show("ask");
@@ -1393,6 +1420,21 @@ function openHayate(orb = null, consultation = null, options = null) {
       list.append(more);
     }
     answer.append(list);
+    const next = document.createElement("div");
+    next.className = "hayate-suggestions";
+    for (const [label, prompt] of hayateSuggestions(view)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = () => {
+        if (field.value || sending) return field.focus();
+        field.value = prompt;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus();
+      };
+      next.append(button);
+    }
+    answer.append(next);
     highlightSelection();
     for (const item of view.items) lines.push("#" + item.number + " " + item.title);
     focus = JSON.stringify({ filter: view.filter, numbers: view.items.map(t => t.number), more: view.more });
@@ -1545,7 +1587,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
   };
   dialog.addEventListener("click", event => {
-    const link = event.target.closest("a");
+    const pick = event.target.closest(".hayate-pick");
+    const link = pick?.previousElementSibling || event.target.closest("a");
     if (!link || link.target === "_blank" || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (link.matches(".hayate-result")) {
       event.preventDefault();
@@ -1554,7 +1597,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
         title: link.querySelector("strong").textContent, status: link.dataset.status,
       };
-      if (contexts.pin(item)) openContextModal(item, link);
+      if (contexts.pin(item, Boolean(pick)) && !pick) openContextModal(item, link);
       return;
     }
     if (!hasDraft()) return close();

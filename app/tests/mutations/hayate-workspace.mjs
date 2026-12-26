@@ -5,6 +5,9 @@ export default {
     ["actions", "task.canReply !== false", "true"],
     ["actions", 'task.paused ? "restart" : "pause"', '"pause"'],
     ["contexts", "keep.length >= hayateContextMax", "keep.length > hayateContextMax"],
-    ["contexts", "!item.pinned && hayateContextKey(item)", "hayateContextKey(item)"],
+    ["contexts", "(toggle || !item.pinned)", "true"],
+    ["actions", "tasks.every(t => hayateAvailableActions(t).includes(action))", "true"],
+    ["actions", "lists.every(list => list.some", "lists.some(list => list.some"],
+    ["actions", "if (view.more)", "if (true)"],
   ],
 };

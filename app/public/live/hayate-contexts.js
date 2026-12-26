@@ -671,8 +671,11 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
 }
 
 // Result selection lasts for this conversation. Explicit @ references are one-shot.
-function hayatePinTask(items, task) {
-  const keep = items.filter(item => !item.pinned && hayateContextKey(item) !== hayateContextKey(task));
+function hayatePinTask(items, task, toggle = false) {
+  const key = hayateContextKey(task);
+  const selected = items.some(item => item.pinned && hayateContextKey(item) === key);
+  if (selected) return toggle ? items.filter(item => hayateContextKey(item) !== key) : items;
+  const keep = items.filter(item => (toggle || !item.pinned) && hayateContextKey(item) !== key);
   if (keep.length >= hayateContextMax) return null;
   return [{ ...task, pinned: true }, ...keep];
 }
@@ -740,6 +743,16 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
   function renderChips(addedKey = null) {
     inlineList.replaceChildren();
     inlineList.hidden = !items.length;
+    const selected = items.filter(item => item.pinned);
+    if (selected.length > 1) {
+      const bulk = document.createElement("button");
+      bulk.type = "button";
+      bulk.className = "hayate-bulk";
+      bulk.textContent = selected.length + "件をまとめて操作";
+      bulk.disabled = locked;
+      bulk.onclick = () => openHayateBulk(dialog, selected);
+      inlineList.append(bulk);
+    }
     for (const item of items) {
       const chip = createHayateContextChip(item, {
         removable: true,
@@ -1082,11 +1095,11 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         renderChips();
       }
     },
-    pin(task) {
+    pin(task, toggle = false) {
       if (locked) return false;
-      const next = hayatePinTask(items, task);
+      const next = hayatePinTask(items, task, toggle);
       if (!next) {
-        showError("相談の対象を変えるには添付を1件外してください。");
+        showError("選べるのは添付を含めて最大" + hayateContextMax + "件です。1件外してください。");
         return false;
       }
       showError("");

@@ -7,7 +7,8 @@ export default {
     "tools": "src/server/tasks/hayate-tools.ts",
   },
   cases: [
-    ["diagnostic", 'attachedContexts.filter(c => c.kind === "task").length === 1', "true"],
+    ["tools", 'count === 1 ? "propose_action"', 'true ? "propose_action"'],
+    ["tools", "if (!count) return tools;", ""],
     ["hayatePrompt", "item.tier === tier", "true"],
     ["hayatePrompt", "item.projectSupported ? \"\" : \"（ボード全体のみ）\"", "\"\""],
     ["hayatePrompt", "ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため", "ハヤテは保存済みの指示本文を直接変更できるため"],

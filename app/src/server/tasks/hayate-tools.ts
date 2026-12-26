@@ -63,6 +63,10 @@ const schemas = {
     question: line(500),
     options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
   }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
+  propose_bulk: z.strictObject({
+    action: z.enum(["assign", "pause", "restart"]),
+    agent: line(160).optional(),
+  }).describe("利用者が選んだ複数のタスクに共通する一括操作の確認案。実行しない。"),
   propose_action: z.strictObject({
     action: z.enum(["assign", "handoff", "reply", "pause", "restart", "edit", "child"]),
     agent: line(160).optional().describe("利用者が明示した担当名"),
@@ -128,19 +132,21 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
 // Only server-owned names in schema order enter the key.
 // No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
+const needsSelection = (name: Name) => name === "propose_action" || name === "propose_bulk";
 export function selectHayateTools(enabled?: readonly Name[]) {
-  return profile(declarations.filter(d => d.name !== "propose_action" && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
+  return profile(declarations.filter(d => !needsSelection(d.name) && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
 }
 
 // No explicit list of names can grant access to a personal integration.
 export async function linkedChatTools(db: TaskDatabase, userId: string, github: GithubSource) {
-  if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => d.name !== "propose_action"));
+  if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => !needsSelection(d.name)));
 }
 
-// Only the text chat with one user-selected task may offer an action card.
 // The model cannot name another target or provide an approval decision.
-export function withTaskAction(tools: ReturnType<typeof buildProfile>) {
-  return profile(declarations.filter(d => tools.allows(d.name) || d.name === "propose_action"));
+export function withTaskAction(tools: ReturnType<typeof buildProfile>, count: number) {
+  if (!count) return tools;
+  const action = count === 1 ? "propose_action" : "propose_bulk";
+  return profile(declarations.filter(d => tools.allows(d.name) || d.name === action));
 }
 
 function profile(selected: readonly (typeof declarations)[number][]) {
@@ -318,7 +324,7 @@ export function boardTools(
         return { card: { tool: name, error: error.message, reconnect: error.status === 403 } as const };
       }
     }
-    if (name === "propose_action") {
+    if (name === "propose_action" || name === "propose_bulk") {
       const proposal = parse(name, args);
       return proposal && { card: { tool: name, ...proposal } as const };
     }
