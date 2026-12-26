@@ -190,3 +190,22 @@ test("詳細・次画面への遷移リンクは右側に右向きシェブロ�
     "独立アカウント画面のサポートリンクが右向きシェブロン SVG を使うこと",
   );
 });
+
+test("AIへの指示詳細は読込中でも戻るボタンと右スワイプが無効化されず、進行中読取を中断して一覧へ戻れる", () => {
+  const instructionsJs = read("public/live/instructions.js");
+  assert.match(
+    instructionsJs,
+    /backButton\.disabled = false;/,
+    "読込中に backButton が disabled になって右スワイプやタップ戻りが黙殺されないこと",
+  );
+  assert.doesNotMatch(
+    instructionsJs,
+    /backButton\.disabled = busy;/,
+    "読取専用の loadDetail 中に backButton を無効化しないこと",
+  );
+  assert.match(
+    instructionsJs,
+    /function returnToList\(\)\s*\{\s*closeHistory\(\);\s*readSeq\+\+;\s*busy = false;\s*detailProgress\.textContent = "";/,
+    "returnToList が busy で早期 return せず、readSeq++ で進行中読取を無効化して一覧へ戻すこと",
+  );
+});
