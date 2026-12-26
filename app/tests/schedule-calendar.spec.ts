@@ -152,6 +152,7 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   await expect(untagged).toBeVisible();
   await expect(untagged.locator(".project-label")).toHaveCount(0);
   await expect(hourly.locator(".project-label")).toHaveText("システム管理");
+  expect(await hourly.locator(".project-label").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await hourly.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const monthCellBox = await page.locator(".sched-cal-grid .sched-cal-cell").first().boundingBox();
   expect(monthCellBox).toBeTruthy();

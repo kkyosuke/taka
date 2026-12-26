@@ -6147,14 +6147,29 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   display: contents;
 }
 .sched-calendar .project-label {
-  max-width: 36%;
   margin-left: 6px;
   padding: 0 5px;
   line-height: 1.5;
   font-weight: 650;
 }
+.sched-cal-hourly-pill .project-label {
+  flex: none;
+  max-width: 30%;
+}
 .sched-cal-event__meta .project-label {
   max-width: 60%;
+}
+@media (max-width: 360px) {
+  .sched-cal-tl-slot .sched-cal-event__meta:has([data-cal-project]) {
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 3em;
+  }
+  .sched-cal-tl-slot .sched-cal-event__assignee,
+  .sched-cal-tl-slot .project-label {
+    max-width: 100%;
+    margin-left: 0;
+  }
 }
 .sched-calendar .project-label img {
   width: 1em;

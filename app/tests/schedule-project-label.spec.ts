@@ -83,6 +83,9 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
   const event = page.locator(".sched-cal-event", { hasText: withProject });
   await expect(event.locator(".project-label img")).toBeVisible();
   await expect(event.locator(".project-label")).toHaveText(name);
+  for (const part of [".sched-cal-event__assignee", ".project-label"]) {
+    expect(await event.locator(part).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
   const stock = page.locator(".sched-cal-event", { hasText: "商品の在庫を集計" });
   const label = stock.locator(".project-label");
   await expect(label).toHaveText(longName);
