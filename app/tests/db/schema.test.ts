@@ -849,7 +849,8 @@ test("D1 の認証済みボードは同じデータを1往復で取得する", a
   assert.equal(agent?.recentlyActive, true);
   assert.ok(Array.isArray(snap.schedules));
   assert.ok(Array.isArray(snap.todoNotices));
-  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 11, batches: [11] });
+  assert.deepEqual(snap.liveVoicePolicy, { maxDurationSec: 60, aiCallCost: 2 });
+  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 12, batches: [12] });
 
   const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
   assert.ok(!other.tasks.some(t => [answered.id, waiting.id].includes(t.id)));
