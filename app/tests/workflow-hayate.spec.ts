@@ -67,6 +67,8 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(dialog.locator(".hayate-chat-history a").filter({ hasText:"週末のイベント告知を確認" })).toHaveCount(1);
   await dialog.locator(".hayate-answer a").click();
+  await expect(dialog.locator(".hayate-workspace")).toContainText("週末のイベント告知を確認");
+  await dialog.getByRole("button", {name:"タスク詳細を開く"}).click();
   await expect(page).toHaveURL(new RegExp(id + "$"));
   expect(sent).toHaveLength(4);
 });
