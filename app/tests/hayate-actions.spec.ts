@@ -14,7 +14,7 @@ test.afterEach(async ({ page }) => {
 for (const width of [390, 1280]) {
   test(`操作案からの担当変更と成果確認には本人の確定が必要 ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const { api, agent, origin } = await setup(page, "workspace-action-" + width);
+    const { api, agent, origin } = await setup(page, "workspace-action-" + width + "-" + test.info().repeatEachIndex);
     const pending = await (await page.request.post("/api/tasks/requests", {
       headers: { origin }, data: { title: "告知文の校正", requestId: crypto.randomUUID() },
     })).json();
@@ -76,7 +76,7 @@ for (const width of [390, 1280]) {
 }
 
 test("進行中は確認後に一時停止、再開、担当の引き継ぎができる", async ({ page }) => {
-  const { api } = await setup(page, "workspace-transfer");
+  const { api } = await setup(page, "workspace-transfer-" + test.info().repeatEachIndex);
   const other = await registerAgent(page, "Claude");
   const { id } = await api("", { title: "画像を調整" }, 201);
   await api("/" + id + "/claim", { assignedOnly: false });
@@ -107,7 +107,7 @@ for (const [type, choice, expected] of [
   ["permission", "許可", { permissionDecision: "allow" }],
 ] as const) {
   test("選ぶまで確定できず質問の種類ごとに判断を送る " + type, async ({ page }) => {
-    const { api } = await setup(page, "workspace-decision-" + type);
+    const { api } = await setup(page, "workspace-decision-" + type + "-" + test.info().repeatEachIndex);
     const { id } = await api("", { title: "告知を確認" }, 201);
     await api("/" + id + "/claim", { assignedOnly: false });
     await api("/" + id + "/questions", { version: 1, questionType: type, message: "公開してよいですか？" });
