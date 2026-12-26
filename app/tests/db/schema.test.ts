@@ -435,6 +435,23 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   assert.equal(await accepted(legal, { userId: "owner" }), true);
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 11);
+
+  await migrate(previous, 68, 74);
+  await accept(legal, "owner", {
+    subject: "owner", terms: 5, privacy: 8, confirmed: ["terms", "privacy"],
+  });
+  const oldTerms5 = await legalDocument(legal, "terms");
+  const oldPrivacy8 = await legalDocument(legal, "privacy");
+  const priorConsents = await consentHistory(legal, "owner");
+  await migrate(previous, 75, 76);
+  assert.deepEqual(await legalDocument(legal, "terms", 5), oldTerms5);
+  assert.deepEqual(await legalDocument(legal, "privacy"), oldPrivacy8);
+  assert.deepEqual(await consentHistory(legal, "owner"), priorConsents);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.match((await legalDocument(legal, "terms")).body, /30%OFF.*Apex：月額4,200円/);
+  await accept(legal, "owner", { subject: "owner", terms: 6, privacy: 8, confirmed: ["terms"] });
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 14);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
@@ -2061,6 +2078,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     STRIPE_PRICE_PRO_MONTHLY: "price_d1_pro",
     STRIPE_PRICE_PREMIUM_MONTHLY: "price_d1_premium",
     STRIPE_PRICE_APEX_MONTHLY: "price_d1_apex",
+    STRIPE_RELEASE_COUPON_ID: "coupon_d1_30",
   };
   const nowSec = 1_760_000_000;
   const now = new Date(nowSec * 1000);

@@ -166,12 +166,12 @@ test("公開済み本文と同意記録は変更・削除できず、改定と�
   assert.deepEqual(await consentHistory(db, "a"), before);
 });
 
-test("利用規約第5版とプライバシーポリシー第8版が Apex 含む現行料金・音声会話・共有上限・返金ポリシーと一致し旧版を保持する", async (t) => {
+test("利用規約第6版とプライバシーポリシー第8版が Apex 含む現行料金・音声会話・共有上限・返金ポリシーと一致し旧版を保持する", async (t) => {
   const { db } = fixture(t);
   const { planCatalog } = await import("../../src/shared/plans.ts");
   const { REFUND_POLICY_SUMMARY } = await import("../../src/shared/tokushoho.ts");
   const terms = await document(db, "terms");
-  assert.equal(terms.version, 5);
+  assert.equal(terms.version, 6);
   assert.match(
     terms.body,
     new RegExp(
@@ -181,7 +181,7 @@ test("利用規約第5版とプライバシーポリシー第8版が Apex 含む
   assert.match(
     terms.body,
     new RegExp(
-      `50%OFFの特別割引（継続適用により Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
+      `30%OFFの特別割引（継続適用により Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
     ),
   );
   assert.match(terms.body, /Pro・Premium・Apex間の切替・日割り精算あり/);
@@ -192,6 +192,18 @@ test("利用規約第5版とプライバシーポリシー第8版が Apex 含む
   assert.ok(terms.body.includes(REFUND_POLICY_SUMMARY));
   assert.match(terms.body, /契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金（日割り精算を含む）は行いません/);
   assert.match(terms.body, /決済済みの請求期間分について、日割りを含む返金は法令上必要な場合や運営者起因の重複課金等を除き行いません/);
+
+  assert.match(terms.body, /有料プラン間の変更や解約予約の取り消し後も旧料金と割引/);
+  assert.match(terms.body, /解約後の再申込には申込時の料金/);
+  const termsV5 = await document(db, "terms", 5);
+  assert.match(termsV5.body, /Apex：月額2,000円（税込）/);
+  assert.match(termsV5.body, /50%OFFの特別割引.*Apex：月額1,000円（税込）/);
+  assert.doesNotMatch(termsV5.body, /30%OFF/);
+  // Only the first paragraph of Article 3-3 changed. Keep its heading and
+  // the rest of the accepted terms byte-for-byte identical.
+  const pricingParagraph = /^ボードには既定で無料プランが適用されます。.*$/m;
+  assert.equal(terms.body.replace(pricingParagraph, ""), termsV5.body.replace(pricingParagraph, ""));
+  assert.doesNotMatch(terms.body, /50%OFF/);
 
   const termsV4 = await document(db, "terms", 4);
   assert.equal(termsV4.version, 4);

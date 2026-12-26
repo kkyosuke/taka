@@ -6,7 +6,7 @@ import sitemap from "../../src/app/sitemap.ts";
 import {
   formatStorageBytes,
   planCatalog,
-  releaseHalfPriceDiscount,
+  releaseDiscount,
 } from "../../src/shared/plans.ts";
 import {
   disallowedPaths,
@@ -161,8 +161,8 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
 
   // Pricing and plan limits stay in sync with app/src/shared/plans.ts SSOT.
   assert.ok(html.includes("リリース記念特典"));
-  assert.ok(html.includes(releaseHalfPriceDiscount.shortLabel));
-  for (const id of ["free", "pro", "premium"] as const) {
+  assert.ok(html.includes(releaseDiscount.shortLabel));
+  for (const id of ["free", "pro", "premium", "apex"] as const) {
     const plan = planCatalog[id];
     const cardMatch = html.match(
       new RegExp(`<article[^>]*data-plan-card="${id}"[\\s\\S]*?<\\/article>`),
@@ -170,7 +170,7 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
     assert.ok(cardMatch, `Missing plan card for ${id}`);
     const card = cardMatch[0];
     assert.ok(
-      card.includes(`¥${plan.monthlyPriceYen.toLocaleString("ja-JP")}`),
+      card.includes(`<strong>¥${plan.monthlyPriceYen.toLocaleString("ja-JP")}</strong>`),
       `${id} card missing monthlyPriceYen`,
     );
     if (plan.regularMonthlyPriceYen > plan.monthlyPriceYen) {
@@ -178,7 +178,7 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
         card.includes(`¥${plan.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月`),
         `${id} card missing regularMonthlyPriceYen`,
       );
-      assert.ok(card.includes(releaseHalfPriceDiscount.shortLabel), `${id} card missing discount label`);
+      assert.ok(card.includes(releaseDiscount.shortLabel), `${id} card missing discount label`);
     }
     assert.ok(
       card.includes(

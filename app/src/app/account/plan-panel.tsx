@@ -19,6 +19,8 @@ import {
   nextUpgradePlanId,
   planCatalog,
   planList,
+  previousPlanList,
+  releaseDiscount,
   planUsageStatus,
   supportsInstructionLearning,
   type PlanDiscount,
@@ -61,6 +63,7 @@ export type PlanBillingData = Readonly<{
   cancelAtPeriodEnd: boolean;
   hasCustomer: boolean;
   managedByStripe: boolean;
+  usesPreviousPricing?: boolean;
 }>;
 
 export type PlanSummaryData = Readonly<
@@ -289,7 +292,8 @@ export default function BoardPlanPanel({
   }, [plan.id]);
 
   const billing = currentPlan.billing ?? defaultBilling;
-  const currentCatalog = planCatalog[currentPlan.id];
+  const availablePlans = billing.usesPreviousPricing ? previousPlanList : planList;
+  const currentCatalog = availablePlans.find(({ id }) => id === currentPlan.id)!;
   const currentPriceYen =
     currentPlan.monthlyPriceYen ?? currentCatalog.monthlyPriceYen;
   const currentRegularPriceYen =
@@ -572,7 +576,7 @@ export default function BoardPlanPanel({
   );
   const hasCurrentOverage = metrics.some((m) => m.state === "over");
   const nextPlanId = nextUpgradePlanId(currentPlan.id);
-  const nextPlan = nextPlanId ? planCatalog[nextPlanId] : null;
+  const nextPlan = availablePlans.find(({ id }) => id === nextPlanId);
   const showUpgradePrompt =
     showUsageStats &&
     Boolean(boardId) &&
@@ -940,7 +944,7 @@ export default function BoardPlanPanel({
           : isPastDue
             ? "お支払いの確認が必要なため、先に「カードを変更」からお支払い方法をご確認ください。"
             : `表示価格はすべて税込です。${planCatalog[selectedId].name} プランへ画面内でそのまま切り替えます（差額は日割り計算され、次回請求で精算されます）。`
-      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、リリース記念特典（50% OFF）が自動適用されます。デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません。"
+      : `表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、${releaseDiscount.label}が自動適用されます。デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません。`
     : "表示価格はすべて税込です。";
 
   const billingMetaText = isUnavailable
@@ -1420,7 +1424,7 @@ export default function BoardPlanPanel({
             <form className="plan-form" onSubmit={handleSubmit}>
               <fieldset className="plan-choices">
                 <legend id="plan-choices-title">プランを選択</legend>
-                {planList.map((option) => {
+                {availablePlans.map((option) => {
                   const active = option.id === currentPlan.id;
                   const chosen = option.id === selectedId;
                   return (
@@ -1492,7 +1496,8 @@ export default function BoardPlanPanel({
                 })}
               </fieldset>
               <p className="plan-note">
-                {dialogNoteText}{" "}
+                {dialogNoteText}
+                {billing.usesPreviousPricing && " 有料プラン間の変更後も旧料金が続きます。解約後の再申込には新料金が適用されます。"}{" "}
                 <a
                   className="plan-legal-link"
                   href={REFUND_POLICY_PATH}

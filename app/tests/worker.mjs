@@ -239,6 +239,10 @@ export default {
           STRIPE_PRICE_PRO_MONTHLY: stripe.proPriceId,
           STRIPE_PRICE_PREMIUM_MONTHLY: stripe.premiumPriceId,
           STRIPE_PRICE_APEX_MONTHLY: stripe.apexPriceId,
+          STRIPE_PREVIOUS_PRICE_PRO_MONTHLY: stripe.previousProPriceId,
+          STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY: stripe.previousPremiumPriceId,
+          STRIPE_PREVIOUS_PRICE_APEX_MONTHLY: stripe.previousApexPriceId,
+          STRIPE_PREVIOUS_RELEASE_COUPON_ID: stripe.previousReleaseCouponId,
           ...(stripe.legacyProPriceId
             ? { STRIPE_LEGACY_PRICE_PRO_MONTHLY: stripe.legacyProPriceId }
             : {}),
@@ -643,7 +647,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(tokushoho.headers.get("set-cookie"), null);
   const tokushohoHtml = await tokushoho.text();
   assert.match(tokushohoHtml, /特定商取引法に基づく表記/);
-  assert.match(tokushohoHtml, /¥300／月（税込）/);
+  assert.match(tokushohoHtml, /¥420／月（税込）/);
   assert.match(tokushohoHtml, /id="refund-policy"/);
   assert.match(tokushohoHtml, /返金には原則として応じられません/);
   const missingPage = await check("/does-not-exist-check", 404);
@@ -1192,7 +1196,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   const legacyProPriceId = "price_worker_pro_monthly_legacy";
   const legacyPremiumPriceId = "price_worker_premium_monthly_legacy";
   const legacyReleaseCouponId = "coupon_worker_release_50_legacy";
-  const releaseCouponId = "coupon_worker_release_50";
+  const releaseCouponId = "coupon_worker_release_30";
   const portalConfigurationId = "bpc_worker_test";
   const stripeCalls = [];
   let redirectNextPortal = true;
@@ -1214,6 +1218,10 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     proPriceId,
     premiumPriceId,
     apexPriceId,
+    previousProPriceId: "price_worker_previous_pro",
+    previousPremiumPriceId: "price_worker_previous_premium",
+    previousApexPriceId: "price_worker_previous_apex",
+    previousReleaseCouponId: "coupon_worker_release_50",
     legacyProPriceId,
     legacyPremiumPriceId,
     legacyReleaseCouponId,
@@ -1295,11 +1303,11 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
               status: "paid",
               created: 1_797_000_000,
               currency: "jpy",
-              amount_due: 300,
-              amount_paid: 300,
+              amount_due: 420,
+              amount_paid: 420,
               subtotal: 600,
-              total: 300,
-              total_discount_amounts: [{ amount: 300 }],
+              total: 420,
+              total_discount_amounts: [{ amount: 180 }],
               hosted_invoice_url: "https://invoice.stripe.com/i/acct_w/in_worker_1",
               invoice_pdf: "https://pay.stripe.com/invoice/acct_w/in_worker_1/pdf",
               lines: {
@@ -1424,6 +1432,8 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.equal(upgradedPlan.plan.id, "pro");
   assert.equal(upgradedPlan.billing.managedByStripe, true);
   assert.equal(upgradedPlan.billing.status, "active");
+  assert.equal(upgradedPlan.plan.monthlyPriceYen, 420);
+  assert.equal(upgradedPlan.plan.discount.percentOff, 30);
 
   // In-app period-end cancel, resume, and Pro -> Premium upgrade on real workerd + D1.
   const canceled = await (
@@ -1559,8 +1569,8 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.equal(invoicePayload.invoices.length, 1);
   assert.equal(invoicePayload.invoices[0].number, "TAKA-WORKER-0001");
   assert.equal(invoicePayload.invoices[0].subtotal, 600);
-  assert.equal(invoicePayload.invoices[0].discountAmount, 300);
-  assert.equal(invoicePayload.invoices[0].total, 300);
+  assert.equal(invoicePayload.invoices[0].discountAmount, 180);
+  assert.equal(invoicePayload.invoices[0].total, 420);
 
   const portal = await check("/api/billing/portal", 200, {
     method: "POST",

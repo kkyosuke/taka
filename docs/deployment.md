@@ -73,9 +73,10 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 Stripe アカウントの作成・本人確認・銀行口座登録などの初期設定は Stripe 側（または Stripe MCP）で行い、商品・価格・Webhook・Customer Portal 設定は [infra/stripe.ts](../infra/stripe.ts) で Pulumi（`pulumi-stripe` プロバイダー）が環境ごとに管理する。
 
 - 各 GitHub Environment の Secret `STRIPE_SECRET_KEY` を設定すると、Pulumi が次を自動作成し Web Worker にバインディングする。
-  - **Product / Price**: `Pro`（月額 ¥300・税込・JPY）と `Premium`（月額 ¥500・税込・JPY）。削除時は `retainOnDelete: true` で既存契約を保護する。
+  - 新規の税込月額 Price（`STRIPE_PRICE_*_MONTHLY`）は Pro ¥600、Premium ¥2,000、Apex ¥6,000。Checkout が `STRIPE_RELEASE_COUPON_ID` の 30% OFF を継続適用し、それぞれ ¥420、¥1,400、¥4,200 になる。Pro も旧契約と区別するため別 ID を使用する。
+  - 既存の月額 Price（`STRIPE_PREVIOUS_PRICE_*_MONTHLY`）と全プラン用 50% OFF（`STRIPE_PREVIOUS_RELEASE_COUPON_ID`）に加え、初期の割引済み Price・対象限定クーポン（`STRIPE_LEGACY_*`）も `retainOnDelete: true` で保護する。既存の契約や請求書は書き換えない。新旧の ID とクーポンは同じデプロイで反映する。旧料金の設定が一部だけ存在する場合や現行クーポンがない場合、課金機能は利用不可となる。
   - **WebhookEndpoint**: `https://<独自ドメイン>/api/billing/webhook` を作成し、生成された署名シークレットを `STRIPE_WEBHOOK_SECRET` として secret バインディングへ自動注入する。
-  - **PortalConfiguration**: 請求履歴の確認、支払い方法の更新、期間末解約、Pro ↔ Premium 切替を有効化した Customer Portal 設定を作成し、`STRIPE_PORTAL_CONFIGURATION_ID` に注入する。
+  - Customer Portal（`STRIPE_PORTAL_CONFIGURATION_ID`）では請求履歴の確認、支払い方法の更新、期間末解約を有効にする。プラン変更は契約別に価格を判定する TAKA 内で行う。
 - 環境ごとの鍵種別は [infra/config.ts](../infra/config.ts) で検証する。`dev` は `sk_test_` / `rk_test_` のみ、`prd` は `sk_live_` / `rk_live_` のみを許可し、逆環境の鍵は反映前に拒否する。
 - `STRIPE_SECRET_KEY` 未設定時は、`dev` ではローカル同様に直接切替モード、`prd` ではフェイルクローズ（503・準備中表示）となる。
 

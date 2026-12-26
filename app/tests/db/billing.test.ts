@@ -57,6 +57,7 @@ function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
     STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
     STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
     STRIPE_PRICE_APEX_MONTHLY: TEST_APEX_PRICE,
+    STRIPE_RELEASE_COUPON_ID: "coupon_test_30",
     STRIPE_PORTAL_CONFIGURATION_ID: TEST_PORTAL_CONFIG,
     ...overrides,
   };
@@ -1182,7 +1183,7 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? init.body : "";
     calls.push({ method, url, body });
-    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_inapp_1")) {
+    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_inapp_1?expand[]=discounts")) {
       return Response.json(currentSub);
     }
     if (method === "POST" && url.endsWith("/v1/subscriptions/sub_inapp_1")) {
@@ -1250,10 +1251,13 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
     fakeFetch,
   );
   assert.equal(upgraded.plan.id, "premium");
+  assert.equal(upgraded.plan.monthlyPriceYen, 1400);
+  assert.equal(upgraded.billing.usesPreviousPricing, false);
   assert.equal(upgraded.billing.cancelAtPeriodEnd, false);
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
   const upgradeParams = new URLSearchParams(calls[calls.length - 1]!.body);
   assert.equal(upgradeParams.get("items[0][id]"), "si_inapp_1");
+  assert.equal(upgradeParams.get("discounts[0][coupon]"), null);
   assert.equal(upgradeParams.get("items[0][price]"), TEST_PREMIUM_PRICE);
   assert.equal(upgradeParams.get("proration_behavior"), "create_prorations");
   assert.equal(upgradeParams.get("cancel_at_period_end"), "false");
@@ -1881,16 +1885,39 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
   assert.deepEqual(visitedCustomers, []);
 });
 
-test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧クーポン互換判定、プラン変更移行、請求書割引明細を検証する", async () => {
+test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消後も50%OFFを継続し、解約後の再申込には新料金を適用する", async () => {
   const LEGACY_PRO = "price_legacy_pro_300";
   const LEGACY_PREMIUM = "price_legacy_premium_500";
   const LEGACY_APEX = "price_legacy_apex_1000";
   const LEGACY_RELEASE_COUPON = "coupon_release_half_off_v1";
-  const RELEASE_COUPON = "coupon_release_half_off_all";
+  const RELEASE_COUPON = "coupon_release_30";
+  const PREVIOUS_COUPON = "coupon_release_half_off_all";
+  const PREVIOUS_PRO = "price_previous_pro_600";
+  const PREVIOUS_PREMIUM = "price_previous_premium_1000";
+  const PREVIOUS_APEX = "price_previous_apex_2000";
+  const previous = {
+    STRIPE_PREVIOUS_PRICE_PRO_MONTHLY: PREVIOUS_PRO,
+    STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY: PREVIOUS_PREMIUM,
+    STRIPE_PREVIOUS_PRICE_APEX_MONTHLY: PREVIOUS_APEX,
+    STRIPE_PREVIOUS_RELEASE_COUPON_ID: PREVIOUS_COUPON,
+  };
+
+  for (const overrides of [
+    { STRIPE_RELEASE_COUPON_ID: "" },
+    { STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY: "" },
+    { STRIPE_PREVIOUS_RELEASE_COUPON_ID: "" },
+    { STRIPE_PREVIOUS_PRICE_PRO_MONTHLY: TEST_PRO_PRICE },
+    { STRIPE_PREVIOUS_RELEASE_COUPON_ID: RELEASE_COUPON },
+  ]) {
+    assert.equal(resolveBillingConfig(stripeEnv({
+      ...previous, STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON, ...overrides,
+    })).mode, "unavailable");
+  }
 
   // 1. Config parsing: active regular prices, legacy prices, legacy release coupon, and all-plans release coupon.
   const resolved = resolveBillingConfig(
     stripeEnv({
+      ...previous,
       STRIPE_LEGACY_PRICE_PRO_MONTHLY: `${LEGACY_PRO}, ${TEST_PRO_PRICE}, ${LEGACY_PRO}`,
       STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
       STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
@@ -1901,9 +1928,9 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
   assert.equal(resolved.mode, "stripe");
   assert.equal(resolved.config.releaseCouponId, RELEASE_COUPON);
   assert.deepEqual(resolved.config.legacyReleaseCouponIds, [LEGACY_RELEASE_COUPON]);
-  assert.deepEqual(resolved.config.legacyProMonthlyPriceIds, [LEGACY_PRO]);
-  assert.deepEqual(resolved.config.legacyPremiumMonthlyPriceIds, [LEGACY_PREMIUM]);
-  assert.deepEqual(resolved.config.legacyApexMonthlyPriceIds, [LEGACY_APEX]);
+  assert.deepEqual(resolved.config.legacyProMonthlyPriceIds, [PREVIOUS_PRO, LEGACY_PRO]);
+  assert.deepEqual(resolved.config.legacyPremiumMonthlyPriceIds, [PREVIOUS_PREMIUM, LEGACY_PREMIUM]);
+  assert.deepEqual(resolved.config.legacyApexMonthlyPriceIds, [PREVIOUS_APEX, LEGACY_APEX]);
   assert.equal(planIdForPriceId(resolved.config, TEST_PRO_PRICE), "pro");
   assert.equal(planIdForPriceId(resolved.config, TEST_PREMIUM_PRICE), "premium");
   assert.equal(planIdForPriceId(resolved.config, TEST_APEX_PRICE), "apex");
@@ -1947,6 +1974,7 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
   const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const env = stripeEnv({
+    ...previous,
     STRIPE_LEGACY_PRICE_PRO_MONTHLY: LEGACY_PRO,
     STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
     STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
@@ -1954,38 +1982,42 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     STRIPE_LEGACY_RELEASE_COUPON_ID: LEGACY_RELEASE_COUPON,
   });
 
-  // 2. Checkout automatically passes discounts[0][coupon] when STRIPE_RELEASE_COUPON_ID is configured (including Apex).
-  let checkoutParams: URLSearchParams | null = null;
-  const checkoutRes = await createBoardCheckout(
-    db,
-    owner,
-    { email: "owner@example.test", name: "Owner" },
-    { planId: "apex", boardId: owner.boardId },
-    env,
-    "https://taka.example",
-    new Date("2026-12-25T00:00:00Z"),
-    async (input, init) => {
-      const url = String(input);
-      if (url.endsWith("/v1/customers")) {
-        return Response.json({ id: "cus_rel_1" });
-      }
-      if (url.endsWith("/v1/checkout/sessions")) {
-        checkoutParams = new URLSearchParams(String(init?.body ?? ""));
-        return Response.json({
-          id: "cs_rel_1",
-          url: "https://checkout.stripe.com/c/pay/cs_rel_1",
-        });
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
-    },
-  );
-  assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
-  assert.equal(checkoutParams!.get("line_items[0][price]"), TEST_APEX_PRICE);
-  assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
-  assert.equal(
-    checkoutParams!.get("custom_text[submit][message]"),
-    STRIPE_CHECKOUT_REFUND_NOTICE,
-  );
+  // 2. New Checkout sessions always use the current regular Price and 30% offer.
+  for (const [planId, expectedPriceId] of [
+    ["pro", TEST_PRO_PRICE], ["premium", TEST_PREMIUM_PRICE], ["apex", TEST_APEX_PRICE],
+  ] as const) {
+    let checkoutParams: URLSearchParams | null = null;
+    const checkoutRes = await createBoardCheckout(
+      db,
+      owner,
+      { email: "owner@example.test", name: "Owner" },
+      { planId, boardId: owner.boardId },
+      env,
+      "https://taka.example",
+      new Date("2026-12-25T00:00:00Z"),
+      async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/v1/customers")) {
+          return Response.json({ id: "cus_rel_1" });
+        }
+        if (url.endsWith("/v1/checkout/sessions")) {
+          checkoutParams = new URLSearchParams(String(init?.body ?? ""));
+          return Response.json({
+            id: "cs_rel_1",
+            url: "https://checkout.stripe.com/c/pay/cs_rel_1",
+          });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      },
+    );
+    assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
+    assert.equal(checkoutParams!.get("line_items[0][price]"), expectedPriceId);
+    assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
+    assert.equal(
+      checkoutParams!.get("custom_text[submit][message]"),
+      STRIPE_CHECKOUT_REFUND_NOTICE,
+    );
+  }
 
   // 3. Legacy-price Pro subscription is recognized by sync without downgrading to Free.
   const nowSec = Math.floor(Date.now() / 1000);
@@ -2006,7 +2038,7 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     if (method === "GET" && url.includes("/v1/subscriptions?customer=cus_rel_1")) {
       return Response.json({ data: [liveSub] });
     }
-    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_legacy_1")) {
+    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_legacy_1?expand[]=discounts")) {
       return Response.json(liveSub);
     }
     if (method === "POST" && url.endsWith("/v1/subscriptions/sub_legacy_1")) {
@@ -2077,6 +2109,10 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
   const synced = await syncBoardBilling(db, owner, { boardId: owner.boardId }, env, new Date(), stripeMock);
   assert.equal(synced.plan.id, "pro");
   assert.equal(synced.billing.cancelAtPeriodEnd, true);
+  assert.equal(synced.billing.usesPreviousPricing, true);
+  assert.equal(synced.plan.monthlyPriceYen, 300);
+  assert.deepEqual(synced.plans.map(p => p.monthlyPriceYen), [0, 300, 500, 1000]);
+  assert.deepEqual(synced.plans.map(p => p.regularMonthlyPriceYen), [0, 600, 1000, 2000]);
 
   // 4. Same-plan change_plan on a cancel-scheduled legacy Pro subscription only clears cancel_at_period_end (keeps legacy price).
   const resumedSamePlan = await updateBoardSubscription(
@@ -2093,6 +2129,24 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
   assert.equal(updateRequests[0].get("cancel_at_period_end"), "false");
   assert.equal(updateRequests[0].get("items[0][price]"), null);
 
+  // Stripe may have changed since the last webhook. Never guess a price or
+  // overwrite a discount when its coupon could not be identified.
+  const activePro = liveSub;
+  for (const changes of [
+    { status: "past_due" },
+    { status: "canceled" },
+    { items: { data: [{ id: "si_legacy_1", price: "unknown" }] } },
+    { discounts: ["di_unexpanded"] },
+    { discounts: [{ source: {} }] },
+  ]) {
+    liveSub = { ...activePro, ...changes };
+    await assert.rejects(updateBoardSubscription(
+      db, owner, { action: "change_plan", planId: "premium" }, env, new Date(), stripeMock,
+    ), { status: 409 });
+  }
+  assert.equal(updateRequests.length, 1);
+  liveSub = activePro;
+
   // 5. Switching legacy Pro (with existing custom coupon) to Premium must NOT overwrite existing coupon.
   liveSub = {
     ...liveSub,
@@ -2107,15 +2161,15 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     stripeMock,
   );
   assert.equal(updateRequests.length, 2);
-  assert.equal(updateRequests[1].get("items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(updateRequests[1].get("items[0][price]"), PREVIOUS_PREMIUM);
   assert.equal(updateRequests[1].get("discounts[0][coupon]"), null);
 
   // 5b. Switching regular Premium carrying ONLY the legacy Pro/Premium release coupon to Apex
   // upgrades discounts[0][coupon] to the all-plans release coupon so 50% OFF stays active on Apex.
   liveSub = {
     ...liveSub,
-    items: { data: [{ id: "si_legacy_1", price: { id: TEST_PREMIUM_PRICE } }] },
-    discounts: [{ coupon: { id: LEGACY_RELEASE_COUPON } }],
+    items: { data: [{ id: "si_legacy_1", price: { id: PREVIOUS_PREMIUM } }] },
+    discounts: [{ source: { coupon: LEGACY_RELEASE_COUPON } }],
   };
   const upgradedToApex = await updateBoardSubscription(
     db,
@@ -2126,14 +2180,16 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     stripeMock,
   );
   assert.equal(upgradedToApex.plan.id, "apex");
+  assert.equal(upgradedToApex.plan.monthlyPriceYen, 1000);
+  assert.equal(upgradedToApex.plan.discount?.percentOff, 50);
   assert.equal(updateRequests.length, 3);
-  assert.equal(updateRequests[2].get("items[0][price]"), TEST_APEX_PRICE);
-  assert.equal(updateRequests[2].get("discounts[0][coupon]"), RELEASE_COUPON);
+  assert.equal(updateRequests[2].get("items[0][price]"), PREVIOUS_APEX);
+  assert.equal(updateRequests[2].get("discounts[0][coupon]"), PREVIOUS_COUPON);
 
   // 5c. Switching when BOTH legacy release coupon and a custom coupon exist must NOT overwrite coupons.
   liveSub = {
     ...liveSub,
-    items: { data: [{ id: "si_legacy_1", price: { id: TEST_PREMIUM_PRICE } }] },
+    items: { data: [{ id: "si_legacy_1", price: { id: PREVIOUS_PREMIUM } }] },
     discounts: [
       { coupon: { id: LEGACY_RELEASE_COUPON } },
       { coupon: { id: "coupon_custom_stack" } },
@@ -2148,7 +2204,7 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     stripeMock,
   );
   assert.equal(updateRequests.length, 4);
-  assert.equal(updateRequests[3].get("items[0][price]"), TEST_APEX_PRICE);
+  assert.equal(updateRequests[3].get("items[0][price]"), PREVIOUS_APEX);
   assert.equal(updateRequests[3].get("discounts[0][coupon]"), null);
 
   // 6. Switching legacy Pro (no coupon) to Premium migrates to regular Premium Price AND attaches release 50% OFF coupon.
@@ -2166,9 +2222,10 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     stripeMock,
   );
   assert.equal(migrated.plan.id, "premium");
+  assert.equal(migrated.plan.monthlyPriceYen, 500);
   assert.equal(updateRequests.length, 5);
-  assert.equal(updateRequests[4].get("items[0][price]"), TEST_PREMIUM_PRICE);
-  assert.equal(updateRequests[4].get("discounts[0][coupon]"), RELEASE_COUPON);
+  assert.equal(updateRequests[4].get("items[0][price]"), PREVIOUS_PREMIUM);
+  assert.equal(updateRequests[4].get("discounts[0][coupon]"), PREVIOUS_COUPON);
 
   // 7. Subsequent regular Premium -> regular Pro switch preserves subscription-level forever coupon without re-sending discounts.
   await updateBoardSubscription(
@@ -2180,7 +2237,7 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
     stripeMock,
   );
   assert.equal(updateRequests.length, 6);
-  assert.equal(updateRequests[5].get("items[0][price]"), TEST_PRO_PRICE);
+  assert.equal(updateRequests[5].get("items[0][price]"), PREVIOUS_PRO);
   assert.equal(updateRequests[5].get("discounts[0][coupon]"), null);
 
   // 8. Invoice parsing extracts total_discount_amounts into discountAmount.
@@ -2189,4 +2246,21 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧�
   assert.equal(invoiceRes.invoices[0].subtotal, 600);
   assert.equal(invoiceRes.invoices[0].discountAmount, 300);
   assert.equal(invoiceRes.invoices[0].total, 300);
+
+  // 9. A cancellation ends the old offer even if Stripe still returns the old Price.
+  liveSub = { ...liveSub, status: "canceled" };
+  const canceled = await syncBoardBilling(db, owner, {}, env, new Date(), stripeMock);
+  assert.equal(canceled.plan.id, "free");
+  assert.equal(canceled.billing.usesPreviousPricing, false);
+  assert.deepEqual(canceled.plans.map(p => p.monthlyPriceYen), [0, 420, 1400, 4200]);
+  await createBoardCheckout(
+    db, owner, { email: "owner@example.test", name: "Owner" }, { planId: "premium" },
+    env, "https://taka.example", new Date(), async (input, init) => {
+      assert.ok(String(input).endsWith("/v1/checkout/sessions"));
+      const params = new URLSearchParams(String(init?.body));
+      assert.equal(params.get("line_items[0][price]"), TEST_PREMIUM_PRICE);
+      assert.equal(params.get("discounts[0][coupon]"), RELEASE_COUPON);
+      return Response.json({ id: "cs_new", url: "https://checkout.stripe.com/c/pay/cs_new" });
+    },
+  );
 });

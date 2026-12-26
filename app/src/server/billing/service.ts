@@ -3,7 +3,13 @@ import type {
   BillingInvoicesResponse,
   BillingPortalFlow,
 } from "../../shared/billing.ts";
-import { isPaidPlanId, type PaidPlanId, type PlanId } from "../../shared/plans.ts";
+import {
+  isPaidPlanId,
+  previousPlanList,
+  previousPlanPrices,
+  type PaidPlanId,
+  type PlanId,
+} from "../../shared/plans.ts";
 import { appPath } from "../../shared/routes.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
@@ -62,6 +68,7 @@ export type BoardBillingSummary = Readonly<{
   cancelAtPeriodEnd: boolean;
   hasCustomer: boolean;
   managedByStripe: boolean;
+  usesPreviousPricing: boolean;
 }>;
 
 export async function getBoardBillingSummary(
@@ -69,11 +76,12 @@ export async function getBoardBillingSummary(
   boardId: string,
   env: BillingEnv,
 ): Promise<BoardBillingSummary> {
-  const { mode } = resolveBillingConfig(env);
+  const { mode, config } = resolveBillingConfig(env);
   const [row] = await db
     .select({
       stripeCustomerId: boardBilling.stripeCustomerId,
       stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      stripePriceId: boardBilling.stripePriceId,
       subscriptionStatus: boardBilling.subscriptionStatus,
       currentPeriodEnd: boardBilling.currentPeriodEnd,
       cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
@@ -82,6 +90,7 @@ export async function getBoardBillingSummary(
     .where(eq(boardBilling.boardId, boardId));
 
   const status = row?.subscriptionStatus ?? null;
+  const managedByStripe = Boolean(row?.stripeSubscriptionId && isActiveStripeSubscription(status));
   return {
     mode,
     status,
@@ -90,9 +99,26 @@ export async function getBoardBillingSummary(
       : null,
     cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
     hasCustomer: Boolean(row?.stripeCustomerId),
-    managedByStripe: Boolean(
-      row?.stripeSubscriptionId && isActiveStripeSubscription(status),
-    ),
+    managedByStripe,
+    usesPreviousPricing: managedByStripe && !!config && isLegacyPriceId(config, row?.stripePriceId),
+  };
+}
+
+// Use the same prices on first render, refresh, sync and subscription updates.
+export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, env: BillingEnv) {
+  const [overview, billing] = await Promise.all([
+    boardPlanOverview(db, boardId),
+    getBoardBillingSummary(db, boardId, env),
+  ]);
+  const { plan } = overview;
+  return {
+    boardId,
+    ...overview,
+    plan: billing.usesPreviousPricing && isPaidPlanId(plan.id)
+      ? { ...plan, ...previousPlanPrices[plan.id] }
+      : plan,
+    plans: billing.usesPreviousPricing ? previousPlanList : overview.plans,
+    billing,
   };
 }
 
@@ -433,6 +459,7 @@ export async function updateBoardSubscription(
         resolved.config,
         existing.stripeSubscriptionId,
         fetchImpl,
+        { expandDiscounts: true },
       );
       if (liveSub.customer !== existing.stripeCustomerId) {
         throw new StripeApiError(502, "Stripe subscription customer mismatch");
@@ -440,8 +467,10 @@ export async function updateBoardSubscription(
       if (!liveSub.itemId) {
         throw new StripeApiError(502, "Stripe subscription item missing");
       }
-      const targetPriceId = priceIdForPlan(resolved.config, targetPlanId);
       const currentSubPlanId = planIdForPriceId(resolved.config, liveSub.priceId);
+      if (!currentSubPlanId || !isActiveStripeSubscription(liveSub.status) || liveSub.status === "past_due") {
+        throw new TaskError(409, "現在の契約を確認できません。契約状態を同期してください。");
+      }
       if (currentSubPlanId === targetPlanId && !liveSub.cancelAtPeriodEnd) {
         updatedSub = liveSub;
       } else if (currentSubPlanId === targetPlanId) {
@@ -452,24 +481,29 @@ export async function updateBoardSubscription(
           fetchImpl,
         );
       } else {
+        const previous = isLegacyPriceId(resolved.config, liveSub.priceId)
+          ? resolved.config.previousPricing
+          : null;
+        // Updating discounts replaces the existing set. Do not guess when
+        // Stripe returns an unexpanded discount ID or an unknown source.
+        if (previous && liveSub.hasUnresolvedDiscount) {
+          throw new TaskError(409, "現在の割引を確認できません。契約状態を同期してください。");
+        }
         const upgradeLegacyReleaseCoupon =
           liveSub.couponIds.length > 0 &&
           liveSub.couponIds.every((id) =>
             isLegacyReleaseCouponId(resolved.config, id),
           );
         const attachReleaseCoupon =
-          resolved.config.releaseCouponId &&
-          ((isLegacyPriceId(resolved.config, liveSub.priceId) &&
-            liveSub.couponIds.length === 0) ||
-            upgradeLegacyReleaseCoupon)
-            ? resolved.config.releaseCouponId
+          previous && (liveSub.couponIds.length === 0 || upgradeLegacyReleaseCoupon)
+            ? previous.couponId
             : undefined;
         updatedSub = await updateStripeSubscription(
           resolved.config,
           existing.stripeSubscriptionId,
           {
             itemId: liveSub.itemId,
-            priceId: targetPriceId,
+            priceId: previous?.prices[targetPlanId] ?? priceIdForPlan(resolved.config, targetPlanId),
             planId: targetPlanId,
             couponId: attachReleaseCoupon,
             cancelAtPeriodEnd: false,
@@ -551,15 +585,7 @@ export async function updateBoardSubscription(
       }),
   ]);
 
-  const [overview, billing] = await Promise.all([
-    boardPlanOverview(db, actor.boardId),
-    getBoardBillingSummary(db, actor.boardId, env),
-  ]);
-  return {
-    boardId: actor.boardId,
-    ...overview,
-    billing,
-  };
+  return getBoardPlanAndBilling(db, actor.boardId, env);
 }
 
 export async function getBoardBillingInvoices(
@@ -949,14 +975,8 @@ export async function syncBoardBilling(
     }
   }
 
-  const [overview, billing] = await Promise.all([
-    boardPlanOverview(db, actor.boardId),
-    getBoardBillingSummary(db, actor.boardId, env),
-  ]);
   return {
-    boardId: actor.boardId,
-    ...overview,
-    billing,
+    ...(await getBoardPlanAndBilling(db, actor.boardId, env)),
     synced,
     changed,
   };
