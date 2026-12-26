@@ -836,6 +836,7 @@ function route() {
   if (liveBoard && !task) {
     if (liveBoard.routePlan(planRoute || null)) dirty.schedules = false;
   }
+  window.takaScheduleCalendar?.onRoute?.(page);
   flushDirty(page);
   // A snapshot hydrated on another tab had no visible rows to measure.
   if (page === "tasks" && !task && phone.matches) compactMobileTaskMessages($("#list"));
@@ -880,6 +881,7 @@ const boardTabSwipe = liveBoard && installBoardTabSwipe({
   resetPull: () => liveBoard.resetPullRefresh(),
   prepare(destination) {
     if (destination === "create") liveBoard.renderCreate({ preview: true });
+    if (destination === "schedules") window.takaScheduleCalendar?.mount?.({ load: false });
     if (destination === "notices" || destination === "todo")
       liveBoard.setNoticeDestination(destination === "notices");
     flushDirty(destination);

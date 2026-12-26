@@ -65,19 +65,23 @@ export function boardPlanLimitSql(
   boardId: string,
   field: keyof PlanLimits,
 ): SQL<number | null> {
-  const whens = planIds
-    .filter((id) => id !== "free")
-    .map((id) => sql`WHEN ${id} THEN ${planCatalog[id].limits[field]}`);
-  const fallback = planCatalog.free.limits[field];
-  return sql<number | null>`CASE ${boardPlanTierSql(boardId)} ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
+  // Only static plan catalog literals are inlined; boardId stays bound to preserve D1's 100-param budget.
+  const branches = sql.join(
+    planIds
+      .filter((id) => id !== "free")
+      .map((id) => sql`WHEN ${id} THEN ${planCatalog[id].limits[field]}`),
+    sql` `,
+  ).inlineParams();
+  const fallback = sql`${planCatalog.free.limits[field]}`.inlineParams();
+  return sql<number | null>`CASE ${boardPlanTierSql(boardId)} ${branches} ELSE ${fallback} END`;
 }
 
 // Counts active or executed scheduled occurrences falling in the JST calendar month [startMs, endMs).
 // Withdrawn unstarted occurrences (superseded by schedule edits or pause) do not consume quota.
 export function monthlyScheduledTaskCountSql(
   boardId: string,
-  startMs: number,
-  endMs: number,
+  startMs: number | SQL,
+  endMs: number | SQL,
 ): SQL<number> {
   return sql<number>`(
     SELECT count(*)
