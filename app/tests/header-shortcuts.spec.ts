@@ -1,18 +1,23 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, loginByAPI, registerAgent } from "./task-client";
+import { agentClient, localOrigin, loginByAPI, registerAgent } from "./task-client";
 
 for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const) {
   test.describe(`ヘッダー ${width}px`, () => {
     test.use({ viewport: { width, height: 850 }, extraHTTPHeaders: { "x-forwarded-for": ip } });
 
-    test("ロゴはTodo、ロボットはMCP接続へ進み、設定も使える", async ({ page }) => {
+    test("ロゴはTodo、未接続のロボットは連携ガイドを開き、設定も使える", async ({ page }) => {
       await loginByAPI(page.request, `header-shortcuts-${width}@example.test`);
-      const agent = await registerAgent(page, "端末接続確認");
+      const response = await page.request.post("/api/tasks/agents", {
+        headers: { origin: localOrigin() }, data: { name: "端末接続確認" },
+      });
+      expect(response.ok()).toBe(true);
+      const agent = await response.json();
       await page.goto("/app?header-shortcuts=1#tasks");
       const header = page.getByRole("banner");
       const home = header.getByRole("link", { name: "taka ホーム" });
-      const robot = header.getByRole("link", { name: "MCP接続" });
+      const robot = header.getByRole("button", { name: "エージェントを連携" });
       const profile = header.getByRole("button", { name: "設定を開く" });
+      await expect(robot).toBeVisible();
       const [left, middle, right] = await Promise.all([home, robot, profile].map((control) => control.boundingBox()));
       expect(left && middle && right).toBeTruthy();
       expect(left!.x + left!.width).toBeLessThan(middle!.x);
@@ -29,6 +34,10 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
 
       await robot.focus();
       await page.keyboard.press("Tab");
+      if (width > 800) {
+        await expect(header.locator("#ask-hayate")).toBeFocused();
+        await page.keyboard.press("Tab");
+      }
       await expect(profile).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("dialog", { name: "設定", exact: true })).toBeVisible();
@@ -36,15 +45,20 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
 
       await robot.focus();
       await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog", { name: "連携するエージェントを選択" })).toBeVisible();
+      await expect(page).toHaveURL(/#todo$/);
+      await page.keyboard.press("Escape");
+      await expect(robot).toBeFocused();
+      await profile.click();
+      await page.locator('#settings-menu a[href="#agents"]').click();
       await expect(page).toHaveURL(/#agents$/);
-      await expect(robot).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("heading", { name: "AIエージェント管理" })).toBeVisible();
       await page.getByRole("link", { name: /端末接続確認/ }).click();
       await expect(page).toHaveURL(new RegExp("#mcp/" + agent.id + "$"));
       await expect(page.getByRole("heading", { name: "MCP接続設定" })).toBeVisible();
       await home.locator('img[src="/brand/wordmark.svg"]').click();
       await expect(page).toHaveURL(/#todo$/);
-      await expect(robot).toHaveAttribute("aria-current", "false");
+      await expect(robot).toBeVisible();
     });
 
     test("タスク詳細の直リンクでも同じヘッダーから一覧・MCP・設定・Todoへ移動できる", async ({ page }) => {
@@ -59,7 +73,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       const detail = page.getByRole("region", { name: task.title });
       const list = header.getByRole("link", { name: "タスク一覧", exact: true });
       const home = header.getByRole("link", { name: "taka ホーム" });
-      const robot = header.getByRole("link", { name: "MCP接続" });
+      const robot = header.locator("#connect-agent");
       const profile = header.getByRole("button", { name: "設定を開く" });
       await expect(detail).toBeVisible();
       await expect(header).toHaveCount(1);
@@ -67,7 +81,8 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       await expect(page.locator("#w02 .w-bar")).toHaveCount(0);
       await expect(page.locator("#page-tasks")).toBeHidden();
       await expect(list).toHaveAttribute("aria-current", "page");
-      for (const control of [list, home, robot, profile]) {
+      await expect(robot).toBeHidden();
+      for (const control of [list, home, profile]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         await control.click({ trial: true });
       }
@@ -82,9 +97,10 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       await page.goBack();
       await expect(detail).toBeVisible();
 
-      await robot.click();
+      await profile.click();
+      await menu.getByRole("link", { name: "AIエージェント管理" }).click();
       await expect(page).toHaveURL(/#agents$/);
-      await expect(robot).toHaveAttribute("aria-current", "page");
+      await expect(robot).toBeHidden();
       await page.goBack();
       await expect(detail).toBeVisible();
       await expect(list).toHaveAttribute("aria-current", "page");

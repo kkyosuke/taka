@@ -1859,7 +1859,7 @@ if (typeof document !== "undefined") {
   orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
     <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
   </svg>`);
-  document.querySelector(".header-actions .mcp-link").before(ask);
+  document.querySelector(".header-actions #profile").before(ask);
   if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")
     renderTodo();
 }

@@ -763,7 +763,7 @@ function route() {
     target = "notices";
     history.replaceState(history.state, "", "#notices" + (id ? "/" + id : ""));
   }
-  $(".mcp-link").setAttribute(
+  $(".mcp-link")?.setAttribute(
     "aria-current",
     ["agents", "mcp"].includes(target) ? "page" : "false",
   );
