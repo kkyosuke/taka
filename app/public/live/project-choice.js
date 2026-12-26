@@ -336,6 +336,7 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
       select.dispatchEvent(new Event("change", { bubbles:true }));
       selected = select.selectedIndex;
     } else {
+      pendingId = null;
       selected = i;
       onChange?.(items[i].id);
     }
@@ -401,8 +402,8 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     event.stopPropagation();
   };
   list.onpointerdown = event => { if (event.pointerType === "mouse") event.preventDefault(); };
-  let initialized = false;
-  function update(options, preferred = items[selected]?.id) {
+  let initialized = false, pendingId = null;
+  function update(options, preferred = pendingId ?? items[selected]?.id) {
     const nextItems = select ? options : [unset, ...(options ?? [])];
     const sameOptions = initialized && nextItems.length === items.length &&
       nextItems.every((item, i) => item.id === items[i].id && item.name === items[i].name &&
@@ -428,14 +429,27 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     }
     initialized = true;
     items = nextItems;
-    selected = select ? select.selectedIndex : Math.max(0, items.findIndex(item => item.id === preferred));
+    if (select) {
+      selected = select.selectedIndex;
+    } else {
+      const matched = items.findIndex(item => item.id === preferred);
+      if (pendingId !== null && matched >= 0) pendingId = null;
+      selected = Math.max(0, matched);
+    }
     close();
     list.replaceChildren();
     display();
   }
   if (!select) update([], value);
   return { update, close, display, setValue: id => {
-    selected = Math.max(0, items.findIndex(item => item.id === id));
+    const index = items.findIndex(item => item.id === id);
+    if (index >= 0) {
+      pendingId = null;
+      selected = index;
+    } else {
+      pendingId = id || null;
+      selected = 0;
+    }
     display();
     close();
   }, value() {

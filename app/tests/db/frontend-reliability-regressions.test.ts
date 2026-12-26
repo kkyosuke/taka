@@ -961,7 +961,7 @@ test("todo-binary-swipe の undo で未選択状態へ戻すと taka-clear-revie
   const modelSrc = readFileSync("public/live/model.js", "utf8");
 
   assert.match(modelSrc, /#cards \[data-binary-pending\]/);
-  assert.match(modelSrc, /taka-clear-review-decision/);
+  assert.match(modelSrc, /choices\.addEventListener\("taka-clear-review-decision"/);
 
   const undoCallbacks: Array<() => void> = [];
   let clearEventFired = 0;
