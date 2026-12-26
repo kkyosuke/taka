@@ -39,7 +39,7 @@ import {
 } from "../../shared/sharing.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
 import { resolveLiveVoicePolicy } from "../plans/policy.ts";
-import { boardPlanQuery } from "../plans/service.ts";
+import { boardPlanQuery, planIdFromRow } from "../plans/service.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
@@ -1603,9 +1603,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       actor.userId,
       knownNames,
     ),
-    liveVoicePolicy: resolveLiveVoicePolicy(
-      boardPlanRows[0]?.tier ?? boardPlanRows[0]?.planId ?? "free",
-    ),
+    liveVoicePolicy: resolveLiveVoicePolicy(planIdFromRow(boardPlanRows[0])),
     today: jstDate(now),
   };
 }

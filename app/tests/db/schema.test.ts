@@ -1965,15 +1965,30 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
 
   const premium = await updateBoardPlan(store, owner, { planId: "premium" });
   assert.equal(premium.plan.id, "premium");
-  const stored = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
-  assert.deepEqual(stored, { plan_id: "pro", tier: "premium" });
+  const stored = await binding
+    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string }>();
+  assert.deepEqual(stored, { plan_id: "pro", tier: "premium", plan_tier: "premium" });
   const sixth = await manage(store, owner, ["agents"], "POST", { name: "6体目" });
   assert.ok("id" in sixth);
 
+  // 0073 adds nullable plan_tier with CHECK constraint and Apex support while preserving legacy columns.
+  await assert.rejects(
+    exec("UPDATE board_plan SET plan_tier='enterprise' WHERE board_id='b'"),
+  );
+  const apex = await updateBoardPlan(store, owner, { planId: "apex" });
+  assert.equal(apex.plan.id, "apex");
+  const storedApex = await binding
+    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string }>();
+  assert.deepEqual(storedApex, { plan_id: "pro", tier: "premium", plan_tier: "apex" });
+
   const downgraded = await updateBoardPlan(store, owner, { planId: "free" });
   assert.equal(downgraded.plan.id, "free");
-  const storedFree = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
-  assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
+  const storedFree = await binding
+    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string }>();
+  assert.deepEqual(storedFree, { plan_id: "free", tier: "free", plan_tier: "free" });
 });
 
 test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
@@ -2009,6 +2024,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     STRIPE_WEBHOOK_SECRET: webhookSecret,
     STRIPE_PRICE_PRO_MONTHLY: "price_d1_pro",
     STRIPE_PRICE_PREMIUM_MONTHLY: "price_d1_premium",
+    STRIPE_PRICE_APEX_MONTHLY: "price_d1_apex",
   };
   const nowSec = 1_760_000_000;
   const now = new Date(nowSec * 1000);
@@ -2022,7 +2038,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     current_period_end: nowSec + 30 * 86400,
     cancel_at_period_end: false,
     metadata: { board_id: "b2" },
-    items: { data: [{ price: { id: "price_d1_premium" } }] },
+    items: { data: [{ price: { id: "price_d1_apex" } }] },
   };
   const body1 = JSON.stringify({
     id: "evt_d1_1",
@@ -2038,9 +2054,9 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     now,
     async () => Response.json(subObj),
   );
-  assert.deepEqual(synced, { received: true, boardId: "b2", planId: "premium" });
+  assert.deepEqual(synced, { received: true, boardId: "b2", planId: "apex" });
   const overview = await boardPlanOverview(store, "b2");
-  assert.equal(overview.plan.id, "premium");
+  assert.equal(overview.plan.id, "apex");
   const summary = await getBoardBillingSummary(store, "b2", env);
   assert.equal(summary.managedByStripe, true);
   assert.equal(summary.status, "active");
@@ -2061,7 +2077,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
         id: "sub_d1_2",
         customer: "cus_d1_2",
         status: "canceled",
-        items: { data: [{ price: { id: "price_d1_premium" } }] },
+        items: { data: [{ price: { id: "price_d1_apex" } }] },
       },
     },
   });
@@ -2069,7 +2085,7 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     received: true,
     ignored: true,
   });
-  assert.equal((await boardPlanOverview(store, "b2")).plan.id, "premium");
+  assert.equal((await boardPlanOverview(store, "b2")).plan.id, "apex");
 });
 
 test("D1 0060 の追加型インデックス 10 件がすべて適用され、主要クエリで利用できる", async () => {

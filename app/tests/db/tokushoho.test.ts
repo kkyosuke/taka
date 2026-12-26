@@ -60,6 +60,12 @@ test("特定商取引法に基づく表記の必須12項目が揃い、販売価
       `Premiumプラン：¥${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 50% OFF／通常 ¥${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
+  assert.match(
+    priceText,
+    new RegExp(
+      `Apexプラン：¥${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 50% OFF／通常 ¥${planCatalog.apex.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+    ),
+  );
   assert.match(priceText, /消費税込み/);
   assert.match(priceText, /リリース記念特典として通常価格から50%OFFの特別割引（継続適用）/);
 

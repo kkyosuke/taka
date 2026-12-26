@@ -95,6 +95,8 @@ function migrationSteps() {
     ["0070_project_sharing_member_assign", read("0070_project_sharing_member_assign.sql")],
     ["0071_project_sharing_mcp_agents", read("0071_project_sharing_mcp_agents.sql")],
     ["0072_live_sessions", read("0072_live_sessions.sql")],
+    ["0073_board_plan_apex", read("0073_board_plan_apex.sql")],
+    ["0074_apex_legal_revision", read("0074_apex_legal_revision.sql")],
   ];
   return cachedSteps;
 }

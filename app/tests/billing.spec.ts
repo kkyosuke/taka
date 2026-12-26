@@ -230,6 +230,17 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
   };
+  const apexPlanDef = {
+    id: "apex",
+    name: "Apex",
+    summary: "複数プロジェクトの共有や音声会話、多数の AI 連携を余裕をもって運用する最上位プラン",
+    regularMonthlyPriceYen: 2000,
+    monthlyPriceYen: 1000,
+    attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 3000,
+    monthlyScheduledTasksLimit: null,
+    activeAgentLimit: 25,
+  };
 
   let mockedPlanPayload: Record<string, unknown> = {
     ...initialPlan,
@@ -400,7 +411,12 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     } else if (req.action === "change_plan") {
       mockedPlanPayload = {
         ...mockedPlanPayload,
-        plan: req.planId === "premium" ? premiumPlanDef : proPlanDef,
+        plan:
+          req.planId === "apex"
+            ? apexPlanDef
+            : req.planId === "premium"
+              ? premiumPlanDef
+              : proPlanDef,
         billing: { ...currentBilling, cancelAtPeriodEnd: false },
       };
     }
@@ -437,11 +453,16 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
 
   const dialog = content.getByRole("dialog", { name: "プランを選択" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("¥600／月")).toBeVisible();
-  await expect(dialog.getByText("¥300／月")).toBeVisible();
-  await expect(dialog.getByText("¥1,000／月")).toBeVisible();
-  await expect(dialog.getByText("¥500／月")).toBeVisible();
-  await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(2);
+  const proOption = dialog.locator(".plan-option", { hasText: /^Pro/ });
+  const premiumOption = dialog.locator(".plan-option", { hasText: /^Premium/ });
+  const apexOption = dialog.locator(".plan-option", { hasText: /^Apex/ });
+  await expect(proOption.getByText("¥600／月")).toBeVisible();
+  await expect(proOption.getByText("¥300／月")).toBeVisible();
+  await expect(premiumOption.getByText("¥1,000／月")).toBeVisible();
+  await expect(premiumOption.getByText("¥500／月")).toBeVisible();
+  await expect(apexOption.getByText("¥2,000／月")).toBeVisible();
+  await expect(apexOption.getByText("¥1,000／月")).toBeVisible();
+  await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(3);
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
   await expect(dialog.getByText(/リリース記念特典（50% OFF）が自動適用/)).toBeVisible();
   await expect(
@@ -536,7 +557,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await invoiceDialog.getByRole("button", { name: "閉じる" }).click();
   await expect(invoiceDialog).toBeHidden();
 
-  // 3. In-app Pro -> Premium plan switch without leaving TAKA.
+  // 3. In-app Pro -> Premium -> Apex plan switch without leaving TAKA.
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "プランを変更" })).toBeDisabled();
@@ -552,6 +573,24 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   expect(subscriptionRequests[0]).toEqual({
     action: "change_plan",
     planId: "premium",
+    boardId,
+  });
+
+  await content.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("radio", { name: /^Apex/ }).check();
+  await dialog.getByRole("button", { name: "Apex へ変更する" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText(
+    "「Apex」プランに変更しました。",
+  );
+  await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
+  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
+  await expect(content.getByText("¥1,000／月（税込）")).toBeVisible();
+  await capture(page, "stripe-plan-apex-1280");
+  expect(subscriptionRequests[1]).toEqual({
+    action: "change_plan",
+    planId: "apex",
     boardId,
   });
 
@@ -576,16 +615,16 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(cancelDialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("解約を予約しました");
   await expect(
-    content.getByText("解約予約中（2027年1月24日 まで Premium を利用できます）"),
+    content.getByText("解約予約中（2027年1月24日 まで Apex を利用できます）"),
   ).toBeVisible();
-  expect(subscriptionRequests[1]).toEqual({ action: "cancel", boardId });
+  expect(subscriptionRequests[2]).toEqual({ action: "cancel", boardId });
 
   const resumeButton = content.getByRole("button", { name: "解約を取り消す" });
   await expect(resumeButton).toBeVisible();
   await resumeButton.click();
   await expect(content.getByRole("status")).toContainText("解約予約を取り消しました");
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
-  expect(subscriptionRequests[2]).toEqual({ action: "resume", boardId });
+  expect(subscriptionRequests[3]).toEqual({ action: "resume", boardId });
 
   // 4b. Manual "最新の状態に同期" handles 502 error gracefully and succeeds on retry.
   nextSyncMode = "fail_502";

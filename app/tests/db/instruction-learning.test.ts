@@ -178,6 +178,16 @@ test("設定 API は Premium 限定・所有者限定・3モード検証・ダ�
   assert.equal(downgraded.mode, "auto");
   assert.equal(downgraded.effectiveMode, "off");
 
+  // Apex プランでも自動学習が有効になる
+  await updateBoardPlan(db, owner, { planId: "apex", boardId: owner.boardId });
+  const onApex = await getInstructionLearningSetting(db, owner);
+  assert.equal(onApex.planId, "apex");
+  assert.equal(onApex.eligible, true);
+  assert.equal(onApex.effectiveMode, "auto");
+  const apexConfirm = await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" });
+  assert.equal(apexConfirm.eligible, true);
+  assert.equal(apexConfirm.mode, "confirm");
+
   sqlite.prepare("INSERT INTO user_restriction(user_id, kind, reason, since) VALUES ('owner', 'suspended', 'test', 1)").run();
   await assert.rejects(getInstructionLearningSetting(db, owner), { status: 403 });
 });

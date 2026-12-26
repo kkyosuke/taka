@@ -3,9 +3,8 @@ import { redirect } from "next/navigation";
 import { acceptedQuery, isAccepted } from "@/server/legal";
 import assets from "../../../.generated/assets.json";
 import pages from "../../../.generated/pages.json";
-import { ownerPlanQuery } from "@/server/plans/service";
+import { ownerPlanQuery, planIdFromRow } from "@/server/plans/service";
 import { profileIconRevision, profileIconRevisionQuery } from "@/server/profile-icon";
-import { resolvePlanId } from "@/shared/plans";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { homeLaunch, homeScreen } from "@/ui/home-screen";
 import { releaseVersion } from "@/lib/runtime";
@@ -74,7 +73,7 @@ export async function GET(request: Request) {
     revision && profileIconRevision.test(revision)
       ? ` data-profile-icon="${revision}"`
       : "";
-  const planId = resolvePlanId(planRow?.tier ?? planRow?.planId);
+  const planId = planIdFromRow(planRow);
   const planAttr = ` data-plan="${planId}"`;
   // Match the OS background while the board's first script is loading.
   const tint =

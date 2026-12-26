@@ -79,6 +79,7 @@ test("resolvePlanId は正当なプランだけを許可し未知の値は free 
   assert.equal(resolvePlanId("free"), "free");
   assert.equal(resolvePlanId("pro"), "pro");
   assert.equal(resolvePlanId("premium"), "premium");
+  assert.equal(resolvePlanId("apex"), "apex");
   assert.equal(resolvePlanId("enterprise"), "free");
   assert.equal(resolvePlanId(null), "free");
   assert.equal(resolvePlanId(undefined), "free");
@@ -101,35 +102,41 @@ test("ownerPlanQuery は所有者ごとのプランをインデックス経由�
       ('u-none','None','none@example.test',1),
       ('u-free','Free','free@example.test',1),
       ('u-pro','Pro','pro@example.test',1),
-      ('u-premium','Premium','premium@example.test',1);
+      ('u-premium','Premium','premium@example.test',1),
+      ('u-apex','Apex','apex@example.test',1);
   `);
   migrateDomain(sqlite);
   sqlite.exec(`
     INSERT INTO board(id, owner_id, created_at) VALUES
       ('b-free', 'u-free', 0),
       ('b-pro', 'u-pro', 0),
-      ('b-premium', 'u-premium', 0);
-    INSERT INTO board_plan(board_id, plan_id, tier, updated_at) VALUES
-      ('b-pro', 'pro', NULL, 100),
-      ('b-premium', 'pro', 'premium', 200);
+      ('b-premium', 'u-premium', 0),
+      ('b-apex', 'u-apex', 0);
+    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES
+      ('b-pro', 'pro', NULL, NULL, 100),
+      ('b-premium', 'pro', 'premium', NULL, 200),
+      ('b-apex', 'pro', 'premium', 'apex', 300);
   `);
   const db = localDatabase(sqlite);
 
   const noBoardRows = await ownerPlanQuery(db, "u-none");
   assert.equal(noBoardRows.length, 0);
-  assert.equal(resolvePlanId(noBoardRows[0]?.tier ?? noBoardRows[0]?.planId), "free");
+  assert.equal(resolvePlanId(noBoardRows[0]?.planTier ?? noBoardRows[0]?.tier ?? noBoardRows[0]?.planId), "free");
 
   const [freeRow] = await ownerPlanQuery(db, "u-free");
-  assert.equal(resolvePlanId(freeRow?.tier ?? freeRow?.planId), "free");
+  assert.equal(resolvePlanId(freeRow?.planTier ?? freeRow?.tier ?? freeRow?.planId), "free");
 
   const [proRow] = await ownerPlanQuery(db, "u-pro");
-  assert.equal(resolvePlanId(proRow?.tier ?? proRow?.planId), "pro");
+  assert.equal(resolvePlanId(proRow?.planTier ?? proRow?.tier ?? proRow?.planId), "pro");
 
   const [premiumRow] = await ownerPlanQuery(db, "u-premium");
-  assert.equal(resolvePlanId(premiumRow?.tier ?? premiumRow?.planId), "premium");
+  assert.equal(resolvePlanId(premiumRow?.planTier ?? premiumRow?.tier ?? premiumRow?.planId), "premium");
+
+  const [apexRow] = await ownerPlanQuery(db, "u-apex");
+  assert.equal(resolvePlanId(apexRow?.planTier ?? apexRow?.tier ?? apexRow?.planId), "apex");
 
   // Verify the generated SQL uses indexed lookups and performs no full table scan.
-  const query = ownerPlanQuery(db, "u-premium").toSQL();
+  const query = ownerPlanQuery(db, "u-apex").toSQL();
   const plan = sqlite
     .prepare("EXPLAIN QUERY PLAN " + query.sql)
     .all(...(query.params as (string | number | null)[])) as { detail: string }[];

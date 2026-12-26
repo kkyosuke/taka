@@ -37,13 +37,13 @@ function mountInstructions(host, projects) {
       <section class="rules-learning" data-learning-panel aria-labelledby="rules-learning-heading">
         <div class="rules-learning-head">
           <h3 id="rules-learning-heading">修正依頼からの自動学習</h3>
-          <span class="rules-premium-badge">Premium</span>
+          <span class="rules-premium-badge">Premium・Apex</span>
         </div>
         <p class="rules-learning-desc">修正依頼があったタスクの完了時に、再発防止ルールを抽出してボード全体またはプロジェクトの適切なタイミングへ反映します。確認待ちや反映結果はお知らせに届きます。</p>
         <fieldset class="rules-learning-modes" data-learning-modes>
           <legend class="sr-only">修正依頼からの反映方法</legend>
         </fieldset>
-        <p class="rules-learning-upsell" data-learning-upsell hidden>Premium プランで利用できます。<a href="#plan">プランを確認</a></p>
+        <p class="rules-learning-upsell" data-learning-upsell hidden>Premium・Apex プランで利用できます。<a href="#plan">プランを確認</a></p>
         <p class="rules-learning-privacy" data-learning-privacy>「都度確認」または「自動反映」を選ぶと、修正依頼の返信本文と現在のAIへの指示を Gemini に送信します（月次の相棒 AI 枠を使用）。</p>
         <p class="rules-learning-status" role="status" data-learning-status></p>
       </section>

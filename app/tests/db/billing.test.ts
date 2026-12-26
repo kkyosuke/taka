@@ -7,6 +7,7 @@ import {
   effectivePlanForSubscription,
   isActiveStripeSubscription,
   isLegacyPriceId,
+  isLegacyReleaseCouponId,
   planIdForPriceId,
   priceIdForPlan,
   resolveBillingConfig,
@@ -45,6 +46,7 @@ const TEST_SECRET_KEY = ["sk", "test", "0".repeat(24)].join("_");
 const TEST_WEBHOOK_SECRET = ["whsec", "test", "1".repeat(24)].join("_");
 const TEST_PRO_PRICE = "price_pro_monthly_test";
 const TEST_PREMIUM_PRICE = "price_premium_monthly_test";
+const TEST_APEX_PRICE = "price_apex_monthly_test";
 const TEST_PORTAL_CONFIG = "bpc_test_123";
 
 function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
@@ -54,6 +56,7 @@ function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
     STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
     STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
     STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
+    STRIPE_PRICE_APEX_MONTHLY: TEST_APEX_PRICE,
     STRIPE_PORTAL_CONFIGURATION_ID: TEST_PORTAL_CONFIG,
     ...overrides,
   };
@@ -97,12 +100,14 @@ test("resolveBillingConfig は Stripe 有効・本番未設定のフェイルク
   assert.equal(full.config?.apiBase, "https://api.stripe.com");
   assert.equal(priceIdForPlan(full.config!, "pro"), TEST_PRO_PRICE);
   assert.equal(priceIdForPlan(full.config!, "premium"), TEST_PREMIUM_PRICE);
+  assert.equal(priceIdForPlan(full.config!, "apex"), TEST_APEX_PRICE);
   assert.equal(planIdForPriceId(full.config!, TEST_PRO_PRICE), "pro");
   assert.equal(planIdForPriceId(full.config!, TEST_PREMIUM_PRICE), "premium");
+  assert.equal(planIdForPriceId(full.config!, TEST_APEX_PRICE), "apex");
   assert.equal(planIdForPriceId(full.config!, "price_unknown"), null);
   assert.equal(planIdForPriceId(full.config!, null), null);
 
-  // Partial configuration fails closed even on dev/local.
+  // Partial configuration fails closed even on dev/local (including missing Apex price).
   assert.equal(
     resolveBillingConfig({
       TAKA_STAGE: "dev",
@@ -116,6 +121,16 @@ test("resolveBillingConfig は Stripe 有効・本番未設定のフェイルク
       STRIPE_SECRET_KEY: TEST_SECRET_KEY,
       STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
       STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
+    }).mode,
+    "unavailable",
+  );
+  assert.equal(
+    resolveBillingConfig({
+      TAKA_STAGE: "dev",
+      STRIPE_SECRET_KEY: TEST_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+      STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
+      STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
     }).mode,
     "unavailable",
   );
@@ -151,6 +166,10 @@ test("resolveBillingConfig は Stripe 有効・本番未設定のフェイルク
     "premium",
   );
   assert.equal(
+    effectivePlanForSubscription(full.config!, "active", TEST_APEX_PRICE, "free"),
+    "apex",
+  );
+  assert.equal(
     effectivePlanForSubscription(full.config!, "active", "price_other", "pro"),
     "free",
   );
@@ -176,8 +195,8 @@ test("resolveBillingConfig は Stripe 有効・本番未設定のフェイルク
     effectivePlanForSubscription(
       full.config!,
       "canceled",
-      TEST_PREMIUM_PRICE,
-      "premium",
+      TEST_APEX_PRICE,
+      "apex",
     ),
     "free",
   );
@@ -1221,7 +1240,7 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
   );
   assert.equal(resumed.billing.cancelAtPeriodEnd, false);
 
-  // 3. Pro -> Premium change_plan uses create_prorations and updates D1 immediately.
+  // 3. Pro -> Premium -> Apex change_plan uses create_prorations and updates D1 immediately.
   const upgraded = await updateBoardSubscription(
     db,
     owner,
@@ -1239,6 +1258,20 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
   assert.equal(upgradeParams.get("proration_behavior"), "create_prorations");
   assert.equal(upgradeParams.get("cancel_at_period_end"), "false");
   assert.equal(upgradeParams.get("metadata[plan_id]"), "premium");
+
+  const toApex = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "apex", boardId: owner.boardId },
+    env,
+    new Date(now.getTime() + 20_000),
+    fakeFetch,
+  );
+  assert.equal(toApex.plan.id, "apex");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "apex");
+  const apexParams = new URLSearchParams(calls[calls.length - 1]!.body);
+  assert.equal(apexParams.get("items[0][price]"), TEST_APEX_PRICE);
+  assert.equal(apexParams.get("metadata[plan_id]"), "apex");
 
   // 4. Customer mismatch returned by Stripe is rejected with 502 and does not corrupt DB.
   mismatchCustomer = true;
@@ -1848,31 +1881,44 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
   assert.deepEqual(visitedCustomers, []);
 });
 
-test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換判定、旧Priceからのプラン変更移行、請求書割引明細を検証する", async () => {
+test("リリース記念特典50%OFFクーポンの自動適用、旧Price/旧クーポン互換判定、プラン変更移行、請求書割引明細を検証する", async () => {
   const LEGACY_PRO = "price_legacy_pro_300";
   const LEGACY_PREMIUM = "price_legacy_premium_500";
-  const RELEASE_COUPON = "coupon_release_half_off";
+  const LEGACY_APEX = "price_legacy_apex_1000";
+  const LEGACY_RELEASE_COUPON = "coupon_release_half_off_v1";
+  const RELEASE_COUPON = "coupon_release_half_off_all";
 
-  // 1. Config parsing: active regular prices, legacy prices, and release coupon.
+  // 1. Config parsing: active regular prices, legacy prices, legacy release coupon, and all-plans release coupon.
   const resolved = resolveBillingConfig(
     stripeEnv({
       STRIPE_LEGACY_PRICE_PRO_MONTHLY: `${LEGACY_PRO}, ${TEST_PRO_PRICE}, ${LEGACY_PRO}`,
       STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
+      STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
       STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+      STRIPE_LEGACY_RELEASE_COUPON_ID: `${LEGACY_RELEASE_COUPON}, ${RELEASE_COUPON}, ${LEGACY_RELEASE_COUPON}`,
     }),
   );
   assert.equal(resolved.mode, "stripe");
   assert.equal(resolved.config.releaseCouponId, RELEASE_COUPON);
+  assert.deepEqual(resolved.config.legacyReleaseCouponIds, [LEGACY_RELEASE_COUPON]);
   assert.deepEqual(resolved.config.legacyProMonthlyPriceIds, [LEGACY_PRO]);
   assert.deepEqual(resolved.config.legacyPremiumMonthlyPriceIds, [LEGACY_PREMIUM]);
+  assert.deepEqual(resolved.config.legacyApexMonthlyPriceIds, [LEGACY_APEX]);
   assert.equal(planIdForPriceId(resolved.config, TEST_PRO_PRICE), "pro");
   assert.equal(planIdForPriceId(resolved.config, TEST_PREMIUM_PRICE), "premium");
+  assert.equal(planIdForPriceId(resolved.config, TEST_APEX_PRICE), "apex");
   assert.equal(planIdForPriceId(resolved.config, LEGACY_PRO), "pro");
   assert.equal(planIdForPriceId(resolved.config, LEGACY_PREMIUM), "premium");
+  assert.equal(planIdForPriceId(resolved.config, LEGACY_APEX), "apex");
   assert.equal(isLegacyPriceId(resolved.config, TEST_PRO_PRICE), false);
+  assert.equal(isLegacyPriceId(resolved.config, TEST_APEX_PRICE), false);
   assert.equal(isLegacyPriceId(resolved.config, LEGACY_PRO), true);
   assert.equal(isLegacyPriceId(resolved.config, LEGACY_PREMIUM), true);
+  assert.equal(isLegacyPriceId(resolved.config, LEGACY_APEX), true);
   assert.equal(isLegacyPriceId(resolved.config, "price_unknown"), false);
+  assert.equal(isLegacyReleaseCouponId(resolved.config, LEGACY_RELEASE_COUPON), true);
+  assert.equal(isLegacyReleaseCouponId(resolved.config, RELEASE_COUPON), false);
+  assert.equal(isLegacyReleaseCouponId(resolved.config, "coupon_other"), false);
   assert.equal(
     effectivePlanForSubscription(resolved.config, "active", LEGACY_PRO, "free"),
     "pro",
@@ -1881,9 +1927,20 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
     effectivePlanForSubscription(resolved.config, "active", LEGACY_PREMIUM, "free"),
     "premium",
   );
-  // Partial config with only STRIPE_RELEASE_COUPON_ID must fail closed.
+  assert.equal(
+    effectivePlanForSubscription(resolved.config, "active", LEGACY_APEX, "free"),
+    "apex",
+  );
+  // Partial config with only STRIPE_RELEASE_COUPON_ID or STRIPE_LEGACY_RELEASE_COUPON_ID must fail closed.
   assert.equal(
     resolveBillingConfig({ TAKA_STAGE: "dev", STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON }).mode,
+    "unavailable",
+  );
+  assert.equal(
+    resolveBillingConfig({
+      TAKA_STAGE: "dev",
+      STRIPE_LEGACY_RELEASE_COUPON_ID: LEGACY_RELEASE_COUPON,
+    }).mode,
     "unavailable",
   );
 
@@ -1892,16 +1949,18 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
   const env = stripeEnv({
     STRIPE_LEGACY_PRICE_PRO_MONTHLY: LEGACY_PRO,
     STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
+    STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
     STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+    STRIPE_LEGACY_RELEASE_COUPON_ID: LEGACY_RELEASE_COUPON,
   });
 
-  // 2. Checkout automatically passes discounts[0][coupon] when STRIPE_RELEASE_COUPON_ID is configured.
+  // 2. Checkout automatically passes discounts[0][coupon] when STRIPE_RELEASE_COUPON_ID is configured (including Apex).
   let checkoutParams: URLSearchParams | null = null;
   const checkoutRes = await createBoardCheckout(
     db,
     owner,
     { email: "owner@example.test", name: "Owner" },
-    { planId: "pro", boardId: owner.boardId },
+    { planId: "apex", boardId: owner.boardId },
     env,
     "https://taka.example",
     new Date("2026-12-25T00:00:00Z"),
@@ -1921,7 +1980,7 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
     },
   );
   assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
-  assert.equal(checkoutParams!.get("line_items[0][price]"), TEST_PRO_PRICE);
+  assert.equal(checkoutParams!.get("line_items[0][price]"), TEST_APEX_PRICE);
   assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
   assert.equal(
     checkoutParams!.get("custom_text[submit][message]"),
@@ -2051,6 +2110,47 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
   assert.equal(updateRequests[1].get("items[0][price]"), TEST_PREMIUM_PRICE);
   assert.equal(updateRequests[1].get("discounts[0][coupon]"), null);
 
+  // 5b. Switching regular Premium carrying ONLY the legacy Pro/Premium release coupon to Apex
+  // upgrades discounts[0][coupon] to the all-plans release coupon so 50% OFF stays active on Apex.
+  liveSub = {
+    ...liveSub,
+    items: { data: [{ id: "si_legacy_1", price: { id: TEST_PREMIUM_PRICE } }] },
+    discounts: [{ coupon: { id: LEGACY_RELEASE_COUPON } }],
+  };
+  const upgradedToApex = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "apex", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(upgradedToApex.plan.id, "apex");
+  assert.equal(updateRequests.length, 3);
+  assert.equal(updateRequests[2].get("items[0][price]"), TEST_APEX_PRICE);
+  assert.equal(updateRequests[2].get("discounts[0][coupon]"), RELEASE_COUPON);
+
+  // 5c. Switching when BOTH legacy release coupon and a custom coupon exist must NOT overwrite coupons.
+  liveSub = {
+    ...liveSub,
+    items: { data: [{ id: "si_legacy_1", price: { id: TEST_PREMIUM_PRICE } }] },
+    discounts: [
+      { coupon: { id: LEGACY_RELEASE_COUPON } },
+      { coupon: { id: "coupon_custom_stack" } },
+    ],
+  };
+  await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "apex", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(updateRequests.length, 4);
+  assert.equal(updateRequests[3].get("items[0][price]"), TEST_APEX_PRICE);
+  assert.equal(updateRequests[3].get("discounts[0][coupon]"), null);
+
   // 6. Switching legacy Pro (no coupon) to Premium migrates to regular Premium Price AND attaches release 50% OFF coupon.
   liveSub = {
     ...liveSub,
@@ -2066,9 +2166,9 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
     stripeMock,
   );
   assert.equal(migrated.plan.id, "premium");
-  assert.equal(updateRequests.length, 3);
-  assert.equal(updateRequests[2].get("items[0][price]"), TEST_PREMIUM_PRICE);
-  assert.equal(updateRequests[2].get("discounts[0][coupon]"), RELEASE_COUPON);
+  assert.equal(updateRequests.length, 5);
+  assert.equal(updateRequests[4].get("items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(updateRequests[4].get("discounts[0][coupon]"), RELEASE_COUPON);
 
   // 7. Subsequent regular Premium -> regular Pro switch preserves subscription-level forever coupon without re-sending discounts.
   await updateBoardSubscription(
@@ -2079,9 +2179,9 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
     new Date(),
     stripeMock,
   );
-  assert.equal(updateRequests.length, 4);
-  assert.equal(updateRequests[3].get("items[0][price]"), TEST_PRO_PRICE);
-  assert.equal(updateRequests[3].get("discounts[0][coupon]"), null);
+  assert.equal(updateRequests.length, 6);
+  assert.equal(updateRequests[5].get("items[0][price]"), TEST_PRO_PRICE);
+  assert.equal(updateRequests[5].get("discounts[0][coupon]"), null);
 
   // 8. Invoice parsing extracts total_discount_amounts into discountAmount.
   const invoiceRes = await getBoardBillingInvoices(db, owner, env, stripeMock);

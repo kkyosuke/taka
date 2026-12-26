@@ -960,7 +960,7 @@ window.takaBoard = (() => {
       if (detail.status === "pending" && !detail.eligible) {
         const warn = document.createElement("p");
         warn.className = "learning-dialog-warn";
-        warn.textContent = "修正方針のAI反映は Premium プランで利用できます。不要であれば却下してください。";
+        warn.textContent = "修正方針のAI反映は Premium・Apex プランで利用できます。不要であれば却下してください。";
         bodyEl.append(warn);
       }
 

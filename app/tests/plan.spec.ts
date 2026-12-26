@@ -99,7 +99,7 @@ test(
         ).status(),
       ).toBe(403);
 
-      // Owner upgrades Free -> Pro -> Premium and verifies other user stays on Free.
+      // Owner upgrades Free -> Pro -> Premium -> Apex and verifies other user stays on Free.
       const upgraded = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
         data: { planId: "pro" },
@@ -124,9 +124,21 @@ test(
       expect(premiumBody.plan.monthlyAiCallsLimit).toBe(1000);
       expect(premiumBody.plan.attachmentStorageLimitBytes).toBe(5 * 1024 * 1024 * 1024);
 
+      const apexRes = await request.patch("/api/account/plan", {
+        headers: { origin: baseURL! },
+        data: { planId: "apex" },
+      });
+      expect(apexRes.status()).toBe(200);
+      const apexBody = await apexRes.json();
+      expect(apexBody.plan.id).toBe("apex");
+      expect(apexBody.plan.activeAgentLimit).toBe(25);
+      expect(apexBody.plan.monthlyScheduledTasksLimit).toBeNull();
+      expect(apexBody.plan.monthlyAiCallsLimit).toBe(3000);
+      expect(apexBody.plan.attachmentStorageLimitBytes).toBe(20 * 1024 * 1024 * 1024);
+
       expect((await (await otherContext.get("/api/account/plan")).json()).plan.id).toBe("free");
 
-      // Owner downgrades Premium -> Free.
+      // Owner downgrades Apex -> Free.
       const downgraded = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
         data: { planId: "free" },
@@ -298,13 +310,23 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText("上限なし")).toBeVisible();
   await capture(page, "plan-premium-1280");
 
-  // Register 6th agent on Premium, then switch to #plan and downgrade Premium -> Free while over limit.
+  // Register 6th agent on Premium, then switch to #plan, upgrade to Apex, and downgrade Apex -> Free while over limit.
   await registerAgent(page, "QA Bot");
   await content.getByRole("link", { name: "プラン・お支払いを見る" }).click();
   await expect(page).toHaveURL(/#plan$/);
   await expect(
     content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
   ).toBeVisible();
+  await content.getByRole("button", { name: "プランを選択" }).click();
+  await dialog.getByRole("radio", { name: /^Apex/ }).check();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText("「Apex」プランに変更しました。");
+  await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
+  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
+  await expect(content.getByText("¥1,000／月（税込）")).toBeVisible();
+  await capture(page, "plan-apex-1280");
+
   await content.getByRole("button", { name: "プランを選択" }).click();
   await dialog.getByRole("radio", { name: /^無料/ }).check();
   await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();

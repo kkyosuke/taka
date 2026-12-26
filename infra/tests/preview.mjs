@@ -127,9 +127,11 @@ try {
     assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
     assert.equal(permissionGroupRequests.splice(0).length, 1);
     assert.match(preview, /cloudflare:index:AccountToken\s+ai-gateway-live-token/);
-    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price/);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price\b/);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price-all\b/);
     assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly-regular/);
     assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly-regular/);
+    assert.match(preview, /stripe:index:Price\s+taka-price-apex-monthly-regular/);
     assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly\b/);
     assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly\b/);
     if (stack === "dev") {

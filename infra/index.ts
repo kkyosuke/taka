@@ -44,9 +44,11 @@ const billing = cfg.stripe
   : undefined;
 export const stripeProPriceId = billing?.proMonthlyPriceId;
 export const stripePremiumPriceId = billing?.premiumMonthlyPriceId;
+export const stripeApexPriceId = billing?.apexMonthlyPriceId;
 export const stripeLegacyProPriceId = billing?.legacyProMonthlyPriceId;
 export const stripeLegacyPremiumPriceId = billing?.legacyPremiumMonthlyPriceId;
 export const stripeReleaseCouponId = billing?.releaseCouponId;
+export const stripeLegacyReleaseCouponId = billing?.legacyReleaseCouponId;
 export const stripePortalConfigurationId = billing?.portalConfigurationId;
 
 // Removing the key disables the binding without deleting the stack's gateway.
@@ -243,9 +245,11 @@ const live = deploy(
             secret("STRIPE_WEBHOOK_SECRET", billing.webhookSecret),
             { type: "plain_text", name: "STRIPE_PRICE_PRO_MONTHLY", text: billing.proMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PRICE_PREMIUM_MONTHLY", text: billing.premiumMonthlyPriceId },
+            { type: "plain_text", name: "STRIPE_PRICE_APEX_MONTHLY", text: billing.apexMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PRO_MONTHLY", text: billing.legacyProMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY", text: billing.legacyPremiumMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_RELEASE_COUPON_ID", text: billing.releaseCouponId },
+            { type: "plain_text", name: "STRIPE_LEGACY_RELEASE_COUPON_ID", text: billing.legacyReleaseCouponId },
             { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
           ]
         : []),
