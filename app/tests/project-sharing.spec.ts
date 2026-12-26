@@ -6,6 +6,7 @@ import {
   submitEmailCode,
 } from "./task-client";
 import { capture } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" } });
 
@@ -575,5 +576,66 @@ test("共有モーダルはローディング前後・タブ切替でサイズ�
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-mobile-dark-390.png` });
   }
+});
+
+test("プロジェクト管理画面の共有ボタンは行全体へ引き伸ばされず縦中央のピル型で表示される（ライト／ダーク・PC）", async ({ page }) => {
+  await loginByAPI(page.request, "share-btn-design@example.test");
+  const headers = { origin: localOrigin() };
+  for (const [name, color] of [
+    ["デザイン刷新", "#205bda"],
+    ["モバイルアプリ開発", "#0f766e"],
+    ["カスタマーサポート改善", "#b45309"],
+  ] as const) {
+    const res = await page.request.post("/api/tasks/projects", {
+      headers,
+      data: { name, color },
+    });
+    expect(res.ok()).toBe(true);
+  }
+
+  const assertPillLayout = async (maxBtnHeight: number) => {
+    const row = page.locator(".s-project-row", { hasText: "デザイン刷新" });
+    const btn = row.locator(".s-share-btn");
+    await expect(btn).toBeVisible();
+    await readable(btn);
+    await expect(btn).toHaveCSS("border-radius", "999px");
+    const rowBox = await row.boundingBox();
+    const btnBox = await btn.boundingBox();
+    expect(rowBox && btnBox).toBeTruthy();
+    expect(btnBox!.height).toBeLessThanOrEqual(maxBtnHeight);
+    expect(rowBox!.height - btnBox!.height).toBeGreaterThanOrEqual(16);
+    const rowCenterY = rowBox!.y + rowBox!.height / 2;
+    const btnCenterY = btnBox!.y + btnBox!.height / 2;
+    expect(Math.abs(rowCenterY - btnCenterY)).toBeLessThanOrEqual(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  };
+
+  // 1) モバイル ライトモード（390px）
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app#projects");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await page.goto("/app?share-btn-light#projects");
+  await expect(page.locator("#mobile-sky")).not.toHaveAttribute("data-light", "night");
+  await assertPillLayout(36);
+  await capture(page, "projects-share-btn-light-390");
+
+  // 2) モバイル ダークモード（390px）
+  await setDarkMode(page);
+  await page.goto("/app?share-btn-dark#projects");
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  await assertPillLayout(36);
+  await capture(page, "projects-share-btn-dark-390");
+
+  // 3) モバイル狭幅（320px）でも横溢れせず収まる
+  await page.setViewportSize({ width: 320, height: 844 });
+  await assertPillLayout(36);
+
+  // 4) PC 表示（1280px）でも行に馴染むピル型ボタンでダイアログを開ける
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/app?share-btn-pc#projects");
+  await assertPillLayout(38);
+  await capture(page, "projects-share-btn-pc-1280");
+  await page.locator(".s-project-row", { hasText: "デザイン刷新" }).locator(".s-share-btn").click();
+  await expect(page.getByRole("dialog", { name: "デザイン刷新 の共有" })).toBeVisible();
 });
 
