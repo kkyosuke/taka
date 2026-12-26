@@ -4,7 +4,7 @@ import { board } from "../db/schema/board.ts";
 import { liveSession } from "../db/schema/live.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { boardAiUsage, boardLiveUsage, boardPlan } from "../db/schema/plan.ts";
-import type { Actor } from "../tasks/identity.ts";
+import type { Actor } from "../actor.ts";
 import { bad, fields, forbidden, type Input } from "../tasks/validation.ts";
 import {
   isPlanId,

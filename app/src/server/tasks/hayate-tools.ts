@@ -16,7 +16,7 @@ import { TaskError } from "./validation.ts";
 import { resolveUserDisplayNames } from "./access.ts";
 import {
   hydrateListedTasks,
-  listTasks,
+  type listTasks,
   listTasksQuery,
   maskSharedRows,
   searchHistory,

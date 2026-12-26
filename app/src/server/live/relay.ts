@@ -1,9 +1,9 @@
 // WebSocket relay between authenticated browser sessions and Cloudflare AI Gateway (Gemini Live API).
 import type { D1Database } from "@cloudflare/workers-types";
-import { drizzle } from "drizzle-orm/d1";
 import { canEditProjectTasks } from "../../shared/sharing.ts";
-import { catalog, type Companion } from "../../ui/companions.ts";
+import { catalog, type CompanionProfile as Companion } from "../../shared/companions.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
+import { createTaskDatabase } from "../db/d1.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { sampleServer } from "../metrics.ts";
 import { jstDate } from "../schedules/clock.ts";
@@ -827,7 +827,7 @@ export async function handleLiveWebSocket(
 
   const db = options.createDb
     ? options.createDb(env.DB as D1Database)
-    : (drizzle(env.DB!) as unknown as TaskDatabase);
+    : createTaskDatabase(env.DB!);
 
   const maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000;
   const leaseUntil = nowMs + maxDurationMs;

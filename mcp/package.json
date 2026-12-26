@@ -10,6 +10,7 @@
     "./instructions": "./src/instructions.ts",
     "./authoring": "./src/authoring.ts",
     "./reply-options": "./src/reply-options.ts",
+    "./schedule-values": "./src/schedule-values.ts",
     "./schedules": "./src/schedules.ts",
     "./task-values": "./src/task-values.ts"
   },

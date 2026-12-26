@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { emailAddress, loginAddress, loginId } from "../../lib/login-id.ts";
+import { emailAddress, loginAddress, loginId } from "../../shared/login-id.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { account, user } from "../db/schema/auth.ts";
 import { bad, fields, value, type Input } from "../tasks/validation.ts";

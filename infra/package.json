@@ -6,13 +6,13 @@
   "dependencies": {
     "@pulumi/cloudflare": "6.25.0",
     "@pulumi/pulumi": "3.280.0",
-    "pulumi-stripe": "0.0.28",
-    "yaml": "2.9.1"
+    "pulumi-stripe": "0.0.28"
   },
   "devDependencies": {
     "@types/node": "24",
     "typescript": "5",
-    "oxlint": "^1.98.0"
+    "oxlint": "^1.98.0",
+    "yaml": "2.9.1"
   },
   "scripts": {
     "build": "bun build index.ts --target node --format esm --packages external --outfile dist/index.js",

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { emailAddress } from "../../lib/login-id.ts";
+import { emailAddress } from "../../shared/login-id.ts";
 import {
   canManageProject,
   inviteLimits,

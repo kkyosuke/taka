@@ -19,10 +19,8 @@ import {
   type Input,
 } from "./validation.ts";
 
-export type Actor = { boardId: string } & (
-  | { userId: string; agentId?: never }
-  | { agentId: string; userId?: never }
-);
+import type { Actor } from "../actor.ts";
+export type { Actor };
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 const lastUsedThrottleMs = 60_000;

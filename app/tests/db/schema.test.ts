@@ -59,10 +59,8 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
-import {
-  createAppDatabase,
-  createAuthAdapter,
-} from "../../src/server/db/index.ts";
+import { createAppDatabase } from "../../src/server/db/index.ts";
+import { createAuthAdapter } from "../../src/server/db/auth-adapter.ts";
 
 const mf = new Miniflare(
   convertV4MiniflareOptions({

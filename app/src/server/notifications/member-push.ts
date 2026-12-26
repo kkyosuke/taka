@@ -20,7 +20,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { board, project } from "../db/schema/board.ts";
 import { pushSubscription as sub, userRestriction } from "../db/schema/operations.ts";
 import {
-  memberDeliveryTopics,
+  type memberDeliveryTopics,
   memberPushDelivery as queue,
   projectMember,
   userTaskSnooze,

@@ -16,7 +16,7 @@ import {
 import { snapshotEligibility } from "../shared/dependency-eligibility.ts";
 import { instructionLearningModeMeta } from "../shared/instruction-learning.ts";
 import { instructionHookMeta } from "@taka/mcp/instruction-hooks";
-import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedules";
+import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedule-values";
 import { statuses } from "@taka/mcp/task-values";
 import { awaitsAgentResume, hayateGroups } from "../shared/hayate-groups.ts";
 import { isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors } from "../shared/sky-phenomena.ts";

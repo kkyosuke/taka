@@ -2,7 +2,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { isProjectMemberRole, type ProjectMemberRole } from "../../shared/sharing.ts";
-import { catalog } from "../../ui/companions.ts";
+import { catalog } from "../../shared/companions.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board, project } from "../db/schema/board.ts";

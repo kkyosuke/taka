@@ -24,7 +24,7 @@ import {
   userRestriction,
 } from "../db/schema/operations.ts";
 import {
-  memberDeliveryTopics,
+  type memberDeliveryTopics,
   memberNotificationDelivery,
   projectMember,
 } from "../db/schema/sharing.ts";

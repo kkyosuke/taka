@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
-import { catalog } from "@/ui/companions";
-import { homeChoice, homeCookie } from "@/ui/home-screen";
+import { catalog } from "@/shared/companions";
+import { homeChoice, homeCookie } from "@/shared/home-screen";
 
 export async function savedHomeCompanion() {
   return homeChoice((await cookies()).get(homeCookie)?.value);
