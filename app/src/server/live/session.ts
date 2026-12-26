@@ -21,6 +21,7 @@ export const LIVE_WS_SUBPROTOCOL = "taka-live.v1";
 export const LIVE_WS_TICKET_PREFIX = "taka-ticket.";
 export const LIVE_SESSION_TICKET_TTL_MS = 20_000;
 export const LIVE_SESSION_MAX_DURATION_SEC = 180;
+export const LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC = 20;
 export const LIVE_SESSION_IDLE_TIMEOUT_SEC = 30;
 export const LIVE_SCREENS = [
   "Todo",
