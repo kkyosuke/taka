@@ -71,7 +71,7 @@ function quickRoutingPreference() {
   } catch { /* No consent can be read. Do not route. */ }
   return { autoAssign: false };
 }
-function editRequest(projects, task, parentId, createHost) {
+function editRequest(projects, task, parentId, createHost, onSaved) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const seeded = !task && !parentId && !createHost ? pendingIntakeDraft : null;
@@ -457,6 +457,7 @@ function editRequest(projects, task, parentId, createHost) {
       }
       if (!editor.open) return;
       editor.close();
+      if (onSaved) return onSaved(saved);
       if (!task && loaded) {
         history.pushState(
           parentId ? {} : { from: "tasks" },

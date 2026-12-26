@@ -1,0 +1,186 @@
+// Only a person can submit a change. An action card never carries a write payload.
+const hayateActions = {
+  assign: "担当を変更", handoff: "担当を引き継ぐ", reply: "質問に返信",
+  pause: "一時停止", restart: "作業を再開", edit: "依頼・期限を編集", child: "サブタスクを追加",
+};
+
+function hayateAvailableActions(task) {
+  if (task.canEdit === false || ["completed", "cancelled"].includes(task.status)) return [];
+  const actions = [];
+  if (task.status === "pending") {
+    actions.push("assign");
+    if (task.requestUpdatedAt) actions.push("edit");
+  }
+  if (task.status === "waiting_for_input" && task.latestKind === "question" && task.canReply !== false && !task.paused)
+    actions.push("reply");
+  if (task.status === "in_progress") actions.push(task.paused ? "restart" : "pause");
+  if (!task.paused && task.handoffCandidates?.length && (task.status === "in_progress" ||
+    (task.status === "waiting_for_input" && task.latestKind === "reply"))) actions.push("handoff");
+  if (!task.assignedToOwner && !(task.scheduleId && task.status === "pending")) actions.push("child");
+  return actions;
+}
+
+function hayateActionControls(host, task) {
+  const controls = document.createElement("div");
+  controls.className = "hayate-controls";
+  for (const action of hayateAvailableActions(task)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = hayateActions[action];
+    button.onclick = () => openHayateAction(host, task, { action }, button);
+    controls.append(button);
+  }
+  return controls;
+}
+
+function hayateProposal(host, answer, turn, proposal, sentContexts) {
+  const tasks = sentContexts.filter(c => c.kind === "task");
+  if (tasks.length !== 1 || !Object.hasOwn(hayateActions, proposal.action)) throw Error();
+  const target = tasks[0];
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "hayate-action-proposal";
+  button.textContent = "操作を確認（" + hayateActions[proposal.action] + "）";
+  turn.answer = "#" + target.number + " " + target.title + " の操作案（未確定）";
+  const label = document.createElement("p");
+  label.textContent = turn.answer;
+  const detail = document.createElement("div");
+  detail.textContent = [proposal.agent && "担当候補　" + proposal.agent, proposal.message].filter(Boolean).join(" · ");
+  button.onclick = () => openHayateAction(host, { id: target.taskId, number: target.number }, proposal, button, () => {
+    turn.answer = "#" + target.number + " " + hayateActions[proposal.action] + "・保存済み";
+    label.textContent = turn.answer;
+    button.remove();
+  });
+  answer.append(label, detail, button);
+}
+
+function refreshHayateTask(host, id, board) {
+  if (!host.open || liveBoard.boardId() !== board) return;
+  const panel = host.querySelector(".hayate-workspace[open]");
+  if (panel?.dataset.task === id) panel.reloadTask();
+  const task = liveBoard.overview()?.tasks.find(t => t.id === id);
+  if (!task) return;
+  const item = hayateContextFromTask(task);
+  for (const card of host.querySelectorAll(".hayate-result")) {
+    if (card.dataset.task !== id) continue;
+    card.dataset.status = task.status;
+    card.querySelector("strong").textContent = task.title;
+    card.querySelector("small").textContent = "#" + task.number + " · " + statusLabels[task.status];
+    card.querySelector("small:last-of-type").textContent = item.assigneeName + " · " + formatTime(task.updatedAt) + " 更新";
+  }
+  host.dispatchEvent(new CustomEvent("hayate:updated", { detail: item }));
+}
+
+async function openHayateAction(host, { id, number }, proposal, trigger, onSaved) {
+  const board = liveBoard.boardId();
+  if (!board || host.dataset.boardId !== board || !host.open || !trigger.isConnected || trigger.disabled) return;
+  const { action } = proposal;
+  const box = workDialog(hayateActions[action]);
+  box.classList.add("hayate-action-dialog");
+  const body = box.querySelector(".work-body");
+  const alive = () => host.open && box.open && liveBoard.boardId() === board;
+  const saved = () => {
+    if (!host.open || board !== liveBoard.boardId()) return;
+    onSaved?.();
+    refreshHayateTask(host, id, board);
+  };
+  let task;
+  try {
+    task = await liveBoard.api(encodeURIComponent(id));
+  } catch {
+    if (alive()) body.textContent = "最新の情報を取得できませんでした。閉じて再度お試しください。";
+    return;
+  }
+  if (!alive() || !trigger.isConnected) return box.close();
+  if (task.id !== id || !hayateAvailableActions(task).includes(action)) {
+    body.textContent = "このタスクは現在その操作ができません。最新の状態と権限を確認してください。";
+    return;
+  }
+  if (action === "assign") {
+    box.close();
+    return liveBoard.editAssignment(trigger, { task, preferred: proposal.agent, onSaved: saved });
+  }
+  if (action === "edit" || action === "child") {
+    box.close();
+    return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, saved);
+  }
+  const title = document.createElement("strong");
+  title.textContent = "#" + number + " " + task.title;
+  const context = document.createElement("p");
+  const form = document.createElement("form");
+  const message = document.createElement("textarea");
+  message.rows = 3;
+  message.maxLength = 5000;
+  message.value = proposal.message || "";
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  if (action === "reply") {
+    context.textContent = task.message;
+    message.setAttribute("aria-label", "返信内容");
+    form.append(message);
+    liveBoard.bindReplyOptions(form, { raw: task }, message, { standalone: true });
+    submit.textContent = "この内容で返信";
+  } else if (action === "handoff") {
+    context.textContent = (task.agentName || "現在の担当") + " から引き継ぎます。前の担当は更新できなくなり、未判断の分解・引き継ぎ案は却下されます。";
+    form.innerHTML = '<label>次の担当 AI<select name="agent"><option value="">選択してください</option></select></label>';
+    const select = form.querySelector("select");
+    for (const agent of task.handoffCandidates) select.add(new Option(agent.name, agent.id));
+    const matches = task.handoffCandidates.filter(a => a.name === proposal.agent);
+    if (matches.length === 1) select.value = matches[0].id;
+    message.setAttribute("aria-label", "引き継ぎメモ");
+    message.placeholder = "引き継ぎメモ（必須）";
+    message.required = true;
+    form.append(message);
+    submit.textContent = "引き継ぎを確定";
+  } else {
+    context.textContent = action === "pause"
+      ? "TAKAへの報告を一時停止します。実行中の外部処理は直接停止できません。"
+      : "担当AIが再び報告できるようにします。";
+    submit.textContent = action === "pause" ? "一時停止する" : "再開する";
+  }
+  const error = document.createElement("p");
+  error.setAttribute("role", "alert");
+  form.append(error, submit);
+  body.replaceChildren(title, context, form);
+  mountBoardChoices(form);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.inert || submit.disabled || !alive()) return;
+    const payload = { version: task.version };
+    if (action === "reply") {
+      const decision = form.elements.namedItem("reviewDecision")?.value;
+      if (decision) payload[task.questionType === "permission" ? "permissionDecision" : "reviewDecision"] = decision;
+      payload.questionId = task.latestEventId;
+      payload.message = message.value.trim();
+      if (!decision && !payload.message) {
+        error.textContent = "返信を入力してください。";
+        return;
+      }
+    } else {
+      payload.kind = action;
+      if (action === "handoff") {
+        payload.targetId = form.querySelector("select").value;
+        payload.note = message.value.trim();
+        if (!payload.targetId || !payload.note) {
+          error.textContent = "次の担当と引き継ぎメモを入力してください。";
+          return;
+        }
+      }
+    }
+    form.inert = true;
+    window.takaLoading.setButtonBusy(submit, true);
+    error.textContent = "";
+    try {
+      await liveBoard.api(encodeURIComponent(id) + (action === "reply" ? "/replies" : "/work"), "POST", payload);
+    } catch (cause) {
+      error.textContent = cause.status === 409 ? "更新がありました。閉じて最新の状態を確認してください。" : "保存できませんでした。内容を確認して再試行してください。";
+      form.inert = false;
+      window.takaLoading.setButtonBusy(submit, false);
+      if (cause.status === 409) submit.disabled = true;
+      return;
+    }
+    box.close();
+    await liveBoard.syncAfterSave();
+    saved();
+  };
+}

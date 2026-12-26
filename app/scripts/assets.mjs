@@ -412,6 +412,7 @@ const [
     "public/live/hayate-quick.js",
     "public/live/hayate-reviews.js",
     "public/live/hayate-contexts.js",
+    "public/live/hayate-actions.js",
     "public/live/hayate-live.js",
     "public/live/hayate.js",
     "public/live/ambience.js",

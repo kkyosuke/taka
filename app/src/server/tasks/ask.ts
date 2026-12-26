@@ -12,6 +12,7 @@ import { resolveProjectAccess } from "./access.ts";
 import {
   boardTools,
   linkedChatTools,
+  withTaskAction,
   selectHayateTools,
   type SharedHayateProject,
 } from "./hayate-tools.ts";
@@ -96,6 +97,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     trace.reason = "AI_LIMIT_UNAVAILABLE";
     throw new TaskError(503, "現在 AI を利用できません。しばらくしてからもう一度お試しください。");
   }
+  const interactiveChat = tools === chatTools;
   // Recheck for this actor even if a caller reuses a previously built profile.
   if (sharedProject) {
     // Shared projects never access personal GitHub reviews; viewers cannot propose tasks.
@@ -108,6 +110,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   } else if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
   }
+  if (interactiveChat && question && tools.allows("propose_task") && attachedContexts.filter(c => c.kind === "task").length === 1)
+    tools = withTaskAction(tools);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";

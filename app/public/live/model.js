@@ -1435,7 +1435,7 @@ window.takaBoard = (() => {
       }
     }
   }
-  function bindReplyOptions(form, row, field) {
+  function bindReplyOptions(form, row, field, { standalone = false } = {}) {
     // Closing a detail dialog can bind the same Todo form again.
     form.querySelector(".reply-options")?.remove();
     const options = row.raw.replyOptions;
@@ -1462,7 +1462,7 @@ window.takaBoard = (() => {
     legend.textContent = title;
     const buttons = document.createElement("div");
     buttons.className = "review-decision__choices";
-    const selected = reviewDrafts.get(row.raw.latestEventId) || "";
+    const selected = standalone ? "" : reviewDrafts.get(row.raw.latestEventId) || "";
     const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
     const sendLabel = form.querySelector("[data-send-label]");
     const desktopReply = form.closest("#cards") && form.querySelector("button.icon-button[type=submit]");
@@ -1491,8 +1491,10 @@ window.takaBoard = (() => {
       radio.required = binary;
       radio.checked = value === selected;
       radio.onchange = () => {
-        if (value) reviewDrafts.set(row.raw.latestEventId, value);
-        else reviewDrafts.delete(row.raw.latestEventId);
+        if (!standalone) {
+          if (value) reviewDrafts.set(row.raw.latestEventId, value);
+          else reviewDrafts.delete(row.raw.latestEventId);
+        }
         updateField(value);
         field.dispatchEvent(new Event("input", { bubbles: true }));
       };
@@ -1503,9 +1505,9 @@ window.takaBoard = (() => {
     choices.append(legend);
     if (buttons.childElementCount) choices.append(buttons);
     form.prepend(choices);
-    if (decisions.request_changes && !row.raw.paused)
+    if (!standalone && decisions.request_changes && !row.raw.paused)
       revisionImages.bind(form, choices, field, row.raw.latestEventId);
-    enableVoice(field, choices);
+    if (!standalone) enableVoice(field, choices);
     if (focused !== null)
       Array.from(form.elements.namedItem("reviewDecision"))
         .find((radio) => radio.value === focused)?.focus({ preventScroll: true });
@@ -1977,9 +1979,12 @@ window.takaBoard = (() => {
     image.addEventListener("error", () => image.remove(), { once: true });
     target.append(image);
   }
-  function editAssignment(button) {
-    const row = findTask(button.dataset.assignment);
+  function editAssignment(button, { task, preferred, onSaved } = {}) {
+    const row = task
+      ? { id:task.id, raw:task, title:escapeHtml(task.title) }
+      : findTask(button.dataset.assignment);
     if (row?.raw.status !== "pending" || row.raw.canEdit === false) return;
+    if (document.querySelector(".assignment-dialog[open]")) return;
     const isSharedTask = Boolean(row.raw.sharedProject);
     const boardAgents = availableAgentsForProject(row.raw.projectId);
     const projectMembers = availableMembersForProject(row.raw.projectId);
@@ -2079,6 +2084,13 @@ window.takaBoard = (() => {
         : `${row.raw.assignedAgentName || "担当予定"}（利用停止）`;
       addChoice(current, label, row.raw.assignedToOwner ? (row.a || ownerIndex) : 0, true);
     }
+    if (preferred) {
+      const matches = boardAgents.filter(agent => agent.name === preferred);
+      if (matches.length === 1) {
+        const candidate = Array.from(options.querySelectorAll("input")).find(input => input.value === matches[0].id);
+        if (candidate && !candidate.disabled) candidate.checked = true;
+      }
+    }
     cancel.onclick = () => box.close();
     box.addEventListener("close", () => {
       box.remove();
@@ -2114,6 +2126,7 @@ window.takaBoard = (() => {
               });
         await syncAfterSave();
         box.close();
+        onSaved?.();
       } catch (error) {
         await sync(true);
         alert.textContent = error.message + " 閉じて最新の担当を確認してください。";
@@ -2176,6 +2189,7 @@ window.takaBoard = (() => {
       return label ? escapeHtml(label) : "";
     },
     assignmentButton,
+    editAssignment,
     sync,
     initialRead: () => activeBoardRead?.result,
     syncAfterSave,
@@ -2241,8 +2255,8 @@ window.takaBoard = (() => {
       delete host.activateRequest;
       delete host.saveRequestDraft;
     },
-    edit(task, parentId) {
-      editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId);
+    edit(task, parentId, onSaved) {
+      editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId, undefined, onSaved);
     },
     assigneeAvatar(id) {
       if (id === "__owner__" || id === "owner" || (data?.currentUserId && id === "__user__:" + data.currentUserId)) {

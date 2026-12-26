@@ -1415,3 +1415,27 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 /* Keep a full line available for the question even with a long task name. */
 .hayate-ask .ask-message:has(.hayate-ctx-chip[data-pinned]) textarea { flex-basis:100%; }
+
+.hayate-controls { display:flex; flex-wrap:wrap; gap:8px; }
+.hayate-ask .hayate-controls button, .hayate-ask .hayate-action-proposal,
+.hayate-action-dialog button[type=submit] {
+  min-width:0; min-height:44px; height:auto; padding:9px 14px; border-radius:12px;
+  font-size:14px; font-weight:650; line-height:1.5; background:#204bc4; color:white;
+}
+.hayate-ask .hayate-controls button + button {
+  border:1px solid var(--edge,#cadbf7); color:var(--accent,#204bc4);
+  background:var(--surface,#fff);
+}
+.hayate-action-dialog .work-body, .hayate-action-dialog form {
+  display:grid; gap:12px; grid-template-columns:minmax(0,1fr);
+}
+.hayate-action-dialog .work-body > p {
+  padding:12px; margin:0; background:var(--field,#f2f6ff); border-radius:12px; white-space:pre-wrap;
+}
+.hayate-action-dialog textarea {
+  width:100%; padding:10px; box-sizing:border-box; font-size:16px; border:1px solid var(--edge,#cadbf7);
+  border-radius:10px; background:var(--surface,#fff); color:inherit;
+}
+.hayate-action-dialog [role=alert] { color:var(--danger,#a22c38); margin:0; }
+.hayate-action-dialog [role=alert]:empty { display:none; }
+.hayate-ask .hayate-action-proposal { margin-top:8px; }

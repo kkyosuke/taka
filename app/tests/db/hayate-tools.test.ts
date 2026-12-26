@@ -483,3 +483,27 @@ test("ハヤテの指示にAIへの指示の6タイミングと閲覧・変更�
   assert.equal((await boardTools(db, actor, new Date())({ name: "search_tasks" }))?.view?.total, 0);
 });
 
+
+test("タスクを1件参照した相談だけが操作案を受け取り、モデルから対象・承認を指定できない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const task = await add("資料を作る");
+  const other = await add("もう1件");
+  const contexts = [{ kind: "task", taskId: task.id }];
+  const question = { ...input, boardId: actor.boardId, contexts };
+  const action = (args: object) => provider([{functionCall:{name:"propose_action", args}}]);
+  const offer = action({ action: "assign", agent: "Codex" });
+  assert.deepEqual(await askBoard(db, actor, question, offer.env), {
+    tool: "propose_action", action: "assign", agent: "Codex",
+  });
+  assert.match(offer.queries[0], /propose_action/);
+  assert.ok(!offer.queries[0].includes(task.id));
+  for (const invalid of [{taskId:other.id}, {reviewDecision:"approve"}, {permissionDecision:"allow"}])
+    await assert.rejects(askBoard(db, actor, question, action({action:"reply", ...invalid}).env), { status:502 });
+  for (const refs of [undefined, [...contexts, {kind:"task",taskId:other.id}]]) {
+    const refused = action({action:"reply"});
+    await assert.rejects(askBoard(db, actor, { ...question, contexts:refs }, refused.env), { status:502 });
+    assert.doesNotMatch(refused.queries[0], /propose_action/);
+  }
+  const limited = selectHayateTools(["get_task", "propose_task"]);
+  await assert.rejects(askBoard(db, actor, question, action({action:"reply"}).env, undefined, limited), {status:502});
+});
