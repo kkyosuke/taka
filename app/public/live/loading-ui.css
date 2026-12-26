@@ -30,10 +30,14 @@
   }
 }
 
-body:has(> #mobile-sky[data-light="night"]) dialog.desk-monitor-dialog {
+body:has(> #mobile-sky[data-light="night"]) dialog.desk-monitor-dialog,
+body:has(> #mobile-sky[data-light="night"]) dialog.instruction-learning-dialog {
   --taka-sk-base: rgba(148, 179, 224, 0.17);
   --taka-sk-strong: rgba(148, 179, 224, 0.26);
   --taka-sk-shine: rgba(226, 240, 255, 0.16);
+  --taka-sk-surface: var(--surface, #13223b);
+  --taka-sk-surface-soft: rgba(255, 255, 255, 0.04);
+  --taka-sk-edge: var(--edge, rgba(148, 179, 224, 0.22));
 }
 
 /* Prevent horizontal scrollbar-induced shifts across all authenticated surfaces. */
@@ -128,6 +132,12 @@ html:has(.account-section) {
 
 .taka-busy-btn {
   position: relative;
+}
+.taka-busy-btn > .taka-busy-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
 }
 .taka-busy-btn[data-busy="true"] > .taka-busy-label {
   visibility: hidden;
@@ -418,6 +428,14 @@ html:has(.account-section) {
 .taka-sk-dialog--image {
   min-block-size: 240px;
   place-items: center;
+}
+.taka-sk-dialog--learning {
+  min-block-size: 320px;
+}
+.taka-sk-dialog-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .taka-sk-picker {
   display: grid;

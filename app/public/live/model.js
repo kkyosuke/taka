@@ -895,21 +895,29 @@ window.takaBoard = (() => {
     learningDialog.id = "instruction-learning-dialog";
     learningDialog.className = "instruction-learning-dialog";
     learningDialog.setAttribute("aria-labelledby", "instruction-learning-dialog-title");
-    learningDialog.innerHTML = `<div class="learning-dialog-head">
+    learningDialog.innerHTML = `<form class="learning-dialog-form" data-learning-form novalidate>
+      <div class="learning-dialog-head">
         <h2 id="instruction-learning-dialog-title" tabindex="-1">AIへの指示の修正方針</h2>
         <button type="button" class="learning-dialog-close" data-learning-close aria-label="閉じる">${icon("M6 6l12 12M18 6L6 18")}</button>
       </div>
       <div class="learning-dialog-body" data-learning-body></div>
-      <p class="learning-dialog-progress" role="status" data-learning-progress hidden></p>
+      <p class="learning-dialog-progress sr-only taka-sr-only" role="status" data-learning-progress></p>
       <p class="learning-dialog-error" role="alert" data-learning-error hidden></p>
-      <div class="learning-dialog-actions" data-learning-actions></div>`;
+      <div class="learning-dialog-actions" data-learning-actions></div>
+    </form>`;
     document.body.append(learningDialog);
-    learningDialog.querySelector("[data-learning-close]").onclick = () => learningDialog.close();
+    learningDialog.addEventListener("cancel", (event) => {
+      if (learningDialog.dataset.busy === "true") event.preventDefault();
+    });
+    learningDialog.querySelector("[data-learning-close]").onclick = () => {
+      if (learningDialog.dataset.busy !== "true") learningDialog.close();
+    };
     return learningDialog;
   }
   async function openInstructionLearningDialog(notice, trigger) {
     const dialog = ensureLearningDialog();
     const ticket = ++learningDialogSeq;
+    const formEl = dialog.querySelector("[data-learning-form]");
     const titleEl = dialog.querySelector("#instruction-learning-dialog-title");
     const headCloseBtn = dialog.querySelector("[data-learning-close]");
     const bodyEl = dialog.querySelector("[data-learning-body]");
@@ -917,11 +925,24 @@ window.takaBoard = (() => {
     const errorEl = dialog.querySelector("[data-learning-error]");
     const actionsEl = dialog.querySelector("[data-learning-actions]");
     const isPending = notice.kind === "instruction_proposal";
+    const setButtonLoading = (button, isBusy, busyLabel) => {
+      if (window.takaLoading?.setButtonBusy) {
+        window.takaLoading.setButtonBusy(button, isBusy, busyLabel);
+      } else {
+        button.classList.add("taka-busy-btn");
+        button.dataset.busy = isBusy ? "true" : "false";
+        button.disabled = Boolean(isBusy);
+        if (isBusy) button.setAttribute("aria-busy", "true");
+        else button.removeAttribute("aria-busy");
+      }
+    };
     titleEl.textContent = isPending ? "AIへの指示の修正方針" : "AIへの指示の自動更新";
+    formEl.onsubmit = null;
+    delete dialog.dataset.busy;
     bodyEl.replaceChildren();
     actionsEl.replaceChildren();
+    actionsEl.classList.remove("learning-dialog-actions--decision");
     headCloseBtn.disabled = false;
-    progressEl.hidden = true;
     progressEl.textContent = "";
     errorEl.hidden = true;
     errorEl.textContent = "";
@@ -934,7 +955,9 @@ window.takaBoard = (() => {
       bodyEl.append(loading);
     }
     dialog.onclose = () => {
+      delete dialog.dataset.busy;
       headCloseBtn.disabled = false;
+      formEl.onsubmit = null;
       if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
       else noticeReturnFocus($("#todo-notices"))?.focus({ preventScroll: true });
     };
@@ -948,10 +971,12 @@ window.takaBoard = (() => {
     }
 
     function renderDialogDetail(detail) {
+      formEl.onsubmit = null;
+      delete dialog.dataset.busy;
       bodyEl.replaceChildren();
       actionsEl.replaceChildren();
+      actionsEl.classList.remove("learning-dialog-actions--decision");
       headCloseBtn.disabled = false;
-      progressEl.hidden = true;
       progressEl.textContent = "";
       errorEl.hidden = true;
       errorEl.textContent = "";
@@ -1034,79 +1059,140 @@ window.takaBoard = (() => {
         hint.textContent = "承認すると、最新の「AIへの指示」を読み込んだうえで、この方針に合わせて AI がルールを更新します。";
         bodyEl.append(hint);
 
-        const approveBlocked = detail.projectArchived || !detail.eligible;
-        const approveBtn = document.createElement("button");
-        approveBtn.type = "button";
-        approveBtn.className = "learning-btn-primary";
-        approveBtn.textContent = "承認して反映";
-        approveBtn.disabled = approveBlocked;
-
-        const rejectBtn = document.createElement("button");
-        rejectBtn.type = "button";
-        rejectBtn.className = "learning-btn-secondary";
-        rejectBtn.textContent = "却下";
+        // Unify approval/rejection selection UI with the task review decision controls.
+        const approveBlocked = Boolean(detail.projectArchived || !detail.eligible);
+        const decisions = { reject: "却下", approve: "承認" };
+        const choices = document.createElement("fieldset");
+        choices.className = "review-decision";
+        choices.dataset.learningDecision = "";
+        const legend = document.createElement("legend");
+        legend.textContent = "方針の確認";
+        const buttons = document.createElement("div");
+        buttons.className = "review-decision__choices";
+        let selectedDecision = "";
+        let busy = false;
+        let approveRadio;
 
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
-        closeBtn.className = "learning-btn-ghost";
+        closeBtn.className = "learning-btn-cancel";
         closeBtn.textContent = "閉じる";
-        closeBtn.onclick = () => dialog.close();
-
-        const setBusy = (busy, message = "") => {
-          approveBtn.disabled = busy || approveBlocked;
-          rejectBtn.disabled = busy;
-          closeBtn.disabled = busy;
-          headCloseBtn.disabled = busy;
-          textarea.disabled = busy;
-          progressEl.textContent = message;
-          progressEl.hidden = !message;
+        closeBtn.onclick = () => {
+          if (!busy) dialog.close();
         };
 
-        approveBtn.onclick = async () => {
-          const policy = textarea.value.trim();
-          if (!policy || policy.length > policyMax) {
-            errorEl.textContent = `修正方針は 1〜${policyMax} 文字で入力してください。`;
-            errorEl.hidden = false;
+        const submitBtn = document.createElement("button");
+        submitBtn.type = "submit";
+        submitBtn.className = "learning-btn-submit taka-busy-btn";
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = `<span class="taka-busy-label">${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}<span data-learning-submit-label>送信</span></span>`;
+        const submitLabelEl = submitBtn.querySelector("[data-learning-submit-label]");
+
+        const updateDecision = (value) => {
+          selectedDecision = value;
+          const action = value ? decisions[value] : "";
+          submitLabelEl.textContent = typeof todoSendLabel === "function"
+            ? todoSendLabel(action)
+            : (action ? action + "する" : "送信");
+          submitBtn.disabled = busy || !value || (value === "approve" && approveBlocked);
+          if (!busy && errorEl.textContent) {
+            errorEl.hidden = true;
+            errorEl.textContent = "";
+          }
+        };
+
+        for (const [value, text] of Object.entries(decisions)) {
+          const label = document.createElement("label");
+          const radio = document.createElement("input");
+          radio.type = "radio";
+          radio.name = "learningDecision";
+          radio.value = value;
+          radio.required = true;
+          if (value === "approve") {
+            approveRadio = radio;
+            radio.disabled = approveBlocked;
+          }
+          radio.onchange = () => updateDecision(value);
+          label.append(radio, text);
+          buttons.append(label);
+        }
+        choices.append(legend, buttons);
+        bodyEl.append(choices);
+
+        const setBusy = (isBusy, busyLabel = "") => {
+          busy = isBusy;
+          if (isBusy) dialog.dataset.busy = "true";
+          else delete dialog.dataset.busy;
+          choices.disabled = isBusy;
+          if (!isBusy && approveRadio) approveRadio.disabled = approveBlocked;
+          textarea.disabled = isBusy;
+          closeBtn.disabled = isBusy;
+          headCloseBtn.disabled = isBusy;
+          setButtonLoading(submitBtn, isBusy, busyLabel);
+          progressEl.textContent = isBusy ? busyLabel : "";
+          if (!isBusy) updateDecision(selectedDecision);
+        };
+
+        formEl.onsubmit = async (event) => {
+          event.preventDefault();
+          if (busy || !selectedDecision) return;
+          if (selectedDecision === "approve") {
+            if (approveBlocked) return;
+            const policy = textarea.value.trim();
+            if (!policy || policy.length > policyMax) {
+              errorEl.textContent = `修正方針は 1〜${policyMax} 文字で入力してください。`;
+              errorEl.hidden = false;
+              textarea.focus({ preventScroll: true });
+              return;
+            }
+            const busyLabel = "AIが方針に合わせてルールを更新しています…";
+            errorEl.hidden = true;
+            errorEl.textContent = "";
+            setBusy(true, busyLabel);
+            try {
+              await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
+                decision: "approve",
+                policy,
+              });
+              busy = false;
+              delete dialog.dataset.busy;
+              progressEl.textContent = "";
+              noticeVersion++;
+              renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+              dialog.close();
+              void syncAfterSave();
+            } catch (error) {
+              // Keep the edited policy draft and selected decision intact so the user can adjust or retry.
+              setBusy(false, busyLabel);
+              errorEl.textContent = error?.message || "反映できませんでした。";
+              errorEl.hidden = false;
+            }
             return;
           }
-          setBusy(true, "AIが方針に合わせてルールを更新しています…");
+          const busyLabel = "却下しています…";
           errorEl.hidden = true;
-          try {
-            await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
-              decision: "approve",
-              policy,
-            });
-            noticeVersion++;
-            renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
-            dialog.close();
-            void syncAfterSave();
-          } catch (error) {
-            // Keep the edited policy draft intact so the user can adjust or retry.
-            errorEl.textContent = error?.message || "反映できませんでした。";
-            errorEl.hidden = false;
-            setBusy(false);
-          }
-        };
-
-        rejectBtn.onclick = async () => {
-          setBusy(true, "却下しています…");
-          errorEl.hidden = true;
+          errorEl.textContent = "";
+          setBusy(true, busyLabel);
           try {
             await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
               decision: "reject",
             });
+            busy = false;
+            delete dialog.dataset.busy;
+            progressEl.textContent = "";
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
             dialog.close();
             void syncAfterSave();
           } catch (error) {
+            setBusy(false, busyLabel);
             errorEl.textContent = error?.message || "却下できませんでした。";
             errorEl.hidden = false;
-            setBusy(false);
           }
         };
 
-        actionsEl.append(approveBtn, rejectBtn, closeBtn);
+        actionsEl.classList.add("learning-dialog-actions--decision");
+        actionsEl.append(closeBtn, submitBtn);
         return;
       }
 
@@ -1147,32 +1233,46 @@ window.takaBoard = (() => {
           bodyEl.append(note);
         }
 
+        let busy = false;
+        const revertBlocked = !detail.canRevert || detail.projectArchived;
         const ackBtn = document.createElement("button");
         ackBtn.type = "button";
-        ackBtn.className = "learning-btn-primary";
-        ackBtn.textContent = "確認済みにする";
+        ackBtn.className = "learning-btn-primary taka-busy-btn";
+        ackBtn.innerHTML = '<span class="taka-busy-label">確認済みにする</span>';
 
         const revertBtn = document.createElement("button");
         revertBtn.type = "button";
-        revertBtn.className = "learning-btn-danger";
-        revertBtn.textContent = "この反映を取り消す";
-        revertBtn.disabled = !detail.canRevert || detail.projectArchived;
+        revertBtn.className = "learning-btn-danger taka-busy-btn";
+        revertBtn.innerHTML = '<span class="taka-busy-label">この反映を取り消す</span>';
+        revertBtn.disabled = revertBlocked;
 
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
         closeBtn.className = "learning-btn-ghost";
         closeBtn.textContent = "閉じる";
-        closeBtn.onclick = () => dialog.close();
+        closeBtn.onclick = () => {
+          if (!busy) dialog.close();
+        };
 
-        const setBusy = (busy) => {
-          ackBtn.disabled = busy;
-          revertBtn.disabled = busy || !detail.canRevert || detail.projectArchived;
-          closeBtn.disabled = busy;
-          headCloseBtn.disabled = busy;
+        const setBusy = (isBusy, activeBtn, busyLabel = "") => {
+          busy = isBusy;
+          if (isBusy) dialog.dataset.busy = "true";
+          else delete dialog.dataset.busy;
+          ackBtn.disabled = isBusy;
+          revertBtn.disabled = isBusy || revertBlocked;
+          closeBtn.disabled = isBusy;
+          headCloseBtn.disabled = isBusy;
+          if (activeBtn) {
+            setButtonLoading(activeBtn, isBusy, busyLabel);
+            if (!isBusy && activeBtn === revertBtn) revertBtn.disabled = revertBlocked;
+          }
+          progressEl.textContent = isBusy ? busyLabel : "";
         };
 
         ackBtn.onclick = async () => {
-          setBusy(true);
+          if (busy) return;
+          const busyLabel = "確認済みにしています…";
+          setBusy(true, ackBtn, busyLabel);
           errorEl.hidden = true;
           try {
             await api("todo-notices", "POST", {
@@ -1180,6 +1280,9 @@ window.takaBoard = (() => {
               eventId: notice.eventId,
               kind: "instruction_auto_applied",
             });
+            busy = false;
+            delete dialog.dataset.busy;
+            progressEl.textContent = "";
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
             dialog.close();
@@ -1187,17 +1290,22 @@ window.takaBoard = (() => {
           } catch (error) {
             errorEl.textContent = error?.message || "確認済みにできませんでした。";
             errorEl.hidden = false;
-            setBusy(false);
+            setBusy(false, ackBtn, busyLabel);
           }
         };
 
         revertBtn.onclick = async () => {
-          setBusy(true);
+          if (busy || revertBlocked) return;
+          const busyLabel = "反映を取り消しています…";
+          setBusy(true, revertBtn, busyLabel);
           errorEl.hidden = true;
           try {
             await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
               decision: "revert",
             });
+            busy = false;
+            delete dialog.dataset.busy;
+            progressEl.textContent = "";
             noticeVersion++;
             renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
             dialog.close();
@@ -1205,7 +1313,7 @@ window.takaBoard = (() => {
           } catch (error) {
             errorEl.textContent = error?.message || "取り消せませんでした。";
             errorEl.hidden = false;
-            setBusy(false);
+            setBusy(false, revertBtn, busyLabel);
           }
         };
 
@@ -1557,11 +1665,14 @@ window.takaBoard = (() => {
     generation++;
     loading = false;
     const field = form.querySelector("textarea");
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const swipeSending = deck?.dataset.sendSwipe === "sending";
     const decision = form.elements.namedItem("reviewDecision")?.value;
     const decisionKey = row.raw.questionType === "permission" ? "permissionDecision" : "reviewDecision";
     const choices = form.querySelector(".review-decision");
     if (choices) choices.disabled = true;
     field.readOnly = true;
+    if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, true, "送信しています…");
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
     const replyPayload = {
@@ -1595,6 +1706,7 @@ window.takaBoard = (() => {
           field.value = "";
           field.readOnly = false;
           if (choices) choices.disabled = false;
+          if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "送信しています…");
           form.querySelectorAll("button").forEach((b) => (b.disabled = false));
           sending = false;
           return;
@@ -1611,6 +1723,7 @@ window.takaBoard = (() => {
       form.before(alert);
       field.readOnly = false;
       if (choices) choices.disabled = false;
+      if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "送信しています…");
       form.querySelectorAll("button").forEach((b) => (b.disabled = false));
       sending = false;
       return;
@@ -1662,7 +1775,10 @@ window.takaBoard = (() => {
     generation++;
     loading = false;
     const field = form.querySelector("textarea");
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const swipeSending = deck?.dataset.sendSwipe === "sending";
     field.readOnly = true;
+    if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, true, "完了を記録しています…");
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
     const completePayload = {
@@ -1690,6 +1806,7 @@ window.takaBoard = (() => {
           drafts.delete("owner:" + row.id);
           field.value = "";
           field.readOnly = false;
+          if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "完了を記録しています…");
           form.querySelectorAll("button").forEach((b) => (b.disabled = false));
           sending = false;
           return;
@@ -1705,6 +1822,7 @@ window.takaBoard = (() => {
           : error.message;
       form.before(alert);
       field.readOnly = false;
+      if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "完了を記録しています…");
       form.querySelectorAll("button").forEach((b) => (b.disabled = false));
       sending = false;
       return;
