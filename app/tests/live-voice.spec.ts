@@ -152,6 +152,7 @@ async function installLiveVoiceMocks(page: Page) {
 async function enableLiveVoiceRoutes(
   page: Page,
   options: {
+    liveVoicePolicy?: { maxDurationSec: number; aiCallCost: number };
     sessionHandler?: (body: Record<string, unknown>) => { status: number; json: Record<string, unknown> };
   } = {},
 ) {
@@ -164,6 +165,9 @@ async function enableLiveVoiceRoutes(
     const json = (await response.json()) as Record<string, unknown>;
     json.hayateUsesGemini = true;
     json.hayateUsesLiveVoice = true;
+    if (options.liveVoicePolicy) {
+      json.liveVoicePolicy = options.liveVoicePolicy;
+    }
     await route.fulfill({
       response,
       contentType: "application/json; charset=utf-8",
@@ -189,6 +193,8 @@ async function enableLiveVoiceRoutes(
     };
     const cid = String(body.companion ?? "hayate");
     const chosen = presets[cid] ?? presets.hayate;
+    const maxDurationSec = options.liveVoicePolicy?.maxDurationSec ?? 60;
+    const aiCallCost = options.liveVoicePolicy?.aiCallCost ?? 2;
     await route.fulfill({
       status: 200,
       contentType: "application/json; charset=utf-8",
@@ -197,8 +203,9 @@ async function enableLiveVoiceRoutes(
         ticket: "e2e-ticket-token",
         wsPath: "/api/tasks/live",
         companion: { id: cid, ...chosen },
-        maxDurationSec: 180,
+        maxDurationSec,
         idleTimeoutSec: 30,
+        aiCallCost,
       }),
     });
   });
@@ -260,6 +267,10 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toBeVisible({ timeout: 3000 });
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
+  await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大1分（AI利用枠 2回分消費）");
+  if (captureEvidence) {
+    await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-free-mobile-390.png" });
+  }
 
   // Finger can now be lifted hands-free!
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -368,6 +379,7 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   let failMode: "none" | "plan_limit" | "conflict" = "none";
   await enableLiveVoiceRoutes(page, {
+    liveVoicePolicy: { maxDurationSec: 120, aiCallCost: 2 },
     sessionHandler: (body) => {
       if (failMode === "plan_limit") {
         return {
@@ -399,8 +411,9 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
           ticket: "e2e-pc-ticket",
           wsPath: "/api/tasks/live",
           companion: { id: cid, ...meta },
-          maxDurationSec: 180,
+          maxDurationSec: 120,
           idleTimeoutSec: 30,
+          aiCallCost: 2,
         },
       };
     },
@@ -418,6 +431,10 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
+  await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大2分（AI利用枠 2回分消費）");
+  if (captureEvidence) {
+    await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-pro-desktop-1280.png" });
+  }
   await stage.getByRole("button", { name: "音声会話を開始" }).click();
   await page.waitForFunction(() => {
     const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;

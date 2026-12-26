@@ -8,8 +8,8 @@ import { board, project } from "../db/schema/board.ts";
 import { liveSession } from "../db/schema/live.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { Diagnostic } from "../diagnostics.ts";
-import type { BoardPlan } from "../plans/policy.ts";
-import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
+import { resolveLiveVoicePolicy, type BoardPlan } from "../plans/policy.ts";
+import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import { githubSource } from "../tasks/github-reviews.ts";
 import { linkedChatTools } from "../tasks/hayate-tools.ts";
 import type { Actor } from "../tasks/identity.ts";
@@ -47,6 +47,7 @@ export type LiveTicketPayload = Readonly<{
   pid?: string;
   sc?: string;
   gh: boolean;
+  dur: number;
   exp: number;
 }>;
 
@@ -62,6 +63,7 @@ export type LiveSessionGrant = Readonly<{
   };
   maxDurationSec: number;
   idleTimeoutSec: number;
+  aiCallCost: number;
 }>;
 
 export type ConsumeLiveSessionResult =
@@ -138,6 +140,7 @@ export function verifyLiveTicket(
     typeof p.cid !== "string" || !catalog.options.some((c) => c.id === p.cid) ||
     typeof p.vp !== "string" ||
     typeof p.gh !== "boolean" ||
+    typeof p.dur !== "number" || !Number.isSafeInteger(p.dur) || p.dur < 1 || p.dur > LIVE_SESSION_MAX_DURATION_SEC ||
     typeof p.exp !== "number" || !Number.isFinite(p.exp)
   ) {
     return undefined;
@@ -166,6 +169,7 @@ export function verifyLiveTicket(
     ...(p.pid ? { pid: p.pid } : {}),
     ...(p.sc ? { sc: p.sc } : {}),
     gh: p.gh,
+    dur: p.dur,
     exp: p.exp,
   });
 }
@@ -382,7 +386,10 @@ export async function createLiveSession(
     throw new TaskError(409, liveSessionConflictMessage);
   }
 
-  const quota = await reserveAiCall(db, actor.boardId, now, plan);
+  const activePlan = plan ?? (await getBoardPlan(db, actor.boardId));
+  const voicePolicy = resolveLiveVoicePolicy(activePlan.id);
+
+  const quota = await reserveAiCall(db, actor.boardId, now, plan, voicePolicy.aiCallCost);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";
     throw new TaskError(
@@ -405,6 +412,7 @@ export async function createLiveSession(
         ...(projectId ? { pid: projectId } : {}),
         ...(screen ? { sc: screen } : {}),
         gh,
+        dur: voicePolicy.maxDurationSec,
         exp: expiresAt,
       },
       secret,
@@ -454,11 +462,12 @@ export async function createLiveSession(
         voicePreset: companion.voice.preset,
         voiceLabel: companion.voice.label,
       },
-      maxDurationSec: LIVE_SESSION_MAX_DURATION_SEC,
+      maxDurationSec: voicePolicy.maxDurationSec,
       idleTimeoutSec: LIVE_SESSION_IDLE_TIMEOUT_SEC,
+      aiCallCost: voicePolicy.aiCallCost,
     };
   } catch (error) {
-    await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});
+    await releaseAiCall(db, actor.boardId, quota.month, now, voicePolicy.aiCallCost).catch(() => {});
     throw error;
   }
 }
