@@ -53,6 +53,10 @@ async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, versio
   if (!row) missing();
 }
 
+function taskInProjectSql(taskId: string, boardId: string, projectId: string) {
+  return sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${taskId} AND t.board_id = ${boardId} AND t.project_id = ${projectId})`;
+}
+
 async function resolveReadableAttachmentActor(
   db: TaskDatabase,
   actor: Actor,
@@ -61,7 +65,16 @@ async function resolveReadableAttachmentActor(
   if (actor.userId) {
     const taskAccess = await resolveTaskAccess(db, actor, taskId);
     if (!taskAccess) return null;
-    return { targetActor: { boardId: taskAccess.boardId, userId: actor.userId } };
+    if (taskAccess.boardId === actor.boardId) {
+      return { targetActor: { boardId: taskAccess.boardId, userId: actor.userId } };
+    }
+    return {
+      targetActor: { boardId: taskAccess.boardId, userId: actor.userId },
+      guard: and(
+        taskInProjectSql(taskId, taskAccess.boardId, taskAccess.projectId!),
+        projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "read"),
+      ),
+    };
   }
   if (!actor.agentId) return null;
   const [ownTask] = await db
@@ -75,13 +88,16 @@ async function resolveReadableAttachmentActor(
   if (!canEditProjectTasks(agentAccess.role)) return null;
   return {
     targetActor: { boardId: agentAccess.boardId, agentId: agentAccess.effectiveAgentId },
-    guard: proxyAgentActiveSql(
-      agentAccess.effectiveAgentId,
-      agentAccess.boardId,
-      agentAccess.projectId!,
-      agentAccess.memberUserId,
-      actor.agentId,
-      "edit",
+    guard: and(
+      taskInProjectSql(taskId, agentAccess.boardId, agentAccess.projectId!),
+      proxyAgentActiveSql(
+        agentAccess.effectiveAgentId,
+        agentAccess.boardId,
+        agentAccess.projectId!,
+        agentAccess.memberUserId,
+        actor.agentId,
+        "edit",
+      ),
     ),
   };
 }
@@ -107,13 +123,16 @@ async function resolveWritableAttachmentAccess(
       targetActor: { boardId: agentAccess.boardId, agentId: agentAccess.effectiveAgentId },
       shared: true,
       projectId: agentAccess.projectId,
-      guard: proxyAgentActiveSql(
-        agentAccess.effectiveAgentId,
-        agentAccess.boardId,
-        agentAccess.projectId!,
-        agentAccess.memberUserId,
-        actor.agentId,
-        "edit",
+      guard: and(
+        taskInProjectSql(taskId, agentAccess.boardId, agentAccess.projectId!),
+        proxyAgentActiveSql(
+          agentAccess.effectiveAgentId,
+          agentAccess.boardId,
+          agentAccess.projectId!,
+          agentAccess.memberUserId,
+          actor.agentId,
+          "edit",
+        ),
       ),
     };
   }
@@ -128,7 +147,10 @@ async function resolveWritableAttachmentAccess(
     targetActor: { boardId: taskAccess.boardId, userId: actor.userId },
     shared: true,
     projectId: taskAccess.projectId,
-    guard: projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+    guard: and(
+      taskInProjectSql(taskId, taskAccess.boardId, taskAccess.projectId!),
+      projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+    ),
   };
 }
 
@@ -141,9 +163,7 @@ export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: st
     scope(writable.targetActor, taskId),
     eq(files.id, id),
     eq(files.deleteOnly, false),
-    writable.shared
-      ? projectAccessExistsSql(actor.userId, writable.targetActor.boardId, writable.projectId!, "edit")
-      : undefined,
+    writable.guard,
   )).returning(metadata);
   if (!updated) {
     if (writable.shared) {
@@ -450,9 +470,7 @@ export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: s
   const target = and(
     scope(writable.targetActor, taskId),
     eq(files.id, id),
-    writable.shared
-      ? projectAccessExistsSql(actor.userId, writable.targetActor.boardId, writable.projectId!, "edit")
-      : undefined,
+    writable.guard,
   );
   // Record only the random ID. D1 and the local adapter commit both statements together.
   const [, [row]] = await db.batch([

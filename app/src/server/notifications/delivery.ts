@@ -180,6 +180,15 @@ async function message(
       eq(user.id, userId), verified, isNull(userRestriction.userId),
       sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1`,
     ));
+  const ownerTopicBefore = (
+    at: typeof announcement.publishedAt | typeof taskEvent.occurredAt,
+  ) =>
+    sql`coalesce((
+      SELECT ${notificationPreference.enabled} AND ${notificationPreference.updatedAt} <= ${at}
+      FROM ${notificationPreference}
+      WHERE ${notificationPreference.userId} = ${userId}
+        AND ${notificationPreference.topic} = ${job.topic}
+    ), ${Number(defaults[job.topic])}) = 1`;
   if (job.announcementId !== null) {
     const items = db
       .select()
@@ -189,6 +198,7 @@ async function message(
           eq(announcement.id, job.announcementId),
           isNull(announcement.endedAt),
           lte(announcement.publishedAt, new Date(now)),
+          ownerTopicBefore(announcement.publishedAt),
           channelEnabled(db, userId, "email", "all", announcement.publishedAt),
         ),
       );
@@ -209,6 +219,7 @@ async function message(
           eq(board.ownerId, userId),
           isNull(task.cancelledAt),
           topic === "question" ? eq(taskState.latestEventId, job.eventId!) : undefined,
+          ownerTopicBefore(taskEvent.occurredAt),
           channelEnabled(db, userId, "email", "all", taskEvent.occurredAt),
           projectChannelEnabled(db, userId, task.projectId, "email", taskEvent.occurredAt),
         ),

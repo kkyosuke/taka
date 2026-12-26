@@ -52,7 +52,12 @@ export async function pendingEventPush(db: TaskDatabase, now: number) {
 
 type Pending = Awaited<ReturnType<typeof pendingEventPush>>[number];
 
-export async function claimEventPush(db: TaskDatabase, { job, userId }: Pending, now: number) {
+export async function claimEventPush(
+  db: TaskDatabase,
+  { job, userId }: Pending,
+  now: number,
+  onSkip?: () => void,
+) {
   const same = and(eq(queue.id, job.id), eq(queue.endpoint, job.endpoint), eq(queue.userId, userId));
   const due = and(same, eq(queue.attempts, job.attempts), lte(queue.nextAt, now));
   const valid = eligible(db, and(same, gt(queue.dueAt, now - DAY), lte(queue.dueAt, now)));
@@ -63,7 +68,8 @@ export async function claimEventPush(db: TaskDatabase, { job, userId }: Pending,
       .returning({ id: queue.id });
     if (claimed) return and(same, eq(queue.attempts, job.attempts + 1));
   }
-  await db.update(queue).set({ nextAt: null }).where(due);
+  const [cleared] = await db.update(queue).set({ nextAt: null }).where(due).returning({ id: queue.id });
+  if (cleared) onSkip?.();
 }
 
 export async function takeEventNotice(db: TaskDatabase, actor: Actor, input: Input, now = Date.now()) {

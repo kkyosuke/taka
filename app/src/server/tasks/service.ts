@@ -14,12 +14,13 @@ import {
   ne,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
 import { briefSchema, briefText, inheritReportLinks, reportSchema, reportText } from "@taka/mcp/authoring";
 import { isReviewQuestion } from "@taka/mcp/reply-options";
-import { activeAgentsOnBoard, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
@@ -508,7 +509,7 @@ export async function maskSharedRowsWithDb<T extends ListedTaskRow>(
       const found = await db
         .select({ id: task.id, projectId: task.projectId })
         .from(task)
-        .where(and(inArray(task.projectId, projectIds), inArray(task.id, chunk)));
+        .where(and(inJsonArray(task.projectId, projectIds), inJsonArray(task.id, chunk)));
       for (const row of found) {
         if (!row.projectId) continue;
         idsByProject.get(row.projectId)?.add(row.id);
@@ -1066,7 +1067,7 @@ function sharedProjectsRowsQuery(db: TaskDatabase, shared: readonly SharedProjec
     .from(project)
     .innerJoin(board, eq(board.id, project.boardId))
     .innerJoin(user, eq(user.id, board.ownerId))
-    .where(and(inArray(project.id, projectIds), isNull(project.archivedAt)))
+    .where(and(inJsonArray(project.id, projectIds), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
 }
 
@@ -1215,8 +1216,8 @@ export async function searchHistory(
   if (!filteredShared.length) return ownMatches.map((row) => row.id);
   const sharedMatches = await db.select({ id: task.id }).from(task)
     .where(and(
-      inArray(task.boardId, [...new Set(filteredShared.map((s) => s.boardId))]),
-      inArray(task.projectId, filteredShared.map((s) => s.projectId)),
+      inJsonArray(task.boardId, [...new Set(filteredShared.map((s) => s.boardId))]),
+      inJsonArray(task.projectId, filteredShared.map((s) => s.projectId)),
       sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
     ));
   return [...ownMatches.map((row) => row.id), ...sharedMatches.map((row) => row.id)];
@@ -1431,8 +1432,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
         .innerJoin(sharedQuestion, eq(sharedQuestion.id, taskEvent.questionId))
         .where(
           and(
-            inArray(task.boardId, sharedBoardIds),
-            inArray(task.projectId, sharedProjectIds),
+            inJsonArray(task.boardId, sharedBoardIds),
+            inJsonArray(task.projectId, sharedProjectIds),
             sql`${taskEvent.kind} = 'reply'`,
           ),
         )
@@ -1449,8 +1450,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
         .innerJoin(taskEvent, eq(taskEvent.taskId, taskState.taskId))
         .where(
           and(
-            inArray(task.boardId, sharedBoardIds),
-            inArray(task.projectId, sharedProjectIds),
+            inJsonArray(task.boardId, sharedBoardIds),
+            inJsonArray(task.projectId, sharedProjectIds),
             eq(taskState.latestKind, "question"),
             eq(taskState.status, "waiting_for_input"),
             inArray(taskEvent.kind, ["progress", "resume"]),
@@ -1462,7 +1463,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
       db
         .select({ id: agent.id, name: agent.name, boardId: agent.boardId, iconPreset: agent.iconPreset })
         .from(agent)
-        .where(and(inArray(agent.boardId, sharedBoardIds), isNull(agent.disabledAt), isNull(agent.sourceAgentId)))
+        .where(and(inJsonArray(agent.boardId, sharedBoardIds), isNull(agent.disabledAt), isNull(agent.sourceAgentId)))
         .orderBy(asc(agent.createdAt), asc(agent.id)),
       db
         .select({ questionId: userTaskSnooze.questionId, until: userTaskSnooze.until })
@@ -1473,8 +1474,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
           and(
             eq(userTaskSnooze.userId, actor.userId),
             gt(userTaskSnooze.until, now),
-            inArray(task.boardId, sharedBoardIds),
-            inArray(task.projectId, sharedProjectIds),
+            inJsonArray(task.boardId, sharedBoardIds),
+            inJsonArray(task.projectId, sharedProjectIds),
             eq(taskState.latestKind, "question"),
             eq(taskState.status, "waiting_for_input"),
           ),
@@ -1818,8 +1819,8 @@ export async function pendingTodoBadgeCount(
       )
       .where(
         and(
-          inArray(task.boardId, sharedBoardIds),
-          inArray(task.projectId, sharedProjectIds),
+          inJsonArray(task.boardId, sharedBoardIds),
+          inJsonArray(task.projectId, sharedProjectIds),
           isNull(task.cancelledAt),
           isNull(task.ownerCompletedAt),
           eq(taskState.status, "waiting_for_input"),
@@ -1827,7 +1828,7 @@ export async function pendingTodoBadgeCount(
           or(isNull(userTaskSnooze.until), lte(userTaskSnooze.until, now)),
         ),
       );
-    const sharedBlockerScope = sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE ${inArray(task.boardId, sharedBoardIds)} AND ${inArray(task.projectId, sharedProjectIds)} AND assigned_to_owner = 1 AND assigned_user_id = ${actor.userId} AND owner_completed_at IS NULL AND cancelled_at IS NULL AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
+    const sharedBlockerScope = sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE ${inJsonArray(task.boardId, sharedBoardIds)} AND ${inJsonArray(task.projectId, sharedProjectIds)} AND assigned_to_owner = 1 AND assigned_user_id = ${actor.userId} AND owner_completed_at IS NULL AND cancelled_at IS NULL AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
     const sharedMemberTasks = db
       .select({ n: count() })
       .from(task)
@@ -1835,8 +1836,8 @@ export async function pendingTodoBadgeCount(
       .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
       .where(
         and(
-          inArray(task.boardId, sharedBoardIds),
-          inArray(task.projectId, sharedProjectIds),
+          inJsonArray(task.boardId, sharedBoardIds),
+          inJsonArray(task.projectId, sharedProjectIds),
           eq(task.assignedToOwner, true),
           eq(task.assignedUserId, actor.userId),
           isNull(task.cancelledAt),
@@ -1853,8 +1854,8 @@ export async function pendingTodoBadgeCount(
       .innerJoin(taskState, eq(taskState.taskId, task.id))
       .where(
         and(
-          inArray(task.boardId, sharedBoardIds),
-          inArray(task.projectId, sharedProjectIds),
+          inJsonArray(task.boardId, sharedBoardIds),
+          inJsonArray(task.projectId, sharedProjectIds),
           or(
             pendingProposal,
             sql`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id = ${task.id} AND f.decision IS NULL)`,
@@ -2567,7 +2568,9 @@ export async function recordEvent(
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   const artifactUrl = artifact(input.artifactUrl);
-  let image;
+  let image:
+    | Awaited<ReturnType<typeof import("../attachments/service.ts").validateRevisionImage>>
+    | undefined;
   if (input.revisionImage !== undefined) {
     if (reply?.reviewDecision !== "request_changes" || !bucket)
       bad("画像への書き込みは修正依頼のときだけ送信できます。");
@@ -2658,39 +2661,52 @@ export async function recordEvent(
         body: "承認を確認しました。",
       })
     : undefined;
-  const insert = db.insert(taskEvent).values({
-    nextUpdateMinutes: minutes,
-    id: eventId,
-    taskId: id,
-    sequence: autoResume ? current.version + 2 : current.version + 1,
-    kind,
-    occurredAt,
-    // A release can race the read above. Resolve the same authenticated
-    // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
-    agentId: kind === "claim"
-      ? assignedOnly
-        ? proxyGuard
-          ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
-          : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady})`
+  const ownerMutedSql = sql`EXISTS (
+    SELECT 1 FROM task t
+    JOIN board b ON b.id = t.board_id
+    JOIN project_member_preference p
+      ON p.project_id = t.project_id AND p.user_id = b.owner_id
+    WHERE t.id = ${id} AND t.board_id = ${targetBoardId}
+      AND (p.push_enabled = 0 OR p.push_updated_at > ${occurredAt.getTime()})
+  )`;
+  const buildInsert = (pushSnapshotGuard?: SQL) =>
+    db.insert(taskEvent).values({
+      nextUpdateMinutes: minutes,
+      id: eventId,
+      taskId: id,
+      sequence: autoResume ? current.version + 2 : current.version + 1,
+      kind,
+      occurredAt,
+      // A release can race the read above. Resolve the same authenticated
+      // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
+      agentId: kind === "claim"
+        ? assignedOnly
+          ? proxyGuard
+            ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
+            : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady})`
+          : proxyGuard
+            ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND ${stepStartReady} AND ${proxyGuard})`
+            : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady})`
         : proxyGuard
-          ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND ${stepStartReady} AND ${proxyGuard})`
-          : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady})`
-      : proxyGuard
-        ? sql`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} THEN ${effectiveAgentId} ELSE NULL END`
-        : effectiveAgentId,
-    userId: sharedReplyAccess
-      ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, "edit")} AND EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${sharedReplyAccess.boardId} AND t.project_id = ${sharedReplyAccess.projectId}) THEN ${sharedReplyAccess.ownerId} ELSE NULL END`
-      : actor.userId,
-    actedByUserId: sharedReplyAccess ? actor.userId : null,
-    questionId: replyQuestionId,
-    body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
-    structuredReport: reviewed
-      ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : structuredReport,
-    ...question,
-    permissionDecision: reply?.permissionDecision,
-    reviewDecision: reply?.reviewDecision,
-    artifactUrl: reviewed ? null : artifactUrl,
-  });
+          ? pushSnapshotGuard
+            ? sql`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} AND (${pushSnapshotGuard}) THEN ${effectiveAgentId} ELSE NULL END`
+            : sql`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} THEN ${effectiveAgentId} ELSE NULL END`
+          : pushSnapshotGuard
+            ? sql`CASE WHEN ${pushSnapshotGuard} THEN ${effectiveAgentId} ELSE NULL END`
+            : effectiveAgentId,
+      userId: sharedReplyAccess
+        ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, "edit")} AND EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${sharedReplyAccess.boardId} AND t.project_id = ${sharedReplyAccess.projectId}) THEN ${sharedReplyAccess.ownerId} ELSE NULL END`
+        : actor.userId,
+      actedByUserId: sharedReplyAccess ? actor.userId : null,
+      questionId: replyQuestionId,
+      body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
+      structuredReport: reviewed
+        ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : structuredReport,
+      ...question,
+      permissionDecision: reply?.permissionDecision,
+      reviewDecision: reply?.reviewDecision,
+      artifactUrl: reviewed ? null : artifactUrl,
+    });
   // schedule_step_next initially assigns the parent’s first claimant. Resolve
   // the override and step_start_at from the run's pinned revision in the same atomic batch.
   const assignStep = stepParent
@@ -2713,51 +2729,81 @@ export async function recordEvent(
     : undefined;
   // When the board owner muted push for this project, prevent the push_question
   // trigger from clobbering an unsent question push from another unmuted project.
-  const restoreMutedPush =
-    kind === "question" && current.projectId
-      ? (
-          await db
+  // Verify the mute state and subscription snapshot atomically inside INSERT and
+  // retry briefly if a concurrent push update or preference change raced us.
+  const runWrite = async (attempt: number) => {
+    const mutedSubRows =
+      kind === "question" && (current.projectId || attempt > 0)
+        ? await db
             .select({
               endpoint: pushSubscription.endpoint,
               eventId: pushSubscription.eventId,
               nextAt: pushSubscription.nextAt,
               attempts: pushSubscription.attempts,
             })
-            .from(pushSubscription)
-            .innerJoin(board, eq(board.ownerId, pushSubscription.userId))
+            .from(task)
+            .innerJoin(board, eq(board.id, task.boardId))
             .innerJoin(
               projectMemberPreference,
               and(
-                eq(projectMemberPreference.projectId, current.projectId),
+                eq(projectMemberPreference.projectId, task.projectId),
                 eq(projectMemberPreference.userId, board.ownerId),
               ),
             )
+            .leftJoin(pushSubscription, eq(pushSubscription.userId, board.ownerId))
             .where(
               and(
-                eq(board.id, targetBoardId),
+                eq(task.id, id),
+                eq(task.boardId, targetBoardId),
                 or(
                   eq(projectMemberPreference.pushEnabled, false),
                   gt(projectMemberPreference.pushUpdatedAt, occurredAt.getTime()),
                 ),
               ),
             )
-        ).map((prev) =>
-          db
-            .update(pushSubscription)
-            .set({
-              eventId: prev.eventId,
-              nextAt: prev.nextAt,
-              attempts: prev.attempts,
-            })
-            .where(
-              and(
-                eq(pushSubscription.endpoint, prev.endpoint),
-                eq(pushSubscription.eventId, eventId),
-              ),
-            ),
-        )
-      : [];
-  try {
+        : [];
+    const prevSubs = mutedSubRows.filter(
+      (
+        prev,
+      ): prev is {
+        endpoint: string;
+        eventId: string | null;
+        nextAt: number | null;
+        attempts: number;
+      } => prev.endpoint !== null && prev.attempts !== null,
+    );
+    const pushSnapshotGuard =
+      kind !== "question"
+        ? undefined
+        : mutedSubRows.length === 0
+          ? sql`NOT (${ownerMutedSql})`
+          : sql`(${ownerMutedSql}) AND (SELECT count(*) FROM push_subscription ps JOIN board b ON b.owner_id = ps.user_id WHERE b.id = ${targetBoardId}) = ${prevSubs.length}${
+              prevSubs.length
+                ? sql` AND ${sql.join(
+                    prevSubs.map(
+                      (prev) =>
+                        sql`EXISTS (SELECT 1 FROM push_subscription ps JOIN board b ON b.owner_id = ps.user_id WHERE b.id = ${targetBoardId} AND ps.endpoint = ${prev.endpoint} AND ps.event_id IS ${prev.eventId} AND ps.next_at IS ${prev.nextAt} AND ps.attempts IS ${prev.attempts})`,
+                    ),
+                    sql` AND `,
+                  )}`
+                : sql``
+            }`;
+    const insert = buildInsert(pushSnapshotGuard);
+    const restoreMutedPush = prevSubs.map((prev) =>
+      db
+        .update(pushSubscription)
+        .set({
+          eventId: prev.eventId,
+          nextAt: prev.nextAt,
+          attempts: prev.attempts,
+        })
+        .where(
+          and(
+            eq(pushSubscription.endpoint, prev.endpoint),
+            eq(pushSubscription.eventId, eventId),
+          ),
+        ),
+    );
     if (image) {
       await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
     } else if (resumeInsert && assignStep) {
@@ -2773,30 +2819,58 @@ export async function recordEvent(
     } else {
       await insert;
     }
-  } catch (error) {
-    if (sharedReplyAccess) {
-      const fresh = await resolveTaskAccess(db, actor, id);
-      if (!fresh) missing();
-      if (!canEditProjectTasks(fresh.role)) forbidden();
+  };
+  const maxAttempts = kind === "question" ? 3 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      await runWrite(attempt);
+      break;
+    } catch (error) {
+      if (sharedReplyAccess) {
+        const fresh = await resolveTaskAccess(db, actor, id);
+        if (!fresh) missing();
+        if (!canEditProjectTasks(fresh.role)) forbidden();
+      }
+      if (sharedAgentAccess) {
+        const fresh = await resolveAgentTaskAccess(db, actor, id);
+        if (!fresh) missing();
+        if (!canEditProjectTasks(fresh.role)) forbidden();
+        const [activeProxy] = await db
+          .select({ id: agent.id })
+          .from(agent)
+          .where(
+            and(
+              eq(agent.id, effectiveAgentId!),
+              eq(agent.boardId, sharedAgentAccess.boardId),
+              proxyGuard!,
+            ),
+          )
+          .limit(1);
+        if (!activeProxy) forbidden();
+      }
+      if (kind === "question" && attempt + 1 < maxAttempts) {
+        const [liveState] = await db
+          .select({
+            version: taskState.version,
+            status: taskState.status,
+            assigneeId: taskState.assigneeId,
+            paused: taskState.paused,
+          })
+          .from(taskState)
+          .where(eq(taskState.taskId, id))
+          .limit(1);
+        if (
+          liveState &&
+          liveState.version === current.version &&
+          liveState.assigneeId === effectiveAgentId &&
+          !liveState.paused &&
+          liveState.status === current.status
+        ) {
+          continue;
+        }
+      }
+      throw error;
     }
-    if (sharedAgentAccess) {
-      const fresh = await resolveAgentTaskAccess(db, actor, id);
-      if (!fresh) missing();
-      if (!canEditProjectTasks(fresh.role)) forbidden();
-      const [activeProxy] = await db
-        .select({ id: agent.id })
-        .from(agent)
-        .where(
-          and(
-            eq(agent.id, effectiveAgentId!),
-            eq(agent.boardId, sharedAgentAccess.boardId),
-            proxyGuard!,
-          ),
-        )
-        .limit(1);
-      if (!activeProxy) forbidden();
-    }
-    throw error;
   }
   return detail(db, actor, id);
 }

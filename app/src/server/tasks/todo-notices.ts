@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { instructionHookById, type InstructionHook } from "@taka/mcp/instruction-hooks";
 import { canEditProjectTasks, canManageProject } from "../../shared/sharing.ts";
@@ -8,7 +8,7 @@ import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
-import type { TaskDatabase } from "../db/queries.ts";
+import { inJsonArray, type TaskDatabase } from "../db/queries.ts";
 import {
   hydrateSharedProjects,
   listUserSharedProjectsQuery,
@@ -169,8 +169,8 @@ export function sharedTodoNoticeQueries(
         .innerJoin(task, and(eq(task.id, taskState.taskId), eq(task.boardId, taskState.boardId)))
         .where(
           and(
-            inArray(taskState.boardId, editBoardIds),
-            inArray(task.projectId, editProjectIds),
+            inJsonArray(taskState.boardId, editBoardIds),
+            inJsonArray(task.projectId, editProjectIds),
             stalledWork(now),
             isNotNull(taskState.latestEventId),
             sql`${stallAtExpr} >= ${from.getTime()}`,
@@ -181,7 +181,7 @@ export function sharedTodoNoticeQueries(
         .limit(maxNotices)
     : undefined;
   const reservation = alias(agent, "shared_todo_reservation");
-  const sharedBlockerScope = sql`b.task_id = ${task.id} AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE ${inArray(dependencyNotice.boardId, editBoardIds)} AND at >= ${from.getTime()} AND at <= ${now.getTime()})`;
+  const sharedBlockerScope = sql`b.task_id = ${task.id} AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE ${inJsonArray(dependencyNotice.boardId, editBoardIds)} AND at >= ${from.getTime()} AND at <= ${now.getTime()})`;
   const dependencies = editProjectIds.length
     ? db
         .select({
@@ -216,8 +216,8 @@ export function sharedTodoNoticeQueries(
         )
         .where(
           and(
-            inArray(dependencyNotice.boardId, editBoardIds),
-            inArray(task.projectId, editProjectIds),
+            inJsonArray(dependencyNotice.boardId, editBoardIds),
+            inJsonArray(task.projectId, editProjectIds),
             eq(taskState.status, "pending"),
             isNull(task.ownerCompletedAt),
             gte(dependencyNotice.at, from),
@@ -255,8 +255,8 @@ export function sharedTodoNoticeQueries(
         .leftJoin(project, and(eq(project.id, instructionLearningProposal.projectId), eq(project.boardId, instructionLearningProposal.boardId)))
         .where(
           and(
-            inArray(instructionLearningProposal.boardId, manageBoardIds),
-            inArray(instructionLearningProposal.projectId, manageProjectIds),
+            inJsonArray(instructionLearningProposal.boardId, manageBoardIds),
+            inJsonArray(instructionLearningProposal.projectId, manageProjectIds),
             or(
               eq(instructionLearningProposal.status, "pending"),
               and(
