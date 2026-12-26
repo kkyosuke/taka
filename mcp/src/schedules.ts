@@ -60,7 +60,10 @@ const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),
   depends_on: z.array(id).max(10).describe("完了を待つ通常タスクのID"),
   steps: z.array(z.string().trim().min(1).max(160)).max(20).describe("順番に作成する子タスクのタイトル"),
-});
+  step_agent_ids: z.array(id.nullable()).max(20).optional()
+    .describe("steps と同じ順の担当AI ID。null は親の初回担当。別AIの指定はWebの予定編集画面で行う"),
+}).refine(w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length);
+export type ScheduleWorkflow = z.infer<typeof workflow>;
 export const createScheduleSchema = z.strictObject({
   title,
   brief: briefSchema,

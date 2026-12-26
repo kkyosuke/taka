@@ -892,3 +892,43 @@ test("平日と複数曜日指定の生成・次回計算・正規化重複排�
     assert.throws(() => badInsert.run(workdays.id, ++ts, "b", "a", freq, 0, hour, isoDay, monthDay, mask));
   }
 });
+
+test("工程ごとの担当を改訂に固定し、未指定の工程だけ親の初回担当に戻す", async t => {
+  const { db, tasks } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const reviewer = { boardId: "b", agentId: "c" };
+  const workflow = { overlap: "parallel" as const, depends_on: [], steps: ["確認", "集計", "再確認"], step_agent_ids: ["c", null, "c"] };
+  const create = (ids: (string | null)[]) => manageSchedule(db, owner,
+    { ...input, agentId: "a", workflow: { ...workflow, step_agent_ids: ids } }, at(21.5));
+  for (const ids of [["c"], ["d",null,null], ["missing",null,null]])
+    await assert.rejects(create(ids), {status:400});
+  await assert.rejects(saveSchedule(db, actor, {...input, workflow}, at(21.5)), {status:403});
+  const plan = await create(workflow.step_agent_ids);
+  const [run] = (await tasks()).sort((x,y) => +x.scheduledAt! - +y.scheduledAt!);
+  await recordEvent(db, actor, run.id, "claim", {});
+  const step = async (title:string) => (await tasks()).find(x=>x.parentId===run.id && x.title===title)!;
+  const first = await step("確認");
+  assert.equal(first.assignedAgentId, "c");
+  await recordEvent(db, reviewer, first.id, "claim", {});
+  await recordEvent(db, reviewer, first.id, "complete", {version:1,message:"確認済み"});
+  const second = await step("集計");
+  assert.equal(second.assignedAgentId, "a");
+  await manageSchedule(db, owner, {schedule_id:plan.id,version:plan.version,
+    workflow:{...workflow,step_agent_ids:["a","a","a"]}},at(22.5));
+  await recordEvent(db, actor, second.id, "claim", {});
+  await recordEvent(db, actor, second.id, "complete", {version:1,message:"集計済み"});
+  assert.equal((await step("再確認")).assignedAgentId, "c");
+});
+
+test("指定AIが削除された場合は新しい工程を未割当にする", async t => {
+  const { db, tasks } = fixture(t);
+  const owner = { boardId:"b", userId:"u" };
+  const create = () => manageSchedule(db,owner,{...input,agentId:"a",
+    workflow:{overlap:"parallel",depends_on:[],steps:["検算"],step_agent_ids:["c"]}},at(21.5));
+  await create();
+  await manage(db, owner, ["agents","c"], "DELETE", {});
+  await assert.rejects(create(), {status:400});
+  const [run] = await tasks();
+  await recordEvent(db, actor, run.id, "claim", {});
+  assert.equal((await tasks()).find(x=>x.parentId===run.id)!.assignedAgentId,null);
+});

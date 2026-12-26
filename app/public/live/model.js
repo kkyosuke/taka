@@ -1878,7 +1878,7 @@ window.takaBoard = (() => {
             : ""}
         ${p.canEdit === false ? "" : `<button type="button" class="plan-edit icon-button" aria-label="予定を編集" title="予定を編集" data-edit-plan="${escapeHtml(p.id)}">${actionIcons.edit}</button>`}
         </div>
-        ${planPreview(p.workflow)}
+        ${planPreview(p.workflow, availableAgentsForProject(p.projectId))}
         ${body ? `<details class="plan-brief"${p.workflow?.steps.length ? "" : " open"}>
           <summary>${label}</summary>${body}</details>` : ""}
         <h2 class="plan-history">実行履歴</h2>

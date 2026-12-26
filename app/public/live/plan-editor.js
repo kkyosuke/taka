@@ -157,7 +157,7 @@ function editPlan(plan, seedRule) {
     <div class="plan-dependencies" hidden></div>
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
-      <small>上から順に、完了したら次へ進みます。</small>
+      <small>担当AIを指定。上から順に実行します。</small>
       <ol></ol>
       <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
@@ -168,7 +168,7 @@ function editPlan(plan, seedRule) {
   if (plan) f.enabled.value = plan.enabled?"yes":"no";
   for (const key of ["goal","work","done"]) if (f[key]) f[key].value = plan?.structuredBrief?.[key] ?? "";
   f.overlap.value = flow.overlap;
-  setupPlanSteps(form, flow.steps);
+  setupPlanSteps(form, flow, () => liveBoard.availableAgents(f.project.value).filter(a => !a.proxyProjectId), options);
   const stepsBox = form.querySelector(".plan-steps");
   const ownerHint = form.querySelector(".plan-owner-hint");
   function syncAssigneeMode() {
@@ -340,6 +340,8 @@ function editPlan(plan, seedRule) {
         : val
           ? { agentId: val }
           : {};
+    const human = isOwner || isMember || keepUnlistedHuman;
+    const targets = human ? [] : Array.from(form.querySelectorAll("[name=stepAgent]"), field => field.value || null);
     const change = {
       ...timing(),
       ...(plan ? { enabled: f.enabled.value === "yes" } : {}),
@@ -347,7 +349,8 @@ function editPlan(plan, seedRule) {
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        steps:(isOwner || isMember || keepUnlistedHuman) ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
+        ...(targets.some(Boolean) && {step_agent_ids:targets}),
+        steps:human ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
     };
     button.disabled = true;
     try {
@@ -363,7 +366,7 @@ function editPlan(plan, seedRule) {
   };
 }
 
-function setupPlanSteps(form, steps) {
+function setupPlanSteps(form, flow, availableAgents, options) {
   const list = form.querySelector(".plan-steps ol");
   const add = form.querySelector("[data-add-step]");
   const dialog = form.closest("dialog");
@@ -377,6 +380,7 @@ function setupPlanSteps(form, steps) {
     rows.forEach((row, i) => {
       const label = `子タスク ${i+1}`;
       row.querySelector("input").setAttribute("aria-label",label);
+      row.querySelector('[role="combobox"]').setAttribute("aria-label", label + "の担当");
       const handle = row.querySelector(".step-handle");
       handle.disabled = rows.length < 2;
       handle.setAttribute("aria-label", label + "を並べ替え");
@@ -384,7 +388,21 @@ function setupPlanSteps(form, steps) {
     });
   }
 
-  function appendStep(value) {
+  function agentOptions(target) {
+    const agents = availableAgents();
+    const choices = [{id:"", name:"親タスクの担当を継承"}, ...agents];
+    if (target && !agents.some(a => a.id === target))
+      choices.push({id:target, name:"削除済みのAI（変更してください）"});
+    return options(choices, [target]);
+  }
+  form.elements.project.addEventListener("change", () => {
+    for (const field of list.querySelectorAll("[name=stepAgent]")) {
+      field.innerHTML = agentOptions(field.value);
+      field.refreshChoice?.();
+      field.syncChoice?.();
+    }
+  });
+  function appendStep(value, target = "") {
     const row = document.createElement("li");
     row.innerHTML = `<button type="button" class="step-handle" title="ドラッグまたは上下キーで並べ替え" aria-keyshortcuts="ArrowUp ArrowDown">
         <svg width="20" height="24" fill="currentColor" aria-hidden="true">
@@ -393,7 +411,10 @@ function setupPlanSteps(form, steps) {
           <circle cx="6" cy="19" r="2"/><circle cx="14" cy="19" r="2"/>
         </svg>
       </button>
-      <input name="step" required maxlength="160" placeholder="作業名">
+      <div class="step-fields">
+        <input name="step" required maxlength="160" placeholder="作業名">
+        <select name="stepAgent" aria-label="担当">${agentOptions(target)}</select>
+      </div>
       <button type="button" data-remove title="削除">×</button>`;
     const field = row.querySelector("input");
     field.value = value;
@@ -406,6 +427,7 @@ function setupPlanSteps(form, steps) {
       (focus?.querySelector("input") || add).focus();
     };
     list.append(row);
+    mountBoardChoices(row);
     return field;
   }
 
@@ -501,6 +523,6 @@ function setupPlanSteps(form, steps) {
     refreshSteps();
     input.focus();
   };
-  steps.forEach(appendStep);
+  flow.steps.forEach((title, i) => appendStep(title, flow.step_agent_ids?.[i] ?? ""));
   refreshSteps();
 }

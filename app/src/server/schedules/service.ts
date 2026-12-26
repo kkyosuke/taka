@@ -679,7 +679,21 @@ export async function saveSchedule(
   const effectiveWorkflow = input.workflow ?? prior?.workflow ?? null;
   if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)
     bad("自分担当の定期タスクでは子タスクの実行順は設定できません。");
+  let stepGuard: SQL | undefined;
   if (input.workflow) {
+    const ids = [...new Set(input.workflow.step_agent_ids?.filter((id): id is string => id !== null))];
+    // Only a human editor can delegate work to other agents. An agent can still
+    // change timing, but cannot replace a delegated workflow via an old client.
+    if (effectiveAgentId && (ids.some(id => id !== effectiveAgentId) ||
+      prior?.workflow?.step_agent_ids?.some(id => id && id !== effectiveAgentId))) forbidden();
+    if (ids.length) {
+      const eligible = db.select({ id: agent.id }).from(agent).where(and(
+        eq(agent.boardId, boardId), inArray(agent.id, ids), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
+      ));
+      const active = await eligible;
+      stepGuard = sql`(SELECT count(*) FROM (${eligible})) = ${ids.length}`;
+      if (active.length !== ids.length) bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+    }
     const prerequisites = [...new Set(input.workflow.depends_on)];
     if (prerequisites.length) {
       const found = await db.select({ id: task.id }).from(task).where(and(
@@ -747,10 +761,7 @@ export async function saveSchedule(
       : override?.assigneeKind === "agent" && override.agentGuardSql
         ? override.agentGuardSql
         : undefined;
-  const writeGuard =
-    sharedGuard && assigneeGuard
-      ? sql`${sharedGuard} AND ${assigneeGuard}`
-      : (sharedGuard ?? assigneeGuard);
+  const writeGuard = and(sharedGuard, assigneeGuard, stepGuard);
   // Recheck the version (and live shared edit role / assignable member / proxy agent) inside the batch.
   // On mismatch the append-only trigger or NOT NULL constraint rolls back the revision and all its children.
   const append = db.insert(scheduleRevision).values({

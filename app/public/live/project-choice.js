@@ -273,6 +273,8 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     }
     if (/^#[0-9a-f]{6}$/i.test(project.color ?? "")) target.style.setProperty("--ask-project-color", project.color);
     const folder = picker.querySelector("template").content.cloneNode(true);
+    if (select?.name === "stepAgent" && !project.id)
+      folder.querySelector("path").setAttribute("d", "M8 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 8v5a4 4 0 0 0 4 4h12m-5-5 5 5-5 5");
     const url = project.defaults?.icon;
     if (typeof url !== "string" || !/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(url)) {
       target.append(folder);
@@ -316,6 +318,7 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     if (select) {
       trigger.disabled = select.disabled || !items.length;
       trigger.dataset.value = select.value;
+      if (select.name === "stepAgent") trigger.title = item.name;
       trigger.setAttribute("aria-required", String(select.required));
     }
     [...list.children].forEach((option,i) => option.setAttribute("aria-selected",
