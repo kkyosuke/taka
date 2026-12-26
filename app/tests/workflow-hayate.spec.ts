@@ -39,7 +39,8 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await dataInfo.focus();
   await page.keyboard.press("Enter");
   await expect(dataPanel).toBeVisible();
-  await expect(dataPanel).toContainText("Gemini（Google）");
+  await expect(dataPanel).toContainText("相棒 AI での回答生成のために送信します");
+  await expect(dataPanel).not.toContainText(/Gemini|Cloudflare/i);
   await expect(dataPanel).toContainText("今回の添付画像（書き込みを含む）");
   expect(sent).toEqual([]);
   await field.focus();
@@ -382,7 +383,8 @@ test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を�
   for (const input of ["こんにちは！","存在しない資料を探して","通知を改善して"]) {
     await field.fill(input);
     await field.press("Control+Enter");
-    await expect(dialog.locator(".hayate-answer")).toContainText("今はGeminiに接続できません");
+    await expect(dialog.locator(".hayate-answer")).toContainText("今は相棒 AI に接続できません");
+    await expect(dialog.locator(".hayate-answer")).not.toContainText(/Gemini/i);
     await expect(dialog.locator("[data-gemini],.hayate-task-confirm")).toHaveCount(0);
     await expect(field).toHaveValue(input);
   }
