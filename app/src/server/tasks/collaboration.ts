@@ -5,6 +5,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
 import { proposal, template, workChange } from "../db/schema/collaboration.ts";
 import { priorities } from "@taka/mcp/task-values";
+import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskState } from "../db/schema/task.ts";
 import {
   projectAccessExistsSql,
@@ -142,9 +143,18 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
     if (!resolvedTarget || resolvedTarget.agentId === state.assigneeId) conflict();
   }
   const nextAgentId = kind === "handoff" ? resolvedTarget!.agentId : state.assigneeId;
+  const clearStalledRead = db
+    .delete(userTodoNoticeRead)
+    .where(
+      and(
+        eq(userTodoNoticeRead.taskId, id),
+        eq(userTodoNoticeRead.kind, "stalled"),
+        sql`changes() = 1`,
+      ),
+    );
   if (shared || resolvedTarget?.isProxy) {
     const changeId = randomUUID();
-    const [inserted] = await db
+    const insertChange = db
       .insert(workChange)
       .select(
         db
@@ -165,13 +175,17 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
             and(
               current(taskAccess.boardId, id, version),
               shared
-                ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit")
+                ? and(
+                    sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${taskAccess.boardId} AND t.project_id = ${taskAccess.projectId!})`,
+                    projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+                  )
                 : undefined,
               resolvedTarget?.guardSql,
             ),
           ),
       )
       .returning({ id: workChange.id });
+    const [[inserted]] = await db.batch([insertChange, clearStalledRead]);
     if (!inserted) {
       if (shared) {
         const fresh = await resolveTaskAccess(db, actor, id);
@@ -180,7 +194,7 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
       conflict();
     }
   } else {
-    await db.insert(workChange).values({
+    const insertChange = db.insert(workChange).values({
       id: randomUUID(),
       taskId: id,
       sequence: state.version + 1,
@@ -191,6 +205,7 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
       note,
       occurredAt: new Date(),
     });
+    await db.batch([insertChange, clearStalledRead]);
   }
   return { kind, version: state.version + 1 };
 }
@@ -278,6 +293,9 @@ export async function proposeWork(db: TaskDatabase, actor: Actor, id: string, dr
           and(
             current(targetBoardId, id, draft.version),
             eq(taskState.assigneeId, effectiveAgentId),
+            proxyGuard
+              ? sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${targetBoardId} AND t.project_id = ${targetProjectId!})`
+              : undefined,
             proxyGuard,
             targetGuard,
           ),
@@ -311,7 +329,7 @@ export async function decideWork(
   const shared = taskAccess.boardId !== actor.boardId;
   const scope = and(eq(proposal.taskId, id), eq(proposal.id, proposalId));
   const projection = { id: proposal.id, decision: proposal.decision };
-  const [result] = await db
+  const updateProposal = db
     .update(proposal)
     .set({
       decision,
@@ -329,10 +347,25 @@ export async function decideWork(
             .from(taskState)
             .where(current(taskAccess.boardId, id, input.version)),
         ),
-        shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit") : undefined,
+        shared
+          ? and(
+              sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${taskAccess.boardId} AND t.project_id = ${taskAccess.projectId!})`,
+              projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+            )
+          : undefined,
       ),
     )
     .returning(projection);
+  const clearStalledRead = db
+    .delete(userTodoNoticeRead)
+    .where(
+      and(
+        eq(userTodoNoticeRead.taskId, id),
+        eq(userTodoNoticeRead.kind, "stalled"),
+        sql`changes() = 1`,
+      ),
+    );
+  const [[result]] = await db.batch([updateProposal, clearStalledRead]);
   if (result) return result;
   if (shared) {
     const fresh = await resolveTaskAccess(db, actor, id);

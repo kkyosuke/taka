@@ -67,6 +67,7 @@ import {
   resolveProjectAccess,
   resolveTaskAccess,
   resolveUserDisplayNames,
+  sharedAgentProjectExistsSql,
   type AgentSharedProjectAccess,
   type AgentTaskAccess,
   type AssignableProjectAgent,
@@ -133,7 +134,10 @@ export function listTasksQuery(
     taskFilters(params, actor);
   const reservedAgent = alias(agent, "reserved_agent");
   const scopeFilter = sharedScope
-    ? and(inArray(task.boardId, sharedScope.boardIds), inArray(task.projectId, sharedScope.projectIds))!
+    ? and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify(sharedScope.boardIds)}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(sharedScope.projectIds)}))`,
+      )!
     : eq(task.boardId, actor.boardId);
   const agentShared = actor.agentId ? sharedScope?.agentScope : undefined;
   const candidateScope = and(
@@ -146,49 +150,24 @@ export function listTasksQuery(
         )
       : undefined,
   );
+  const sharedEditScope = agentShared?.editProjects.length
+    ? and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify([...new Set(agentShared.editProjects.map((p) => p.boardId))])}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(agentShared.editProjects.map((p) => p.projectId))}))`,
+        id ? eq(task.id, id) : undefined,
+      )
+    : undefined;
   const eligible = agentShared
-    ? agentShared.editProjects.length
-      ? or(
-          ...agentShared.editProjects.map((p) =>
-            and(
-              readyCandidate(
-                now,
-                and(
-                  eq(task.boardId, p.boardId),
-                  eq(task.projectId, p.projectId),
-                  id ? eq(task.id, id) : undefined,
-                  assigned
-                    ? eq(task.assignedAgentId, p.proxyAgentId)
-                    : or(isNull(task.assignedAgentId), eq(task.assignedAgentId, p.proxyAgentId)),
-                ),
-              ),
-              assigned
-                ? proxyAgentActiveSql(
-                    p.proxyAgentId,
-                    p.boardId,
-                    p.projectId,
-                    agentShared.ownerUserId,
-                    agentShared.sourceAgentId,
-                    "edit",
-                  )
-                : or(
-                    and(
-                      isNull(task.assignedAgentId),
-                      projectAccessExistsSql(agentShared.ownerUserId, p.boardId, p.projectId, "edit"),
-                    ),
-                    and(
-                      eq(task.assignedAgentId, p.proxyAgentId),
-                      proxyAgentActiveSql(
-                        p.proxyAgentId,
-                        p.boardId,
-                        p.projectId,
-                        agentShared.ownerUserId,
-                        agentShared.sourceAgentId,
-                        "edit",
-                      ),
-                    ),
-                  ),
-            ),
+    ? sharedEditScope
+      ? and(
+          readyCandidate(now, sharedEditScope),
+          sharedAgentProjectExistsSql(
+            agentShared.ownerUserId,
+            agentShared.sourceAgentId,
+            task.boardId,
+            task.projectId,
+            task.assignedAgentId,
+            !assigned,
           ),
         )
       : sql`0 = 1`
@@ -196,22 +175,15 @@ export function listTasksQuery(
   const mineFilter =
     mine && actor.agentId
       ? agentShared
-        ? agentShared.editProjects.length
-          ? or(
-              ...agentShared.editProjects.map((p) =>
-                and(
-                  eq(task.boardId, p.boardId),
-                  eq(task.projectId, p.projectId),
-                  eq(taskState.assigneeId, p.proxyAgentId),
-                  proxyAgentActiveSql(
-                    p.proxyAgentId,
-                    p.boardId,
-                    p.projectId,
-                    agentShared.ownerUserId,
-                    agentShared.sourceAgentId,
-                    "edit",
-                  ),
-                ),
+        ? sharedEditScope
+          ? and(
+              sharedEditScope,
+              sharedAgentProjectExistsSql(
+                agentShared.ownerUserId,
+                agentShared.sourceAgentId,
+                task.boardId,
+                task.projectId,
+                sql`${taskState.assigneeId}`,
               ),
             )
           : sql`0 = 1`
@@ -219,25 +191,18 @@ export function listTasksQuery(
       : undefined;
   const awaitingFilter = awaiting
     ? agentShared
-      ? agentShared.editProjects.length
-        ? or(
-            ...agentShared.editProjects.map((p) =>
-              and(
-                eq(task.boardId, p.boardId),
-                eq(task.projectId, p.projectId),
-                eq(taskState.boardId, p.boardId),
-                eq(taskState.assigneeId, p.proxyAgentId),
-                eq(taskState.status, "waiting_for_input"),
-                eq(taskState.latestKind, "reply"),
-                proxyAgentActiveSql(
-                  p.proxyAgentId,
-                  p.boardId,
-                  p.projectId,
-                  agentShared.ownerUserId,
-                  agentShared.sourceAgentId,
-                  "edit",
-                ),
-              ),
+      ? sharedEditScope
+        ? and(
+            sharedEditScope,
+            eq(taskState.boardId, task.boardId),
+            eq(taskState.status, "waiting_for_input"),
+            eq(taskState.latestKind, "reply"),
+            sharedAgentProjectExistsSql(
+              agentShared.ownerUserId,
+              agentShared.sourceAgentId,
+              task.boardId,
+              task.projectId,
+              sql`${taskState.assigneeId}`,
             ),
           )
         : sql`0 = 1`
@@ -280,11 +245,11 @@ export function listTasksQuery(
           ? or(
               eq(taskState.assigneeId, assignee),
               and(eq(effectiveStatus, "pending"), eq(task.assignedToOwner, false), eq(task.assignedAgentId, assignee)),
-              inArray(taskState.assigneeId, agentShared.editProjects.map((p) => p.proxyAgentId)),
+              sql`${taskState.assigneeId} IN (SELECT value FROM json_each(${JSON.stringify(agentShared.editProjects.map((p) => p.proxyAgentId))}))`,
               and(
                 eq(effectiveStatus, "pending"),
                 eq(task.assignedToOwner, false),
-                inArray(task.assignedAgentId, agentShared.editProjects.map((p) => p.proxyAgentId)),
+                sql`${task.assignedAgentId} IN (SELECT value FROM json_each(${JSON.stringify(agentShared.editProjects.map((p) => p.proxyAgentId))}))`,
               ),
             )
           : or(
@@ -449,12 +414,26 @@ function maskSharedRowLinks<T extends ListedTaskRow>(
   const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));
   const visibleBlockedBy = (item.blockedBy as string[]).filter((depId: string) => sameProjectIds.has(depId));
   const hasPrivateBlocker = visibleBlockedBy.length < (item.blockedBy as string[]).length;
+  const rawWorkflow =
+    "runWorkflow" in item && item.runWorkflow && typeof item.runWorkflow === "object"
+      ? (item.runWorkflow as { depends_on?: unknown; [key: string]: unknown })
+      : null;
+  const runWorkflow =
+    rawWorkflow && Array.isArray(rawWorkflow.depends_on)
+      ? {
+          ...rawWorkflow,
+          depends_on: rawWorkflow.depends_on.filter(
+            (depId): depId is string => typeof depId === "string" && sameProjectIds.has(depId),
+          ),
+        }
+      : undefined;
   return {
     ...item,
     parentId,
     retryOf,
     dependencyIds,
     blockedBy: visibleBlockedBy,
+    ...(runWorkflow !== undefined ? { runWorkflow } : {}),
     ...(hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
   };
 }
@@ -677,6 +656,7 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
   let sharedProjectId: string | undefined;
   let sharedRole: ProjectAccessRole | undefined;
   let sharedOwnerId: string | undefined;
+  let sharedMemberUserId: string | undefined;
   let agentProxyIds: Map<string, string> | undefined;
   let [raw] = await listTasksQuery(db, actor, new URLSearchParams(), id, false, true, now);
   if (!raw && actor.userId) {
@@ -704,6 +684,7 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
       sharedProjectId = agentAccess.projectId;
       sharedRole = agentAccess.role;
       sharedOwnerId = agentAccess.ownerId;
+      sharedMemberUserId = agentAccess.memberUserId;
       agentProxyIds = new Map([[agentAccess.projectId, agentAccess.effectiveAgentId]]);
       [raw] = await listTasksQuery(
         db,
@@ -726,9 +707,18 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
     hasPrivateBlocker?: boolean;
   } = raw;
   if (sharedProjectId) {
+    const rawWorkflowDeps =
+      "runWorkflow" in raw &&
+      raw.runWorkflow &&
+      typeof raw.runWorkflow === "object" &&
+      Array.isArray((raw.runWorkflow as { depends_on?: unknown }).depends_on)
+        ? ((raw.runWorkflow as { depends_on: unknown[] }).depends_on.filter(
+            (dep): dep is string => typeof dep === "string",
+          ))
+        : [];
     const refIds = [
       ...new Set(
-        [raw.parentId, raw.retryOf, ...raw.dependencyIds, ...raw.blockedBy].filter(
+        [raw.parentId, raw.retryOf, ...raw.dependencyIds, ...raw.blockedBy, ...rawWorkflowDeps].filter(
           (ref): ref is string => Boolean(ref),
         ),
       ),
@@ -742,7 +732,7 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
           and(
             eq(task.boardId, effectiveActor.boardId),
             eq(task.projectId, sharedProjectId),
-            inArray(task.id, refIds),
+            sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(refIds)}))`,
           ),
         );
       sameProjectIds = new Set([raw.id, ...visibleRefs.map((r) => r.id)]);
@@ -785,6 +775,18 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
     .leftJoin(taskAttachment, and(
       eq(taskAttachment.id, revisionImage.attachmentId),
       attachmentScope(effectiveActor, id),
+      actor.agentId && sharedProjectId
+        ? sharedRole && canEditProjectTasks(sharedRole) && sharedMemberUserId
+          ? proxyAgentActiveSql(
+              effectiveActor.agentId!,
+              effectiveActor.boardId,
+              sharedProjectId,
+              sharedMemberUserId,
+              actor.agentId,
+              "edit",
+            )
+          : sql`0`
+        : undefined,
     ))
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
@@ -1533,7 +1535,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
         proxyProjectId: row.proxyProjectId,
         proxyUserId: row.proxyUserId,
         ownerName: row.proxyUserId ? (knownNames.get(row.proxyUserId) ?? null) : null,
-        disabled: row.disabledAt !== null,
+        disabled: row.disabledAt !== null || !row.active,
       });
     }
   }
@@ -1564,14 +1566,28 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor, now = new Da
     knownNames,
     sharedOwnerNames,
   );
+  const sharedBoardByProject = new Map(sharedAccess.map((s) => [s.projectId, s.boardId]));
   return {
     tasks,
     boardId,
     currentUserId: actor.userId,
     snoozed,
     readyPrerequisites: readyPrerequisites(
-      tasks,
-      [...agents, ...sharedAgents.filter((a) => !a.disabled)],
+      tasks.map((t) => ({
+        ...t,
+        boardId: t.sharedProject && t.projectId ? (sharedBoardByProject.get(t.projectId) ?? boardId) : boardId,
+      })),
+      [
+        ...agents.map((a) => ({ id: a.id, name: a.name, boardId, proxyProjectId: null })),
+        ...sharedAgents
+          .filter((a) => !a.disabled)
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            boardId: a.boardId,
+            proxyProjectId: a.proxyProjectId ?? null,
+          })),
+      ],
       now,
     ),
     agents: agents.map((a) => {
@@ -1657,6 +1673,7 @@ export async function pendingTodoBadgeCount(
     .select({ n: count() })
     .from(task)
     .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
     .where(
       and(
         eq(task.boardId, boardId),
@@ -1725,6 +1742,7 @@ export async function pendingTodoBadgeCount(
       .select({ n: count() })
       .from(task)
       .innerJoin(taskState, eq(taskState.taskId, task.id))
+      .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
       .where(
         and(
           inArray(task.boardId, sharedBoardIds),
@@ -1757,6 +1775,23 @@ export async function pendingTodoBadgeCount(
     total += (sq?.n ?? 0) + (sm?.n ?? 0) + (sd?.n ?? 0);
   }
   return total;
+}
+
+function movedProjectAssigneeUpdate(targetBoardId: string, nextProjectId: string | null) {
+  const clearMovedMember = sql`${task.assignedToOwner} = 1 AND ${task.assignedUserId} IS NOT NULL AND NOT ${assignableMemberExistsSql(sql`${task.assignedUserId}`, targetBoardId, nextProjectId)}`;
+  const clearMovedProxyAgent = sql`${task.assignedToOwner} = 0 AND ${task.assignedAgentId} IS NOT NULL AND EXISTS (
+          SELECT 1 FROM agent a
+          WHERE a.id = ${task.assignedAgentId}
+            AND a.board_id = ${targetBoardId}
+            AND a.source_agent_id IS NOT NULL
+            AND a.proxy_project_id IS NOT ${nextProjectId}
+        )`;
+  return {
+    assignedToOwner: sql<boolean>`CASE WHEN ${clearMovedMember} THEN 0 ELSE ${task.assignedToOwner} END`,
+    assignedUserId: sql<string | null>`CASE WHEN ${clearMovedMember} THEN NULL ELSE ${task.assignedUserId} END`,
+    assignedAgentId: sql<string | null>`CASE WHEN (${clearMovedMember}) OR (${clearMovedProxyAgent}) THEN NULL ELSE ${task.assignedAgentId} END`,
+    assignmentVersion: sql<number>`CASE WHEN (${clearMovedMember}) OR (${clearMovedProxyAgent}) THEN ${task.assignmentVersion} + 1 ELSE ${task.assignmentVersion} END`,
+  };
 }
 
 const planFields = ["priority", "dueOn", "parentId", "dependencyIds"];
@@ -1881,6 +1916,8 @@ export async function writeTask(
     ("parentId" in attrs || "dependencyIds" in attrs)
   )
     conflict();
+  if ("parentId" in attrs && attrs.parentId !== null && current.assignedToOwner)
+    bad("自分担当のタスクはサブタスクにできません。");
   const proxyGuard = sharedAccess
     ? proxyAgentActiveSql(
         effectiveAgentId,
@@ -1891,13 +1928,22 @@ export async function writeTask(
         "edit",
       )
     : undefined;
+  const moveCleanup =
+    !sharedAccess && "projectId" in attrs
+      ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
+      : undefined;
   const [updated] = await db
     .update(task)
-    .set(attrs)
+    .set({
+      ...attrs,
+      ...moveCleanup,
+    })
     .where(
       and(
         eq(task.boardId, targetBoardId),
         eq(task.id, id),
+        isNull(task.ownerCompletedAt),
+        attrs.parentId ? eq(task.assignedToOwner, false) : undefined,
         sharedAccess ? eq(task.projectId, sharedAccess.projectId!) : undefined,
         proxyGuard,
         sql`(SELECT version FROM task_state WHERE task_id = ${task.id}) = ${current.version}`,
@@ -1977,7 +2023,7 @@ export async function loadAccessibleTask(
         and(
           eq(task.boardId, taskAccess.boardId),
           eq(task.projectId, taskAccess.projectId),
-          inArray(task.id, refIds),
+          sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(refIds)}))`,
         ),
       );
     sameProjectIds = new Set([raw.id, ...visibleRefs.map((r) => r.id)]);
@@ -2322,6 +2368,12 @@ export async function recordEvent(
       .where(sql`${taskEvent.id} = (${autoResume ? pendingApprovedResult : approvedResult})`).limit(1)).length)
     throw new TaskError(409, "現在の成果を確認依頼し、所有者の承認後に完了してください。");
   const question = kind === "question" ? questionFields(input) : undefined;
+  let replyQuestionId: string | null = null;
+  if (kind === "reply") {
+    if (current.status !== "waiting_for_input" || current.latestKind !== "question") conflict();
+    replyQuestionId = value(input.questionId, 128);
+    if (replyQuestionId !== current.latestEventId) conflict();
+  }
   const reply = kind === "reply" ? replyFields(input, current.questionType) : undefined;
   if (input.report !== undefined && input.message !== undefined)
     bad("message と report はどちらか一方を指定してください。");
@@ -2433,6 +2485,9 @@ export async function recordEvent(
     }
   }
   const stepStartReady = sql`(step_start_at IS NULL OR step_start_at <= ${occurredAt.getTime()})`;
+  const sharedTaskMatch = sharedAgentAccess
+    ? sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${targetBoardId} AND t.project_id = ${sharedAgentAccess.projectId!})`
+    : undefined;
   const resumeInsert = autoResume
     ? db.insert(taskEvent).values({
         id: randomUUID(),
@@ -2441,7 +2496,7 @@ export async function recordEvent(
         kind: "resume",
         occurredAt,
         agentId: proxyGuard
-          ? sql<string | null>`CASE WHEN ${proxyGuard} THEN ${effectiveAgentId} ELSE NULL END`
+          ? sql<string | null>`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} THEN ${effectiveAgentId} ELSE NULL END`
           : effectiveAgentId,
         userId: null,
         questionId: null,
@@ -2460,19 +2515,19 @@ export async function recordEvent(
     agentId: kind === "claim"
       ? assignedOnly
         ? proxyGuard
-          ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
+          ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
           : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady})`
         : proxyGuard
-          ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady} AND ${proxyGuard})`
+          ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND ${stepStartReady} AND ${proxyGuard})`
           : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady})`
       : proxyGuard
-        ? sql`CASE WHEN ${proxyGuard} THEN ${effectiveAgentId} ELSE NULL END`
+        ? sql`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} THEN ${effectiveAgentId} ELSE NULL END`
         : effectiveAgentId,
     userId: sharedReplyAccess
-      ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, "edit")} THEN ${sharedReplyAccess.ownerId} ELSE NULL END`
+      ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, "edit")} AND EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${sharedReplyAccess.boardId} AND t.project_id = ${sharedReplyAccess.projectId}) THEN ${sharedReplyAccess.ownerId} ELSE NULL END`
       : actor.userId,
     actedByUserId: sharedReplyAccess ? actor.userId : null,
-    questionId: kind === "reply" ? value(input.questionId, 128) : null,
+    questionId: replyQuestionId,
     body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
     structuredReport: reviewed
       ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : structuredReport,
@@ -2624,7 +2679,7 @@ async function taskFields(
             and(
               eq(task.boardId, actor.boardId),
               eq(task.projectId, sharedProjectId),
-              inArray(task.id, depIds),
+              sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(depIds)}))`,
             ),
           )
       : db
@@ -2633,7 +2688,7 @@ async function taskFields(
           .where(
             and(
               eq(task.boardId, actor.boardId),
-              inArray(task.id, depIds),
+              sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(depIds)}))`,
               eq(task.assignedToOwner, true),
             ),
           )
@@ -2923,32 +2978,19 @@ export async function saveRequest(
     !Object.keys(attrs).length
   )
     bad();
-  const clearMovedMember =
+  const moveCleanup =
     "projectId" in attrs
-      ? sql`${task.assignedToOwner} = 1 AND ${task.assignedUserId} IS NOT NULL AND NOT ${assignableMemberExistsSql(sql`${task.assignedUserId}`, targetBoardId, attrs.projectId ?? null)}`
-      : null;
-  const clearMovedProxyAgent =
-    "projectId" in attrs
-      ? sql`${task.assignedToOwner} = 0 AND ${task.assignedAgentId} IS NOT NULL AND EXISTS (
-          SELECT 1 FROM agent a
-          WHERE a.id = ${task.assignedAgentId}
-            AND a.board_id = ${targetBoardId}
-            AND a.source_agent_id IS NOT NULL
-            AND a.proxy_project_id IS NOT ${attrs.projectId ?? null}
-        )`
+      ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
       : null;
   const [updated] = await db
     .update(task)
     .set({
       ...attrs,
       hayateUntil: null,
-      ...(clearMovedMember && clearMovedProxyAgent
+      ...(moveCleanup
         ? {
             quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
-            assignedToOwner: sql<boolean>`CASE WHEN ${clearMovedMember} THEN 0 ELSE ${task.assignedToOwner} END`,
-            assignedUserId: sql<string | null>`CASE WHEN ${clearMovedMember} THEN NULL ELSE ${task.assignedUserId} END`,
-            assignedAgentId: sql<string | null>`CASE WHEN (${clearMovedMember}) OR (${clearMovedProxyAgent}) THEN NULL ELSE ${task.assignedAgentId} END`,
-            assignmentVersion: sql<number>`CASE WHEN (${clearMovedMember}) OR (${clearMovedProxyAgent}) THEN ${task.assignmentVersion} + 1 ELSE ${task.assignmentVersion} END`,
+            ...moveCleanup,
           }
         : {}),
       requestUpdatedAt: new Date(Math.max(Date.now(), version + 1)),

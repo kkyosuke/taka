@@ -1060,6 +1060,56 @@ export function proxyRowValidSql(agentAlias: string, boardIdExpr: SQL, projectId
   ))`;
 }
 
+// O(1)-parameter correlated guard checking that `(boardIdExpr, projectIdExpr)` is an active
+// editable shared project for `(memberUserId, sourceAgentId)`. When `proxyCol` is provided,
+// also checks that `proxyCol` is the active proxy agent row (or NULL when `allowUnassigned` is true).
+export function sharedAgentProjectExistsSql(
+  memberUserId: string,
+  sourceAgentId: string,
+  boardIdExpr: SQL | typeof task.boardId,
+  projectIdExpr: SQL | typeof task.projectId,
+  proxyCol?: SQL | typeof task.assignedAgentId,
+  allowUnassigned = false,
+): SQL {
+  const proxyClause = proxyCol
+    ? allowUnassigned
+      ? sql`AND (${proxyCol} IS NULL OR EXISTS (
+          SELECT 1 FROM agent pa
+          WHERE pa.id = ${proxyCol}
+            AND pa.board_id = p.board_id
+            AND pa.source_agent_id = sa.id
+            AND pa.proxy_project_id = p.id
+            AND pa.proxy_user_id = pm.user_id
+            AND pa.disabled_at IS NULL
+        ))`
+      : sql`AND EXISTS (
+          SELECT 1 FROM agent pa
+          WHERE pa.id = ${proxyCol}
+            AND pa.board_id = p.board_id
+            AND pa.source_agent_id = sa.id
+            AND pa.proxy_project_id = p.id
+            AND pa.proxy_user_id = pm.user_id
+            AND pa.disabled_at IS NULL
+        )`
+    : sql``;
+  return sql`EXISTS (
+    SELECT 1 FROM project p
+    JOIN board b ON b.id = p.board_id
+    JOIN project_member pm ON pm.project_id = p.id AND pm.board_id = p.board_id
+    JOIN agent sa ON sa.id = ${sourceAgentId} AND sa.source_agent_id IS NULL AND sa.disabled_at IS NULL
+    JOIN board sb ON sb.id = sa.board_id AND sb.owner_id = pm.user_id
+    WHERE p.id = ${projectIdExpr}
+      AND p.board_id = ${boardIdExpr}
+      AND p.archived_at IS NULL
+      AND b.owner_id <> pm.user_id
+      AND pm.user_id = ${memberUserId}
+      AND pm.role IN ('admin', 'editor')
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = b.owner_id)
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = pm.user_id)
+      ${proxyClause}
+  )`;
+}
+
 // Helper for checking whether a referenced agent row is a proxy agent on `boardId`.
 export function proxyAgentsForBoardsQuery(db: TaskDatabase, boardIds: readonly string[]) {
   return db
@@ -1071,6 +1121,7 @@ export function proxyAgentsForBoardsQuery(db: TaskDatabase, boardIds: readonly s
       disabledAt: agent.disabledAt,
       proxyProjectId: agent.proxyProjectId,
       proxyUserId: agent.proxyUserId,
+      active: sql<number>`CASE WHEN ${proxyRowValidSql("agent", sql`agent.board_id`, sql`agent.proxy_project_id`)} THEN 1 ELSE 0 END`.as("proxy_active"),
     })
     .from(agent)
     .where(and(inArray(agent.boardId, [...boardIds]), isNotNull(agent.sourceAgentId)))

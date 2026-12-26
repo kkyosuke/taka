@@ -21,7 +21,7 @@ export default {
     ["service", "if (\"projectId\" in input && input.projectId !== sharedProjectId) forbidden();", "if (false) forbidden();"],
     ["service", "if (sharedProjectId && !parent)\n        bad(\"同じプロジェクト内の親タスクを指定してください。\");", "if (false && !parent)\n        bad(\"同じプロジェクト内の親タスクを指定してください。\");"],
     ["service", "if (depRows.length !== depIds!.length)\n          bad(\"同じプロジェクト内の先行タスクを指定してください。\");", "if (false)\n          bad(\"同じプロジェクト内の先行タスクを指定してください。\");"],
-    ["service", "userId: sharedReplyAccess\n      ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, \"edit\")} THEN ${sharedReplyAccess.ownerId} ELSE NULL END`\n      : actor.userId,", "userId: sharedReplyAccess ? sharedReplyAccess.ownerId : actor.userId,"],
+    ["service", "userId: sharedReplyAccess\n      ? sql<string | null>`CASE WHEN ${projectAccessExistsSql(actor.userId!, sharedReplyAccess.boardId, sharedReplyAccess.projectId, \"edit\")} AND EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${sharedReplyAccess.boardId} AND t.project_id = ${sharedReplyAccess.projectId}) THEN ${sharedReplyAccess.ownerId} ELSE NULL END`\n      : actor.userId,", "userId: sharedReplyAccess ? sharedReplyAccess.ownerId : actor.userId,"],
     ["instructionLearning", "projectAccessExistsSql(actor.userId!, targetBoardId, scope.projectId!, \"manage\")", "projectAccessExistsSql(actor.userId!, targetBoardId, scope.projectId!, \"edit\")"],
     ["instructionLearning", "if (!canManageProject(projectAccess.role)) forbidden();", "if (false) forbidden();"],
     ["sharingAccess", "showInTodo: row.role !== \"viewer\" && (row.showInTodo ?? true),", "showInTodo: row.showInTodo ?? true,"],

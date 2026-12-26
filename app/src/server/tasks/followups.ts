@@ -22,6 +22,7 @@ export async function proposeFollowup(db: TaskDatabase, actor: Actor, sourceId: 
   const reason = value(input.reason, 5000);
   let targetBoardId = actor.boardId;
   let effectiveAgentId = actor.agentId;
+  let sharedProjectId: string | undefined;
   let proxyGuard: ReturnType<typeof proxyAgentActiveSql> | undefined;
   let [source] = await db.select({ agentId: taskState.assigneeId, status: taskState.status })
     .from(taskState).where(and(eq(taskState.taskId, sourceId), eq(taskState.boardId, actor.boardId)));
@@ -31,10 +32,11 @@ export async function proposeFollowup(db: TaskDatabase, actor: Actor, sourceId: 
     if (!canEditProjectTasks(sharedAccess.role)) forbidden();
     targetBoardId = sharedAccess.boardId;
     effectiveAgentId = sharedAccess.effectiveAgentId;
+    sharedProjectId = sharedAccess.projectId!;
     proxyGuard = proxyAgentActiveSql(
       effectiveAgentId,
       targetBoardId,
-      sharedAccess.projectId!,
+      sharedProjectId,
       sharedAccess.memberUserId,
       actor.agentId,
       "edit",
@@ -73,6 +75,7 @@ export async function proposeFollowup(db: TaskDatabase, actor: Actor, sourceId: 
               eq(taskState.boardId, targetBoardId),
               eq(taskState.assigneeId, effectiveAgentId),
               inArray(taskState.status, ["in_progress", "waiting_for_input"]),
+              sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${sourceId} AND t.board_id = ${targetBoardId} AND t.project_id = ${sharedProjectId!})`,
               proxyGuard,
             ),
           ),
@@ -81,7 +84,13 @@ export async function proposeFollowup(db: TaskDatabase, actor: Actor, sourceId: 
     if (!created) {
       const fresh = await resolveAgentTaskAccess(db, actor, sourceId);
       if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
-      forbidden();
+      const [activeProxy] = await db
+        .select({ id: agent.id })
+        .from(agent)
+        .where(and(eq(agent.id, effectiveAgentId), eq(agent.boardId, targetBoardId), proxyGuard))
+        .limit(1);
+      if (!activeProxy) forbidden();
+      conflict();
     }
     return { ...created, status: "pending" };
   }
@@ -107,17 +116,37 @@ export async function decideFollowup(db: TaskDatabase, actor: Actor, sourceId: s
     eq(proposal.id, proposalId),
   );
   const result = { id: proposal.id, decision: proposal.decision, createdTaskId: proposal.createdTaskId };
-  const [decided] = await db.update(proposal).set({
+  const createdTaskId = decision === "approve" ? randomUUID() : null;
+  const updateProposal = db.update(proposal).set({
     decision,
     decidedBy: taskAccess.ownerId,
     decidedByUserId: shared ? actor.userId : null,
     decidedAt: new Date(),
-    createdTaskId: decision === "approve" ? randomUUID() : null,
+    createdTaskId,
   }).where(and(
     scope,
     isNull(proposal.decision),
-    shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit") : undefined,
+    shared
+      ? and(
+          sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${sourceId} AND t.board_id = ${taskAccess.boardId} AND t.project_id = ${taskAccess.projectId!})`,
+          projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+        )
+      : undefined,
   )).returning(result);
+  let decided: { id: string; decision: string | null; createdTaskId: string | null } | undefined;
+  if (createdTaskId) {
+    const patchCreatedTask = db
+      .update(task)
+      .set({
+        projectId: sql`(SELECT CASE WHEN EXISTS (SELECT 1 FROM project p WHERE p.id = s.project_id AND p.board_id = s.board_id AND p.archived_at IS NULL) THEN s.project_id END FROM task s WHERE s.id = ${sourceId} AND s.board_id = ${taskAccess.boardId})`,
+        requestedByUserId: shared ? actor.userId : null,
+      })
+      .where(and(eq(task.id, createdTaskId), eq(task.boardId, taskAccess.boardId), sql`changes() = 1`));
+    const [[updated]] = await db.batch([updateProposal, patchCreatedTask]);
+    decided = updated;
+  } else {
+    [decided] = await updateProposal;
+  }
   if (decided) return decided;
   if (shared) {
     const fresh = await resolveTaskAccess(db, actor, sourceId);

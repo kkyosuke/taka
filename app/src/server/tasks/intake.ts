@@ -89,7 +89,7 @@ export async function routeIntake(db: TaskDatabase, actor: Actor, id: string, in
   const reason = value(input.reason, 1000);
   const { assignmentVersion, requestVersion } = input;
   if (typeof assignmentVersion !== "number" || !Number.isSafeInteger(assignmentVersion) || assignmentVersion < 0 ||
-      typeof requestVersion !== "number" || !Number.isSafeInteger(requestVersion) || requestVersion < 0 || requestVersion > 8640000000000000 ||
+      typeof requestVersion !== "number" || !Number.isSafeInteger(requestVersion) || requestVersion < 0 || requestVersion >= 8640000000000000 ||
       target === actor.agentId) bad();
   const eligible = target ? db.select({ id: agent.id }).from(agent).where(and(
     eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
@@ -101,8 +101,15 @@ export async function routeIntake(db: TaskDatabase, actor: Actor, id: string, in
   const evidence = projectId && evidenceId
     ? db.select({ id: evidenceTask.id }).from(evidenceTask)
       .innerJoin(taskState, eq(taskState.taskId, evidenceTask.id))
-      .where(and(eq(evidenceTask.id, evidenceId), eq(evidenceTask.boardId, actor.boardId),
-        eq(evidenceTask.projectId, projectId), eq(taskState.status, "completed")))
+      .where(and(
+        eq(evidenceTask.id, evidenceId),
+        eq(evidenceTask.boardId, actor.boardId),
+        eq(evidenceTask.projectId, projectId),
+        or(
+          eq(taskState.status, "completed"),
+          and(isNull(evidenceTask.cancelledAt), isNotNull(evidenceTask.ownerCompletedAt)),
+        ),
+      ))
     : undefined;
   const localQuery = db.select({ id: task.id }).from(task)
     .where(and(eq(task.id, id), eq(task.boardId, actor.boardId)));

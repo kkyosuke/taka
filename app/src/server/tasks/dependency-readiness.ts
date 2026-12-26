@@ -4,20 +4,31 @@ type SnapshotTask = {
   id: string;
   status: string;
   blockedBy: string[];
+  hasPrivateBlocker?: boolean;
+  boardId?: string;
+  projectId?: string | null;
   scheduledAt: Date | null;
   stepStartAt?: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
 };
 
+type ReadyAgent = {
+  id: string;
+  name: string;
+  boardId?: string;
+  proxyProjectId?: string | null;
+};
+
 // Snapshot already excludes withdrawn pending occurrences and is board-scoped.
 // Count only individually visible pending children currently blocked by this ID.
 export function readyPrerequisites(
   tasks: readonly SnapshotTask[],
-  agents: readonly { id: string; name: string }[],
+  agents: readonly ReadyAgent[],
   now: Date,
 ) {
-  const active = new Map(agents.map((a) => [a.id, a.name]));
+  const allActive = new Map(agents.map((a) => [a.id, a.name]));
+  const scopedAgents = agents.some((a) => a.boardId !== undefined);
   const counts = new Map<string, number>();
   for (const target of tasks) {
     if (target.status !== "pending") continue;
@@ -25,7 +36,18 @@ export function readyPrerequisites(
   }
   return tasks.flatMap((task) => {
     const count = counts.get(task.id);
-    if (!count || task.status !== "pending" || task.blockedBy.length) return [];
+    if (!count || task.status !== "pending" || task.blockedBy.length || task.hasPrivateBlocker) return [];
+    const active = scopedAgents && task.boardId !== undefined
+      ? new Map(
+          agents
+            .filter(
+              (a) =>
+                a.boardId === task.boardId &&
+                (!a.proxyProjectId || a.proxyProjectId === task.projectId),
+            )
+            .map((a) => [a.id, a.name]),
+        )
+      : allActive;
     const assignedAgent = task.assignedAgentId;
     const eligibility = snapshotEligibility(task, active, now);
     if (eligibility !== "available" && eligibility !== "reserved") return [];
