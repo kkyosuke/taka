@@ -94,19 +94,32 @@ function hayateDayItems(data, date, schedules, projectId) {
   return (data.days[date] || []).filter(item => !projectId || (item.projectId ?? schedules.get(item.scheduleId)?.projectId) === projectId);
 }
 
-function hayateDayDelayedChildren(tasks, day, projectId, excludedTaskIds = new Set()) {
-  if (!Array.isArray(tasks) || !day) return [];
-  const rows = [];
+function hayateGroupDelayedChildren(tasks, projectId) {
+  const byDate = new Map();
+  if (!Array.isArray(tasks)) return byDate;
   for (const t of tasks) {
     if (!t || t.status !== "pending" || !t.stepStartAt) continue;
-    if (excludedTaskIds.has(t.id)) continue;
     if (projectId && t.projectId !== projectId) continue;
     const jst = hayateJstDateTime(t.stepStartAt);
-    if (!jst || jst.date !== day) continue;
+    if (!jst) continue;
+    let rows = byDate.get(jst.date);
+    if (!rows) {
+      rows = [];
+      byDate.set(jst.date, rows);
+    }
     rows.push({ task: t, time: jst.time });
   }
-  rows.sort((a, b) => a.time.localeCompare(b.time) || (a.task.number ?? 0) - (b.task.number ?? 0));
-  return rows;
+  for (const rows of byDate.values()) {
+    rows.sort((a, b) => a.time.localeCompare(b.time) || (a.task.number ?? 0) - (b.task.number ?? 0));
+  }
+  return byDate;
+}
+
+function hayateDayDelayedChildren(tasks, day, projectId, excludedTaskIds = new Set()) {
+  if (!Array.isArray(tasks) || !day) return [];
+  const rows = hayateGroupDelayedChildren(tasks, projectId).get(day) || [];
+  if (!excludedTaskIds?.size) return rows.slice();
+  return rows.filter(row => !excludedTaskIds.has(row.task.id));
 }
 
 function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
@@ -139,14 +152,25 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
   }
   function render(day, data) {
     const overview = liveBoard.overview();
+    const allTasks = overview?.tasks ?? [];
+    const tasksById = new Map(allTasks.map(t => [t.id, t]));
     const schedules = new Map((overview?.schedules ?? []).map(s => [s.id, s]));
-    const items = d => hayateDayItems(data, d, schedules, projectId);
-    const delayed = d => hayateDayDelayedChildren(
-      overview?.tasks ?? [],
-      d,
-      projectId,
-      new Set(items(d).map(i => i.taskId).filter(Boolean)),
-    );
+    const delayedByDate = hayateGroupDelayedChildren(allTasks, projectId);
+    const itemsCache = new Map();
+    const items = d => {
+      let list = itemsCache.get(d);
+      if (!list) {
+        list = hayateDayItems(data, d, schedules, projectId);
+        itemsCache.set(d, list);
+      }
+      return list;
+    };
+    const delayed = d => {
+      const rows = delayedByDate.get(d);
+      if (!rows?.length) return [];
+      const excluded = new Set(items(d).map(i => i.taskId).filter(Boolean));
+      return excluded.size ? rows.filter(row => !excluded.has(row.task.id)) : rows;
+    };
     const dayCount = d => items(d).length + delayed(d).length;
     const nav = document.createElement("div");
     nav.className = "hayate-week-nav";
@@ -177,7 +201,7 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
     const edit = plan => editPlan(plan, calendar.seedRuleForDate(day), { projectId, onSaved: () => load(day) });
     for (const item of dayItems) {
       const plan = schedules.get(item.scheduleId);
-      const task = item.taskId && (overview?.tasks ?? []).find(t => t.id === item.taskId);
+      const task = item.taskId && tasksById.get(item.taskId);
       const entry = document.createElement("div");
       entry.className = "hayate-appointment";
       const label = document.createElement("b");

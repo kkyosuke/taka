@@ -477,7 +477,6 @@ test("入力欄左下の「＋」と「＠」は44pxのタップ領域を保ち�
     const form = dialog.locator("form");
     const attach = form.locator(".hayate-attach-button");
     const context = form.locator(".hayate-context-button");
-    const project = form.getByRole("combobox", { name: /^プロジェクト/ });
     await expect(attach).toBeVisible();
     await expect(context).toBeVisible();
 

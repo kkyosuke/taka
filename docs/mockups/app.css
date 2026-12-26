@@ -1158,10 +1158,6 @@ nav .nav-short-label {
     padding: 0;
     border: 0;
   }
-  .mobile-open-heading {
-    --pale: #eaf1ff;
-    --dark: #30518a;
-  }
   .mobile-task-group > .row:last-child {
     border-bottom: 0;
   }

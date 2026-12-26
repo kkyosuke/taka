@@ -2,14 +2,10 @@ export default {
   files: {
     "accountContent": "src/app/account/content.tsx",
     "ambienceCss": "public/live/ambience.css",
-    "boardCss": "public/live/board.css",
     "hayateContextsJs": "public/live/hayate-contexts.js",
-    "indexHtml": "../docs/mockups/index.html",
-    "instructionsJs": "public/live/instructions.js",
     "laterJs": "public/live/later.js",
     "mockupSettings": "../docs/mockups/settings.js",
     "settingsCss": "../docs/mockups/settings.css",
-    "settingsLandingCss": "public/live/settings-landing.css",
   },
   cases: [
     [

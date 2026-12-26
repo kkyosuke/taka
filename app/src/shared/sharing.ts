@@ -34,10 +34,6 @@ export function isProjectMemberRole(value: unknown): value is ProjectMemberRole 
   return typeof value === "string" && (projectMemberRoles as readonly string[]).includes(value);
 }
 
-export function isProjectAccessRole(value: unknown): value is ProjectAccessRole {
-  return typeof value === "string" && (projectAccessRoles as readonly string[]).includes(value);
-}
-
 export function canReadProject(role: ProjectAccessRole | null | undefined): boolean {
   return role === "owner" || role === "admin" || role === "editor" || role === "viewer";
 }
@@ -48,10 +44,6 @@ export function canEditProjectTasks(role: ProjectAccessRole | null | undefined):
 
 export function canManageProject(role: ProjectAccessRole | null | undefined): boolean {
   return role === "owner" || role === "admin";
-}
-
-export function isProjectOwner(role: ProjectAccessRole | null | undefined): boolean {
-  return role === "owner";
 }
 
 export function isValidInviteToken(token: unknown): token is string {

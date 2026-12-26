@@ -5,7 +5,6 @@ import { adminPath, appPath } from "./routes.ts";
 
 export const siteOrigin = "https://taka.kyosuke.dev";
 export const siteName = "taka（鷹）";
-export const siteTitle = "taka（鷹）｜散らばるAIの仕事を、ひとつの流れに。";
 export const siteDescription =
   "散らばるAIの仕事を、ひとつの流れに。TAKAは、AIへの依頼から担当・成果の確認・次の作業まで、ひとつのボードで進められるタスク管理サービスです。";
 export const ogDescription =

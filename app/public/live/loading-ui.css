@@ -80,10 +80,6 @@ html:has(.account-section) {
 .taka-sk--circle {
   border-radius: 50%;
 }
-.taka-sk--inline {
-  display: inline-block;
-  vertical-align: middle;
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .taka-sk::after {
@@ -118,18 +114,7 @@ html:has(.account-section) {
   }
 }
 
-/* ---- Unified Inline Spinner & Fixed-Width Busy Button ---- */
-.taka-inline-spinner {
-  display: inline-block;
-  flex: none;
-  inline-size: 20px;
-  block-size: 20px;
-  border: 2.5px solid var(--taka-sk-spinner-track);
-  border-top-color: var(--taka-sk-spinner-head);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
+/* ---- Fixed-Width Busy Button ---- */
 .taka-busy-btn {
   position: relative;
 }
@@ -156,7 +141,6 @@ html:has(.account-section) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .taka-inline-spinner,
   .taka-busy-btn[data-busy="true"]::after {
     animation: taka-inline-spin 0.85s linear infinite;
   }
@@ -486,11 +470,6 @@ html:has(.account-section) {
   display: flex;
   align-items: center;
   min-block-size: 22px;
-}
-.taka-sk-admin-stat {
-  display: grid;
-  gap: 10px;
-  padding: 4px 0;
 }
 .taka-sk-admin-chart {
   display: grid;

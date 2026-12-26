@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AgentIconPresetId } from "../../shared/agent-icons.ts";
 import { memberDisplayName, type ProjectAccessRole, type ProjectMemberRole } from "../../shared/sharing.ts";
@@ -251,29 +251,6 @@ export async function resolveTaskAccess(
   };
 }
 
-// Preserves the exact single-board indexed SQL predicate when no shared projects exist,
-// and keeps SQLite index usage (task_board_* / task_project_idx) when shared projects are present.
-export function accessibleTaskPredicate(
-  actor: Actor,
-  shared: readonly SharedProjectAccess[],
-): SQL {
-  if (!shared.length) return eq(task.boardId, actor.boardId);
-  const boardIds = [...new Set([actor.boardId, ...shared.map((s) => s.boardId)])];
-  const projectIds = shared.map((s) => s.projectId);
-  return and(
-    inJsonArray(task.boardId, boardIds),
-    or(eq(task.boardId, actor.boardId), inJsonArray(task.projectId, projectIds)),
-  )!;
-}
-
-export function accessibleBoardIds(
-  boardId: string,
-  shared: readonly SharedProjectAccess[],
-): string[] {
-  if (!shared.length) return [boardId];
-  return [...new Set([boardId, ...shared.map((s) => s.boardId)])];
-}
-
 // SQL guard re-verifying inside a write statement that actor.userId is either the
 // project's board owner or an active admin member, and neither owner nor actor is restricted.
 export function projectManageGuardSql(userId: string): SQL {
@@ -288,23 +265,6 @@ export function projectManageGuardSql(userId: string): SQL {
           AND pm.board_id = ${project.boardId}
           AND pm.user_id = ${userId}
           AND pm.role = 'admin'
-      )
-    )`;
-}
-
-// SQL guard re-verifying inside a write statement that actor.userId can edit tasks in the project.
-export function projectEditGuardSql(userId: string): SQL {
-  return sql`${project.archivedAt} IS NULL
-    AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${board.ownerId})
-    AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${userId})
-    AND (
-      ${board.ownerId} = ${userId}
-      OR EXISTS (
-        SELECT 1 FROM project_member pm
-        WHERE pm.project_id = ${project.id}
-          AND pm.board_id = ${project.boardId}
-          AND pm.user_id = ${userId}
-          AND pm.role IN ('admin', 'editor')
       )
     )`;
 }

@@ -439,7 +439,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       savedOnce = true;
       if (attachment) {
         try { await attachment(saved.id); }
-        catch (error) { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
+        catch { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
       }
       if (draft) {
         delete draft.detailed;

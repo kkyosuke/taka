@@ -88,20 +88,6 @@ export function workDetailQueries(
   };
 }
 
-export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot) {
-  const queries = workDetailQueries(db, actor, item);
-  if (queries.handoffCandidates) {
-    const [controls, proposals, handoffCandidates] = await db.batch([
-      queries.controls,
-      queries.proposals,
-      queries.handoffCandidates,
-    ]);
-    return { controls, proposals, handoffCandidates };
-  }
-  const [controls, proposals] = await db.batch([queries.controls, queries.proposals]);
-  return { controls, proposals, handoffCandidates: [] };
-}
-
 function current(boardId: string, id: string, version: unknown) {
   if (typeof version !== "number" || !Number.isSafeInteger(version)) bad();
   return and(
