@@ -413,6 +413,10 @@ export async function updateInstructions(
   actor: Actor,
   input: Input,
   source: InstructionRevisionSource = "manual",
+  atomic?: {
+    guard?: SQL;
+    afterWrite?: (versionSql: SQL<number>) => Parameters<TaskDatabase["batch"]>[0][number];
+  },
 ) {
   const parsed = instructionChange.safeParse(input);
   if (!parsed.success) bad();
@@ -464,12 +468,14 @@ export async function updateInstructions(
       eq(board.id, targetBoardId),
       sharedProxyGuard ?? projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
       fresh,
+      atomic?.guard,
     );
   } else {
     const { allowed, validProject, writable } = access(db, actor, project_id);
-    guard = and(allowed, writable, validProject, fresh);
+    guard = and(allowed, writable, validProject, fresh, atomic?.guard);
   }
   let saved: { version: number } | undefined;
+  const writtenVersion = sql<number>`(${instructionVersion(db, targetBoardId)})`;
   if (project_id && hook === "on_claim") {
     // Preserve the default assignee and icon. Only the winning write appends a revision.
     const edit = db.update(project).set({
@@ -477,12 +483,21 @@ export async function updateInstructions(
     }).where(and(eq(project.boardId, targetBoardId), eq(project.id, project_id),
       exists(db.select({ id: board.id }).from(board).where(guard)),
       sql`${projectInstructionText} <> ${instructions}`));
-    const [, [result]] = await db.batch([edit, recordProjectInstructions(db, effectiveActor, project_id, instructions, source)]);
+    const recordStmt = recordProjectInstructions(db, effectiveActor, project_id, instructions, source);
+    const [, [result]] = atomic?.afterWrite
+      ? await db.batch([edit, recordStmt, atomic.afterWrite(writtenVersion)])
+      : await db.batch([edit, recordStmt]);
     saved = result;
   } else {
     const latest = currentText(db, targetBoardId, project_id, hook);
-    [saved] = await appendRevision(db, effectiveActor, project_id ?? null, instructions,
+    const appendStmt = appendRevision(db, effectiveActor, project_id ?? null, instructions,
       and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!, hook, null, source);
+    if (atomic?.afterWrite) {
+      const [[result]] = await db.batch([appendStmt, atomic.afterWrite(writtenVersion)]);
+      saved = result;
+    } else {
+      [saved] = await appendStmt;
+    }
   }
   if (saved) return { ...saved, hook, changed: true };
   const current = await getInstructions(db, actor, { project_id, hook });

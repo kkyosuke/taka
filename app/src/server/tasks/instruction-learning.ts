@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNull, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   boardInstructionLimit,
@@ -43,7 +43,12 @@ import { supportsInstructionLearning } from "../plans/policy.ts";
 import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
-import { getInstructions, updateInstructions } from "./instructions.ts";
+import {
+  formatInstructionSummary,
+  getInstructions,
+  instructionSummaryQueries,
+  updateInstructions,
+} from "./instructions.ts";
 import { bad, fields, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
 const LEARNING_RESPONSE_MAX_BYTES = 65_536;
@@ -537,6 +542,10 @@ async function writeInstructionCheckingScope(
     previousInstructions: string;
     nextInstructions: string;
     source: InstructionRevisionSource;
+    atomic?: {
+      guard?: SQL;
+      afterWrite?: (versionSql: SQL<number>) => Parameters<TaskDatabase["batch"]>[0][number];
+    };
   },
 ) {
   let version = params.expectedVersion;
@@ -552,6 +561,7 @@ async function writeInstructionCheckingScope(
           instructions: params.nextInstructions,
         },
         params.source,
+        params.atomic,
       );
     } catch (error) {
       if (!(error instanceof TaskError) || error.status !== 409 || attempt === 2) throw error;
@@ -559,6 +569,7 @@ async function writeInstructionCheckingScope(
         ...(params.projectId ? { project_id: params.projectId } : {}),
         hook: params.hook,
       });
+      if (fresh.version === version) throw error;
       if (fresh.instructions !== params.previousInstructions) throw error;
       version = fresh.version;
     }
@@ -571,23 +582,20 @@ async function loadInstructionSnapshots(
   ownerActor: Actor,
   activeProject: { id: string; name: string } | null,
 ) {
+  const queries = instructionSummaryQueries(db, ownerActor, activeProject?.id);
+  const [state, boardRows, projectRows] = queries.projectRows
+    ? await db.batch([queries.state, queries.boardRows, queries.projectRows])
+    : [...(await db.batch([queries.state, queries.boardRows])), [] as Awaited<typeof queries.boardRows>];
+  const summary = formatInstructionSummary(state, boardRows, projectRows, activeProject?.id);
   const currentBoard = {} as Record<InstructionHook, string>;
   const currentProject: Partial<Record<InstructionHook, string>> = {};
-  let baseVersion = 0;
-  for (const hook of instructionHooks) {
-    const scopeInput = activeProject && isProjectSupportedHook(hook)
-      ? { project_id: activeProject.id, hook }
-      : { hook };
-    const snapshot = await getInstructions(db, ownerActor, scopeInput);
-    baseVersion = snapshot.version;
-    if (activeProject && isProjectSupportedHook(hook)) {
-      currentBoard[hook] = snapshot.board_instructions ?? "";
-      currentProject[hook] = snapshot.instructions;
-    } else {
-      currentBoard[hook] = snapshot.instructions;
+  for (const entry of summary.hooks) {
+    currentBoard[entry.hook] = entry.board_instructions;
+    if (activeProject && entry.project_supported) {
+      currentProject[entry.hook] = entry.project_instructions ?? "";
     }
   }
-  return { baseVersion, currentBoard, currentProject };
+  return { baseVersion: summary.version, currentBoard, currentProject };
 }
 
 async function finishRun(db: TaskDatabase, taskId: string, status: InstructionLearningRunStatus, now: Date) {
@@ -645,6 +653,7 @@ export async function runInstructionLearningOnComplete(
         eq(taskEvent.taskId, taskId),
         eq(taskEvent.kind, "reply"),
         eq(taskEvent.reviewDecision, "request_changes"),
+        isNull(taskEvent.actedByUserId),
       ))
       .orderBy(asc(taskEvent.sequence))
       .limit(MAX_FEEDBACK_EVENTS);
@@ -1063,6 +1072,13 @@ export async function decideInstructionProposal(
         bad(`修正方針は 1〜${instructionLearningPolicyLimit} 文字で入力してください。`);
       }
 
+      const hook = row.hook as InstructionHook;
+      const maxLength = limitForScope(row.projectId);
+      let current = await getInstructions(db, actor, {
+        ...(row.projectId ? { project_id: row.projectId } : {}),
+        hook,
+      });
+
       const rateStatus = await checkAiUserLimit(env, actor.userId!);
       if (rateStatus === "limited") {
         throw new TaskError(429, "短時間に AI 呼び出しが集中しています。少し待ってからもう一度お試しください。");
@@ -1076,29 +1092,37 @@ export async function decideInstructionProposal(
         throw new TaskError(429, "今月の相棒 AI 利用上限に達しているため反映できません。");
       }
 
-      const hook = row.hook as InstructionHook;
-      const maxLength = limitForScope(row.projectId);
-      let current = await getInstructions(db, actor, {
-        ...(row.projectId ? { project_id: row.projectId } : {}),
-        hook,
-      });
-
-      const rawApplied = await callApplyPolicyGemini(env, {
-        scope: row.projectId ? "project" : "board",
-        projectName: row.projectName ?? null,
-        hook,
-        hookLabel: instructionHookById[hook].label,
-        reason: row.reason,
-        policy: finalPolicy,
-        currentInstructions: current.instructions,
-        maxLength,
-      }, options?.observe);
-      const nextInstructions = validateAppliedInstruction(rawApplied, { projectId: row.projectId });
+      let nextInstructions: string | null;
+      try {
+        const rawApplied = await callApplyPolicyGemini(env, {
+          scope: row.projectId ? "project" : "board",
+          projectName: row.projectName ?? null,
+          hook,
+          hookLabel: instructionHookById[hook].label,
+          reason: row.reason,
+          policy: finalPolicy,
+          currentInstructions: current.instructions,
+          maxLength,
+        }, options?.observe);
+        nextInstructions = validateAppliedInstruction(rawApplied, { projectId: row.projectId });
+      } catch (error) {
+        await releaseAiCall(db, targetBoardId, quota.month, now).catch(() => {});
+        throw error;
+      }
       if (nextInstructions === null) {
         await releaseAiCall(db, targetBoardId, quota.month, now).catch(() => {});
         throw new TaskError(502, "AI が方針に沿ったルールを生成できませんでした。方針を見直すか、もう一度お試しください。");
       }
 
+      const pendingProposalGuard = exists(
+        db.select({ id: instructionLearningProposal.id })
+          .from(instructionLearningProposal)
+          .where(and(
+            eq(instructionLearningProposal.id, proposalId),
+            eq(instructionLearningProposal.boardId, targetBoardId),
+            eq(instructionLearningProposal.status, "pending"),
+          )),
+      );
       let saved;
       try {
         saved = await writeInstructionCheckingScope(db, actor, {
@@ -1108,6 +1132,25 @@ export async function decideInstructionProposal(
           previousInstructions: current.instructions,
           nextInstructions,
           source: "learning_confirm",
+          atomic: {
+            guard: pendingProposalGuard,
+            afterWrite: (versionSql) =>
+              db.update(instructionLearningProposal)
+                .set({
+                  status: "approved",
+                  policy: finalPolicy,
+                  previousInstructions: current.instructions,
+                  appliedInstructions: nextInstructions,
+                  appliedVersion: versionSql,
+                  decidedAt: now,
+                })
+                .where(and(
+                  eq(instructionLearningProposal.id, proposalId),
+                  eq(instructionLearningProposal.boardId, targetBoardId),
+                  eq(instructionLearningProposal.status, "pending"),
+                  sql`changes() = 1`,
+                )),
+          },
         });
       } catch (error) {
         if (error instanceof TaskError && error.status === 409) {
@@ -1120,6 +1163,16 @@ export async function decideInstructionProposal(
           throw new TaskError(409, "対象のルールが別の操作で同時に更新されました。もう一度「承認して反映」を押すと最新版へ反映します。");
         }
         throw error;
+      }
+
+      if (saved.changed) {
+        return {
+          id: proposalId,
+          status: "approved" as const,
+          version: saved.version,
+          instructions: nextInstructions,
+          changed: true,
+        };
       }
 
       const [updated] = await db.update(instructionLearningProposal)
@@ -1148,7 +1201,7 @@ export async function decideInstructionProposal(
         status: "approved" as const,
         version: updated.appliedVersion,
         instructions: nextInstructions,
-        changed: saved.changed,
+        changed: false,
       };
     }, options?.lock);
   }
@@ -1197,6 +1250,15 @@ export async function decideInstructionProposal(
       ...(row.projectId ? { project_id: row.projectId } : {}),
       hook,
     });
+    const autoAppliedGuard = exists(
+      db.select({ id: instructionLearningProposal.id })
+        .from(instructionLearningProposal)
+        .where(and(
+          eq(instructionLearningProposal.id, proposalId),
+          eq(instructionLearningProposal.boardId, targetBoardId),
+          eq(instructionLearningProposal.status, "auto_applied"),
+        )),
+    );
     const saved = await writeInstructionCheckingScope(db, actor, {
       projectId: row.projectId,
       hook,
@@ -1204,7 +1266,27 @@ export async function decideInstructionProposal(
       previousInstructions: current.instructions,
       nextInstructions: row.previousInstructions,
       source: "learning_revert",
+      atomic: {
+        guard: autoAppliedGuard,
+        afterWrite: (versionSql) =>
+          db.update(instructionLearningProposal)
+            .set({
+              status: "reverted",
+              revertedVersion: versionSql,
+              decidedAt: now,
+              acknowledgedAt: sql`coalesce(${instructionLearningProposal.acknowledgedAt}, ${now.getTime()})`,
+            })
+            .where(and(
+              eq(instructionLearningProposal.id, proposalId),
+              eq(instructionLearningProposal.boardId, targetBoardId),
+              eq(instructionLearningProposal.status, "auto_applied"),
+              sql`changes() = 1`,
+            )),
+      },
     });
+    if (saved.changed) {
+      return { id: proposalId, status: "reverted" as const, version: saved.version };
+    }
     const [updated] = await db.update(instructionLearningProposal)
       .set({
         status: "reverted",
