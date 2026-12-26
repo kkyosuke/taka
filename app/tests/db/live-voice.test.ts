@@ -17,6 +17,7 @@ import {
   bridgeLiveSession,
   buildLiveSystemInstruction,
   handleLiveWebSocket,
+  hasMeaningfulLiveServerActivity,
   LIVE_CLIENT_MAX_MESSAGE_BYTES,
   liveWsPath,
   parseLiveClientMessage,
@@ -25,6 +26,7 @@ import {
 import {
   createLiveSession,
   extractLiveTicket,
+  LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC,
   LIVE_SESSION_MAX_DURATION_SEC,
   LIVE_SESSION_TICKET_TTL_MS,
   LIVE_WS_SUBPROTOCOL,
@@ -582,27 +584,118 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(blobUpstream.closed, true);
 
-  // Idle timeout closes both sockets cleanly.
+  // Meaningful activity classifier ignores empty/whitespace serverContent envelopes.
+  assert.equal(LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC, 20);
+  const emptyContent = {
+    kind: "serverContent" as const,
+    audioChunks: [],
+    text: "",
+    turnComplete: false,
+    interrupted: false,
+  };
+  assert.equal(hasMeaningfulLiveServerActivity(emptyContent), false);
+  assert.equal(
+    hasMeaningfulLiveServerActivity({
+      ...emptyContent,
+      inputTranscript: "   ",
+      outputTranscript: "\n",
+      text: " ",
+    }),
+    false,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({ ...emptyContent, inputTranscript: "はい" }),
+    true,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({
+      ...emptyContent,
+      audioChunks: [{ data: "AQID", mimeType: "audio/pcm;rate=24000" }],
+    }),
+    true,
+  );
+  assert.equal(
+    hasMeaningfulLiveServerActivity({ ...emptyContent, turnComplete: true }),
+    true,
+  );
+
+  // Initial no-speech timeout fires even when browser streams continuous silent PCM audio & empty serverContent.
+  const initIdleClient = makeFakeSocket();
+  const initIdleUpstream = makeFakeSocket();
+  let initIdleOutcome = "";
+  bridgeLiveSession({
+    client: initIdleClient,
+    upstream: initIdleUpstream,
+    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    initialIdleTimeoutMs: 45,
+    idleTimeoutMs: 300,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      initIdleOutcome = s.outcome;
+    },
+  });
+  initIdleUpstream.emitMessage({ setupComplete: {} });
+  const initAudioPump = setInterval(() => {
+    initIdleClient.emitMessage({ type: "audio", data: "AAAA" });
+    initIdleUpstream.emitMessage({ serverContent: {} });
+  }, 15);
+  await new Promise((r) => setTimeout(r, 110));
+  clearInterval(initAudioPump);
+  assert.equal(initIdleOutcome, "initial_idle_timeout");
+  assert.ok(initIdleClient.sent.some((f) => f.type === "closed" && f.reason === "initial_idle_timeout"));
+
+  // Once meaningful dialogue happens, timer extends to idleTimeoutMs and STILL fires despite continuous PCM audio.
   const idleClient = makeFakeSocket();
   const idleUpstream = makeFakeSocket();
   let idleOutcome = "";
-  bridgeLiveSession({
+  const idleSession = bridgeLiveSession({
     client: idleClient,
     upstream: idleUpstream,
     ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
-    idleTimeoutMs: 40,
+    initialIdleTimeoutMs: 40,
+    idleTimeoutMs: 120,
     maxDurationMs: 5000,
     onFinish(s) {
       idleOutcome = s.outcome;
     },
   });
   idleUpstream.emitMessage({ setupComplete: {} });
-  await new Promise((r) => setTimeout(r, 80));
+  idleUpstream.emitMessage({ serverContent: { inputTranscription: { text: "こんにちは" } } });
+  const idleAudioPump = setInterval(() => {
+    idleClient.emitMessage({ type: "audio", data: "AAAA" });
+  }, 20);
+  await new Promise((r) => setTimeout(r, 65));
+  assert.equal(idleSession.isClosed(), false, "session should stay open after switching to idleTimeoutMs");
+  await new Promise((r) => setTimeout(r, 110));
+  clearInterval(idleAudioPump);
   assert.equal(idleOutcome, "idle_timeout");
   assert.ok(idleClient.sent.some((f) => f.type === "closed" && f.reason === "idle_timeout"));
+
+  // Client text turn counts as dialogue activity and extends from initialIdleTimeoutMs to idleTimeoutMs.
+  const textClient = makeFakeSocket();
+  const textUpstream = makeFakeSocket();
+  const textSession = bridgeLiveSession({
+    client: textClient,
+    upstream: textUpstream,
+    ticket: { sid: "s-text-idle", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    initialIdleTimeoutMs: 40,
+    idleTimeoutMs: 160,
+    maxDurationMs: 5000,
+  });
+  textUpstream.emitMessage({ setupComplete: {} });
+  textClient.emitMessage({ type: "text", text: "今日の予定は？" });
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(textSession.isClosed(), false);
+  textSession.close();
 
   // Client parser rejects oversized payloads regardless of message type.
   assert.equal(parseLiveClientMessage(JSON.stringify({ type: "close", pad: "a".repeat(LIVE_CLIENT_MAX_MESSAGE_BYTES) })), undefined);
@@ -938,11 +1031,13 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   );
 });
 
-test("hayate-live.js のオーブ判定・サブプロトコル生成・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
+test("hayate-live.js のオーブ判定・サブプロトコル生成・背景自動停止・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
   const source = readFileSync("public/live/hayate-live.js", "utf8");
   assert.equal(source.includes("?ticket="), false, "ticket must never be passed in URL query string");
+  assert.ok(source.includes('document.addEventListener("visibilitychange", onVisibilityChange)'));
+  assert.ok(source.includes('window.addEventListener("pagehide", onPageHide)'));
   const mod = runInNewContext(
-    `${source}\n({ buildLiveWebSocketProtocols, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
+    `${source}\n({ buildLiveWebSocketProtocols, shouldAutoStopLiveOnHidden, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
     { Buffer, Float32Array, Uint8Array, DataView },
   );
 
@@ -953,6 +1048,14 @@ test("hayate-live.js のオーブ判定・サブプロトコル生成・PCM16変
   assert.equal(mod.buildLiveWebSocketProtocols(""), null);
   assert.equal(mod.buildLiveWebSocketProtocols("   "), null);
   assert.equal(mod.buildLiveWebSocketProtocols(null), null);
+
+  for (const activeState of ["connecting", "listening", "thinking", "speaking", "muted"]) {
+    assert.equal(mod.shouldAutoStopLiveOnHidden(activeState, true), true);
+    assert.equal(mod.shouldAutoStopLiveOnHidden(activeState, false), false);
+  }
+  for (const inactiveState of ["idle", "confirm", "error", "ended"]) {
+    assert.equal(mod.shouldAutoStopLiveOnHidden(inactiveState, true), false);
+  }
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");

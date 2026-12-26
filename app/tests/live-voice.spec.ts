@@ -506,3 +506,65 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   await expect(voiceCard.locator("[data-voice-title]")).toHaveText("アカネの声");
   await expect(voiceCard.locator("[data-voice-preset]")).toContainText("明るく軽やかな声 · Aoede");
 });
+
+test("通話中にタブが非表示（visibilitychange）になると自動で音声会話を停止しマイクと WebSocket を解放する", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.243" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await installLiveVoiceMocks(page);
+  await enableLiveVoiceRoutes(page);
+  await login(page, "live-voice-bg@example.test");
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    (window as unknown as { openHayate(): void }).openHayate();
+  });
+  const dialog = page.locator(".hayate-ask[open]");
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".hayate-live-trigger").click();
+  const stage = dialog.locator(".hayate-live-stage");
+  await expect(stage).toHaveAttribute("data-live-state", "confirm");
+  await stage.getByRole("button", { name: "音声会話を開始" }).click();
+
+  await page.waitForFunction(() => {
+    const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
+    return Boolean(st && st.sockets.length === 1);
+  });
+
+  await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ emit(m: unknown): void }> } }).__liveTest
+      .sockets[0];
+    ws.emit({
+      type: "ready",
+      sessionId: "live-session-e2e",
+      companion: { id: "hayate", name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" },
+      outputSampleRate: 24000,
+      maxDurationSec: 180,
+      idleTimeoutSec: 30,
+    });
+    ws.emit({ type: "inputTranscript", text: "移動中のメモを残したい" });
+    ws.emit({ type: "outputTranscript", text: "承知しました。内容を教えてください。" });
+  });
+  await expect(stage).toHaveAttribute("data-live-state", "listening");
+
+  // Simulate locking phone / switching apps (document.hidden -> true + visibilitychange).
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(stage).toBeHidden();
+  await expect(dialog.locator(".hayate-answer")).toContainText("承知しました");
+  const bgState = await page.evaluate(() => {
+    const st = (window as unknown as {
+      __liveTest: { sockets: Array<{ closed: boolean; sent: string[] }>; micStopped: number };
+    }).__liveTest;
+    return {
+      wsClosed: st.sockets[0].closed,
+      sentClose: st.sockets[0].sent.some((s) => s.includes('"close"')),
+      micStopped: st.micStopped,
+    };
+  });
+  expect(bgState).toEqual({ wsClosed: true, sentClose: true, micStopped: 1 });
+});
