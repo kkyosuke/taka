@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { appPath } from "@/shared/routes";
 import { BusyButton } from "@/ui/loading-ui";
 
@@ -11,11 +11,13 @@ export default function AcceptInviteForm({
   token: string;
   projectName: string;
 }) {
+  const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => setReady(true), []);
 
   async function accept() {
-    if (busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -48,6 +50,7 @@ export default function AcceptInviteForm({
         <BusyButton
           type="button"
           className="primary"
+          disabled={!ready}
           busy={busy}
           busyLabel="参加しています…"
           onClick={accept}

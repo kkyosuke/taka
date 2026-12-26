@@ -296,14 +296,26 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         background:#244171; border-color:#4b71ad;
       }
       & .reply button[type=submit] {
-        background:linear-gradient(135deg,#3570ec,#2056cf); color:#ffffff;
+        background-color:#2056cf;
+        background-image:linear-gradient(135deg,#3570ec,#2056cf);
+        color:#ffffff;
         box-shadow:0 4px 12px rgba(8, 26, 72, 0.42);
       }
       & .reply button[type=submit]:disabled {
-        background:#233b64; color:#c8dcf8; box-shadow:none;
+        background-color:#233b64; background-image:none; color:#c8dcf8; box-shadow:none;
+      }
+      & .owner-complete-form button[type=submit].owner-complete-submit {
+        background-color:#0b7a61; background-image:none; color:#ffffff;
+        box-shadow:0 4px 12px rgba(6, 58, 45, 0.36);
+      }
+      & .owner-complete-form button[type=submit].owner-complete-submit:enabled:hover {
+        background-color:#09644f; background-image:none;
+      }
+      & .owner-complete-form button[type=submit].owner-complete-submit:disabled {
+        background-color:#2b6659; background-image:none; color:#d8f8ee; box-shadow:none;
       }
       & .deck[data-send-swipe=armed] .reply button[type=submit] {
-        background:#0b8769;
+        background-color:#0b8769; background-image:none;
       }
     }
     & :is(#cards,#w02) .jiku-fence { color:var(--ink); }

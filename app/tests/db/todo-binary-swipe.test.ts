@@ -109,4 +109,23 @@ test("Todo カードは左右スワイプガイド（.todo-binary-cue）を表�
   assert.match(ambienceCss, /& \.review-decision__choices\s*\{[^}]*background:\s*#0f1f3a;/);
   assert.match(ambienceCss, /& \.reply-options button\s*\{[^}]*background:\s*#1a3157;/);
   assert.match(ambienceCss, /& \.reply \.skip\s*\{[^}]*background:\s*#1b3155;/);
+
+  // Mobile submit buttons MUST keep an opaque background-color alongside gradients, and
+  // self-assigned owner Todo cards MUST preserve their emerald #0b7a61 submit CTA in light & dark modes.
+  assert.match(
+    boardCss,
+    /#cards \.deck \.reply button\[type="submit"\]\s*\{[^}]*background-color:\s*#1b4ec4;[^}]*background-image:\s*linear-gradient/,
+  );
+  assert.match(
+    boardCss,
+    /#cards \.deck \.owner-complete-form button\[type="submit"\]\.owner-complete-submit,\s*\.owner-complete-form \.owner-complete-submit\s*\{[^}]*background-color:\s*#0b7a61;[^}]*background-image:\s*none;/,
+  );
+  assert.match(
+    ambienceCss,
+    /& \.reply button\[type=submit\]\s*\{[^}]*background-color:\s*#2056cf;[^}]*background-image:\s*linear-gradient/,
+  );
+  assert.match(
+    ambienceCss,
+    /& \.owner-complete-form button\[type=submit\]\.owner-complete-submit\s*\{[^}]*background-color:\s*#0b7a61;[^}]*background-image:\s*none;/,
+  );
 });
