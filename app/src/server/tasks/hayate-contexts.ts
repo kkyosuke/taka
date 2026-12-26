@@ -4,16 +4,18 @@ import {
   isProjectSupportedHook,
   type InstructionHook,
 } from "@taka/mcp/instruction-hooks";
-import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { project } from "../db/schema/board.ts";
-import { taskEvent } from "../db/schema/task.ts";
+import { task, taskEvent } from "../db/schema/task.ts";
+import { taskNumber } from "../db/schema/task-number.ts";
 import {
   resolveProjectAccess,
   resolveTaskAccess,
   resolveUserDisplayNames,
   type ProjectAccess,
 } from "./access.ts";
+import { isWaitingForStartTime, sanitizeWorkflowForHayate } from "./hayate-tools.ts";
 import type { Actor } from "./identity.ts";
 import {
   formatInstructionRead,
@@ -80,6 +82,19 @@ export type ResolvedHayateContext =
       dueOn: string | null;
       project: string | null;
       agent: string | null;
+      scheduledAt?: Date;
+      stepStartAt?: Date;
+      waitingForStartTime?: boolean;
+      paused?: boolean;
+      stalled?: boolean;
+      resumeOverdue?: boolean;
+      taskOrigin?: "schedule" | "workflow_step" | "task";
+      flowStep?: number;
+      workflow?: ReturnType<typeof sanitizeWorkflowForHayate>;
+      parentNumber?: number;
+      childNumbers?: number[];
+      blockedByCount?: number;
+      blockedByNumbers?: number[];
       description?: string;
       messages: { kind: string; text?: string; at: Date }[];
     };
@@ -131,8 +146,9 @@ export async function resolveHayateContexts(
   db: TaskDatabase,
   actor: Actor,
   raw: unknown,
+  now = new Date(),
 ): Promise<ResolvedHayateContext[]> {
-  return (await resolveHayateInput(db, actor, raw)).attachedContexts;
+  return (await resolveHayateInput(db, actor, raw, now)).attachedContexts;
 }
 
 // Only attachedContexts goes to the model. Bind replies to the same snapshot, even if
@@ -141,11 +157,15 @@ export async function resolveHayateInput(
   db: TaskDatabase,
   actor: Actor,
   raw: unknown,
-): Promise<{ attachedContexts: ResolvedHayateContext[]; questionId?: string }> {
+  now = new Date(),
+): Promise<{
+  attachedContexts: ResolvedHayateContext[];
+  attachedTasks: ReturnType<typeof hydrateListedTasks>;
+  questionId?: string;
+}> {
   const refs = parseHayateContexts(raw);
-  if (!refs.length) return { attachedContexts: [] };
+  if (!refs.length) return { attachedContexts: [], attachedTasks: [] };
 
-  const now = new Date();
   const projectIds = [...new Set(
     refs.flatMap((ref) => (ref.kind !== "task" && ref.projectId ? [ref.projectId] : [])),
   )];
@@ -216,7 +236,10 @@ export async function resolveHayateInput(
   }
 
   type ListedTask = ReturnType<typeof hydrateListedTasks>[number];
-  const matchedTasks = new Map<number, { task: ListedTask; shared: boolean }>();
+  const matchedTasks = new Map<
+    number,
+    { task: ListedTask; shared: boolean; boardId: string; projectId: string | null }
+  >();
   const eventQueries: ReturnType<typeof eventHistoryQuery>[] = [];
   const eventRefIndices: number[] = [];
   function eventHistoryQuery(taskId: string, version: number) {
@@ -235,15 +258,19 @@ export async function resolveHayateInput(
       const [rawMatch] = results[slot.index] as Awaited<ReturnType<typeof listTasksQuery>>;
       let match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
       let shared = false;
+      let boardId = actor.boardId;
+      let scopedProjectId: string | null = null;
       if (!match) {
         const access = await resolveTaskAccess(db, actor, ref.taskId);
         if (access && access.boardId !== actor.boardId) {
-          match = await loadAccessibleTask(db, actor, ref.taskId, access);
+          match = await loadAccessibleTask(db, actor, ref.taskId, access, true);
           shared = Boolean(match);
+          boardId = access.boardId;
+          scopedProjectId = access.projectId;
         }
       }
       if (!match) missing();
-      matchedTasks.set(i, { task: match, shared });
+      matchedTasks.set(i, { task: match, shared, boardId, projectId: scopedProjectId });
       eventRefIndices.push(i);
       eventQueries.push(eventHistoryQuery(match.id, match.version));
     } else if (ref.kind !== "task" && ref.projectId) {
@@ -265,13 +292,68 @@ export async function resolveHayateInput(
     [...matchedTasks.values()].map(({ task }) => task.assignedUserId),
   );
 
+  const relatedIds = [
+    ...new Set(
+      [...matchedTasks.values()].flatMap(({ task: item }) =>
+        [item.parentId, ...item.childIds, ...item.blockedBy].filter((id): id is string => Boolean(id)),
+      ),
+    ),
+  ];
+  const relatedBoardIds = [...new Set([...matchedTasks.values()].map((entry) => entry.boardId))];
+  const relatedById = new Map<string, { boardId: string; projectId: string | null; number: number }>();
+  if (relatedIds.length && relatedBoardIds.length) {
+    const relatedRows = await db
+      .select({
+        taskId: task.id,
+        boardId: task.boardId,
+        projectId: task.projectId,
+        number: taskNumber.number,
+      })
+      .from(task)
+      .innerJoin(taskNumber, eq(taskNumber.taskId, task.id))
+      .where(
+        and(
+          inArray(task.boardId, relatedBoardIds),
+          sql`${task.id} IN (SELECT value FROM json_each(${JSON.stringify(relatedIds)}))`,
+        ),
+      );
+    for (const row of relatedRows) {
+      relatedById.set(row.taskId, {
+        boardId: row.boardId,
+        projectId: row.projectId,
+        number: row.number,
+      });
+    }
+  }
+
   const resolved: ResolvedHayateContext[] = [];
   for (let i = 0; i < refs.length; i++) {
     const ref = refs[i]!;
     const slot = refSlots[i]!;
     if (ref.kind === "task") {
-      const { task: match, shared } = matchedTasks.get(i)!;
+      const { task: match, shared, boardId, projectId: scopedProjectId } = matchedTasks.get(i)!;
       const rows = taskEvents.get(i) ?? [];
+      const visibleNumber = (id: string | null | undefined) => {
+        if (!id) return undefined;
+        const found = relatedById.get(id);
+        if (!found || found.boardId !== boardId) return undefined;
+        if (shared && found.projectId !== scopedProjectId) return undefined;
+        return found.number;
+      };
+      const workflow = sanitizeWorkflowForHayate(match.runWorkflow);
+      const parentNumber = visibleNumber(match.parentId);
+      const childNumbers = (match.childIds as string[])
+        .map((id: string) => visibleNumber(id))
+        .filter((n: number | undefined): n is number => typeof n === "number");
+      const blockedByNumbers = (match.blockedBy as string[])
+        .map((id: string) => visibleNumber(id))
+        .filter((n: number | undefined): n is number => typeof n === "number");
+      const blockedByCount = match.blockedBy.length + (match.hasPrivateBlocker ? 1 : 0);
+      const taskOrigin = match.scheduleId
+        ? "schedule"
+        : match.flowStep !== null && match.flowStep !== undefined
+          ? "workflow_step"
+          : "task";
       resolved.push({
         kind: "task",
         number: match.number,
@@ -289,6 +371,18 @@ export async function resolveHayateInput(
               ? "所有者"
               : "自分"
           : (match.agentName ?? match.assignedAgentName ?? null),
+        ...(match.scheduledAt ? { scheduledAt: match.scheduledAt } : {}),
+        ...(match.stepStartAt ? { stepStartAt: match.stepStartAt } : {}),
+        ...(isWaitingForStartTime(match, now) ? { waitingForStartTime: true } : {}),
+        ...(match.paused ? { paused: true } : {}),
+        ...(match.stalled ? { stalled: true } : {}),
+        ...(match.resumeOverdue ? { resumeOverdue: true } : {}),
+        taskOrigin,
+        ...(match.flowStep !== null && match.flowStep !== undefined ? { flowStep: match.flowStep } : {}),
+        ...(workflow ? { workflow } : {}),
+        ...(parentNumber !== undefined ? { parentNumber } : {}),
+        ...(childNumbers.length ? { childNumbers } : {}),
+        ...(blockedByCount ? { blockedByCount, ...(blockedByNumbers.length ? { blockedByNumbers } : {}) } : {}),
         ...(match.description ? { description: match.description.slice(0, 1600) } : {}),
         messages: [...rows].reverse().map(({ kind, body, at }) => ({
           kind,
@@ -394,9 +488,11 @@ export async function resolveHayateInput(
       }
     }
   }
+  const attachedTasks = [...matchedTasks.values()].map((entry) => entry.task);
   const single = matchedTasks.size === 1 ? matchedTasks.values().next().value?.task : undefined;
   return {
     attachedContexts: resolved,
+    attachedTasks,
     questionId:
       single &&
       single.status === "waiting_for_input" &&

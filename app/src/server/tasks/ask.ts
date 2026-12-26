@@ -89,7 +89,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       forbidden();
   }
   const images = imageParts(input.images);
-  const { attachedContexts, questionId } = await resolveHayateInput(db, actor, input.contexts);
+  const { attachedContexts, questionId, attachedTasks } = await resolveHayateInput(db, actor, input.contexts, now);
   const limit = await checkAiUserLimit(env, actor.userId);
   if (limit === "limited") {
     trace.reason = "AI_USER_RATE_LIMITED";
@@ -114,8 +114,13 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   }
   if (interactiveChat && question && input.workspace && tools.allows("search_tasks"))
     tools = withWorkspaceViews(tools);
-  if (interactiveChat && question && tools.allows("propose_task"))
-    tools = withTaskAction(tools, attachedContexts.filter(c => c.kind === "task").length);
+  if (
+    interactiveChat &&
+    question &&
+    tools.allows("propose_task") &&
+    attachedTasks.every((t) => t.canEdit !== false)
+  )
+    tools = withTaskAction(tools, attachedTasks.length);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";
@@ -188,7 +193,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
           },
         };
       }
-      const tool = await execute(call);
+      const tool = await execute(call, undefined, attachedTasks);
       if (!tool || !call.name) return;
       outcome = call.name;
       trace.reason = undefined;

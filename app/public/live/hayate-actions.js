@@ -4,7 +4,7 @@ const hayateActions = {
   pause: "一時停止", restart: "作業を再開", edit: "依頼・期限を編集", child: "サブタスクを追加",
 };
 
-function hayateAvailableActions(task) {
+function hayateAvailableActions(task, now = Date.now()) {
   if (task.canEdit === false || ["completed", "cancelled"].includes(task.status)) return [];
   const actions = [];
   if (task.status === "pending") {
@@ -16,7 +16,8 @@ function hayateAvailableActions(task) {
   if (task.status === "in_progress") actions.push(task.paused ? "restart" : "pause");
   if (!task.paused && task.handoffCandidates?.length && (task.status === "in_progress" ||
     (task.status === "waiting_for_input" && task.latestKind === "reply"))) actions.push("handoff");
-  if (!task.assignedToOwner && !(task.scheduleId && task.status === "pending")) actions.push("child");
+  const futureStepStart = Boolean(task.stepStartAt && Date.parse(task.stepStartAt) > now);
+  if (!task.assignedToOwner && !(task.status === "pending" && (task.scheduleId || futureStepStart))) actions.push("child");
   return actions;
 }
 
@@ -86,12 +87,21 @@ function refreshHayateTask(host, id, board) {
   const task = liveBoard.overview()?.tasks.find(t => t.id === id);
   if (!task) return;
   const item = hayateContextFromTask(task);
+  const startRef = task.status === "pending"
+    ? Math.max(
+        task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
+        task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+      )
+    : -Infinity;
+  const timing = startRef > Date.now()
+    ? formatTime(new Date(startRef).toISOString()) + " 開始予定"
+    : formatTime(task.updatedAt) + " 更新";
   for (const card of host.querySelectorAll(".hayate-result")) {
     if (card.dataset.task !== id) continue;
     card.dataset.status = task.status;
     card.querySelector("strong").textContent = task.title;
     card.querySelector("small").textContent = "#" + task.number + " · " + hayateTaskStatus(task);
-    card.querySelector("small:last-of-type").textContent = item.assigneeName + " · " + formatTime(task.updatedAt) + " 更新";
+    card.querySelector("small:last-of-type").textContent = item.assigneeName + " · " + timing;
   }
   host.dispatchEvent(new CustomEvent("hayate:updated", { detail: item }));
 }
@@ -134,6 +144,14 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
     return liveBoard.editAssignment(trigger, { task, preferred: proposal.agent, onSaved: saved });
   }
   if (action === "edit" || action === "child") {
+    if (action === "child" && !liveBoard.overview()?.tasks?.some(t => t.id === id)) {
+      await liveBoard.sync(true);
+      if (!alive() || !trigger.isConnected) return box.close();
+      if (!liveBoard.overview()?.tasks?.some(t => t.id === id)) {
+        body.textContent = "親タスクが見つかりません。ボードを再読み込みしてやり直してください。";
+        return;
+      }
+    }
     box.close();
     return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, () => saved());
   }
@@ -283,8 +301,11 @@ function openHayateBulk(host, targets, proposal = {}, onSaved) {
     if (!alive()) return;
     const rows = tasks.map(task => {
       const row = document.createElement("p");
-      row.textContent = "#" + task.number + " " + task.title + " ・ " + statusLabels[task.status] +
-        (task.paused ? "（一時停止中）" : "") + " ・ " + hayateContextFromTask(task).assigneeName;
+      const statusText = typeof hayateTaskStatus === "function"
+        ? hayateTaskStatus(task)
+        : statusLabels[task.status] + (task.paused ? "（一時停止中）" : "");
+      row.textContent = "#" + task.number + " " + task.title + " ・ " + statusText +
+        " ・ " + hayateContextFromTask(task).assigneeName;
       return row;
     });
     body.replaceChildren(...rows);

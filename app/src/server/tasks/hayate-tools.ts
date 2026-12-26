@@ -50,7 +50,7 @@ const conditions = {
   status: z.enum(statuses).optional(),
   priority: z.enum(priorities).optional(),
   group: z.enum(groups).optional(),
-  date: z.enum(["due","completed","created","updated"]).optional(),
+  date: z.enum(["due","completed","created","updated","scheduled"]).optional(),
   from: day.describe("日本時間 YYYY-MM-DD 以上").optional(),
   until: day.describe("日本時間 YYYY-MM-DD 未満").optional(),
   offset: z.int().nonnegative().optional(),
@@ -95,6 +95,68 @@ type Name = keyof typeof schemas;
 type Filter = z.infer<typeof schemas.aggregate_tasks>;
 type Item = Awaited<ReturnType<typeof listTasks>>[number];
 type Call = { name?: string; args?: unknown; id?: string };
+export type HayateTaskAction = "assign" | "handoff" | "reply" | "pause" | "restart" | "edit" | "child";
+
+export function isWaitingForStartTime(
+  t: Pick<Item, "status" | "scheduledAt" | "stepStartAt">,
+  now: Date,
+) {
+  if (t.status !== "pending") return false;
+  const gate = Math.max(t.scheduledAt?.getTime() ?? -Infinity, t.stepStartAt?.getTime() ?? -Infinity);
+  return gate > now.getTime();
+}
+
+export function sanitizeWorkflowForHayate(workflow: Item["runWorkflow"]) {
+  if (!workflow) return undefined;
+  return {
+    overlap: workflow.overlap,
+    steps: workflow.steps,
+    ...(workflow.step_starts?.length ? { stepStarts: workflow.step_starts } : {}),
+  };
+}
+
+export function availableTaskActions(
+  task: Pick<
+    Item,
+    | "status"
+    | "canEdit"
+    | "canReply"
+    | "requestUpdatedAt"
+    | "latestKind"
+    | "paused"
+    | "assignedToOwner"
+    | "scheduleId"
+    | "stepStartAt"
+  >,
+  now: Date,
+): HayateTaskAction[] {
+  if (task.canEdit === false || task.status === "completed" || task.status === "cancelled") return [];
+  const actions: HayateTaskAction[] = [];
+  if (task.status === "pending") {
+    actions.push("assign");
+    if (task.requestUpdatedAt) actions.push("edit");
+  }
+  if (
+    task.status === "waiting_for_input" &&
+    task.latestKind === "question" &&
+    task.canReply !== false &&
+    !task.paused
+  ) {
+    actions.push("reply");
+  }
+  if (task.status === "in_progress") actions.push(task.paused ? "restart" : "pause");
+  if (
+    !task.paused &&
+    (task.status === "in_progress" || (task.status === "waiting_for_input" && task.latestKind === "reply"))
+  ) {
+    actions.push("handoff");
+  }
+  const futureStepStart = Boolean(task.stepStartAt && task.stepStartAt.getTime() > now.getTime());
+  if (!task.assignedToOwner && !(task.status === "pending" && (task.scheduleId || futureStepStart))) {
+    actions.push("child");
+  }
+  return actions;
+}
 
 // Generate the model contract and the runtime allowlist from the same schemas.
 // Convert Zod schemas to JSON Schema lazily on first AI call instead of Worker cold start.
@@ -159,6 +221,14 @@ export async function linkedChatTools(db: TaskDatabase, userId: string, github: 
 // Live declarations are fixed at setup. Selection and scope are checked on every call.
 export function withLiveWorkspace(tools: ReturnType<typeof buildProfile>) {
   return profile(declarations.filter(d => tools.allows(d.name) || workspaceOnly(d.name)));
+}
+
+export function withLiveReadOnlyWorkspace(tools: ReturnType<typeof buildProfile>) {
+  return profile(
+    declarations.filter(
+      d => tools.allows(d.name) || workspaceView(d.name) || d.name === "get_selected_tasks",
+    ),
+  );
 }
 
 // The browser fetches the current detail or calendar when opening the view.
@@ -265,6 +335,12 @@ export function boardTools(
   const publicItem = (t: Item) => ({
     number: t.number, title: t.title, status: t.status, project: t.projectName,
     agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
+    ...(t.scheduledAt ? { scheduledAt: t.scheduledAt } : {}),
+    ...(t.stepStartAt ? { stepStartAt: t.stepStartAt } : {}),
+    ...(isWaitingForStartTime(t, now) ? { waitingForStartTime: true } : {}),
+    ...(t.paused ? { paused: true } : {}),
+    ...(t.stalled ? { stalled: true } : {}),
+    ...(t.resumeOverdue ? { resumeOverdue: true } : {}),
   });
   let snapshot: Promise<Item[]> | undefined;
   const scope = new URLSearchParams(projectId ? { projectId } : undefined);
@@ -297,13 +373,37 @@ export function boardTools(
   const details = new Map<number, Awaited<ReturnType<typeof readDetail>>>();
 
   async function readDetail(number: number) {
-    const t = (await tasks()).find(t => t.number === number);
+    const all = await tasks();
+    const t = all.find(t => t.number === number);
     if (!t) return { found: false };
+    const numberById = new Map(all.map(x => [x.id, x.number]));
     const rows = await db.select({ kind: taskEvent.kind, body: taskEvent.body, at: taskEvent.occurredAt })
       .from(taskEvent).where(and(eq(taskEvent.taskId, t.id), lte(taskEvent.sequence, t.version)))
       .orderBy(desc(taskEvent.sequence)).limit(6);
-    return { found: true, task: { ...publicItem(t), description: t.description?.slice(0, 1600),
-      messages: rows.reverse().map(({kind,body,at}) => ({ kind, text: body?.slice(0, 500), at })) } };
+    const workflow = sanitizeWorkflowForHayate(t.runWorkflow);
+    const parentNumber = t.parentId ? numberById.get(t.parentId) : undefined;
+    const childNumbers = (t.childIds as string[])
+      .map((id: string) => numberById.get(id))
+      .filter((n: number | null | undefined): n is number => typeof n === "number");
+    const blockedByNumbers = (t.blockedBy as string[])
+      .map((id: string) => numberById.get(id))
+      .filter((n: number | null | undefined): n is number => typeof n === "number");
+    const blockedByCount = t.blockedBy.length + (t.hasPrivateBlocker ? 1 : 0);
+    const taskOrigin = t.scheduleId ? "schedule" : t.flowStep !== null && t.flowStep !== undefined ? "workflow_step" : "task";
+    return {
+      found: true,
+      task: {
+        ...publicItem(t),
+        taskOrigin,
+        ...(t.flowStep !== null && t.flowStep !== undefined ? { flowStep: t.flowStep } : {}),
+        ...(workflow ? { workflow } : {}),
+        ...(parentNumber !== undefined ? { parentNumber } : {}),
+        ...(childNumbers.length ? { childNumbers } : {}),
+        ...(blockedByCount ? { blockedByCount, ...(blockedByNumbers.length ? { blockedByNumbers } : {}) } : {}),
+        description: t.description?.slice(0, 1600),
+        messages: rows.reverse().map(({kind,body,at}) => ({ kind, text: body?.slice(0, 500), at })),
+      },
+    };
   }
 
   async function filter(f: Filter) {
@@ -325,8 +425,15 @@ export function boardTools(
         .some(s => s && normalize(s).includes(q))) return false;
       if (!f.date) return true;
       if (f.date === "due" && (t.status === "completed" || t.status === "cancelled")) return false;
-      const date = f.date === "due" ? t.dueOn : f.date === "completed" ?
-        t.completedAt && jstDate(t.completedAt) : jstDate(f.date === "created" ? t.createdAt : t.updatedAt);
+      if (f.date === "scheduled" && t.status === "cancelled") return false;
+      const scheduledRef = t.scheduledAt ?? t.stepStartAt;
+      const date = f.date === "due"
+        ? t.dueOn
+        : f.date === "completed"
+          ? t.completedAt && jstDate(t.completedAt)
+          : f.date === "scheduled"
+            ? scheduledRef && jstDate(scheduledRef)
+            : jstDate(f.date === "created" ? t.createdAt : t.updatedAt);
       return date && (!f.from || date >= f.from) && (!f.until || date < f.until);
     });
   }
@@ -334,6 +441,11 @@ export function boardTools(
   const browserItem = (t: Item) => ({
     id: t.id, ...publicItem(t), artifactCount: t.artifactCount,
     latestKind: t.latestKind, controlKind: t.controlKind, paused: t.paused,
+    stalled: t.stalled, resumeOverdue: t.resumeOverdue,
+    scheduledAt: t.scheduledAt, stepStartAt: t.stepStartAt,
+    scheduleId: t.scheduleId, blockedBy: t.blockedBy,
+    ...(t.hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
+    assignedToOwner: t.assignedToOwner,
   });
   function liveView(label: string, items: Item[], filter: Filter = {}) {
     return {
@@ -342,7 +454,22 @@ export function boardTools(
     };
   }
 
-  return async function execute(call: Call, live?: { taskIds: readonly string[] }) {
+  return async function execute(
+    call: Call,
+    live?: { taskIds: readonly string[] },
+    attachedTasks?: readonly Pick<
+      Item,
+      | "status"
+      | "canEdit"
+      | "canReply"
+      | "requestUpdatedAt"
+      | "latestKind"
+      | "paused"
+      | "assignedToOwner"
+      | "scheduleId"
+      | "stepStartAt"
+    >[],
+  ) {
     // Gemini may omit the args object for an empty search or count.
     const { name, args = {} } = call;
     if (name === "list_github_reviews") {
@@ -405,6 +532,12 @@ export function boardTools(
           task.canReply === false)
       )
         return { data: { error: "question_unavailable" } };
+      if ("action" in params) {
+        const allowed = name === "propose_action"
+          ? availableTaskActions(task, now).includes(params.action)
+          : selected.every((item) => availableTaskActions(item, now).includes(params.action));
+        if (!allowed) return { data: { error: "action_unavailable" } };
+      }
       return {
         card: {
           tool: name, ...params, taskIds: [...live.taskIds],
@@ -415,7 +548,12 @@ export function boardTools(
     }
     if (name === "propose_action" || name === "propose_bulk") {
       const proposal = parse(name, args);
-      return proposal && { card: { tool: name, ...proposal } as const };
+      if (!proposal) return;
+      if (attachedTasks) {
+        if (name === "propose_action" ? attachedTasks.length !== 1 : attachedTasks.length < 2) return;
+        if (!attachedTasks.every((item) => availableTaskActions(item, now).includes(proposal.action))) return;
+      }
+      return { card: { tool: name, ...proposal } as const };
     }
     if (name === "propose_task") {
       const proposal = parse(name, args);

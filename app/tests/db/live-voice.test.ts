@@ -1648,6 +1648,7 @@ test("Liveの検索・選択・詳細・返信案を画面とモデルに返し�
   const second = await add("椅子を調達", project.id);
   const elsewhere = await add("別の仕事");
   const foreign = await saveRequest(db, other, { title: "他人の仕事", requestId: crypto.randomUUID() });
+  const third = await add("パネルを準備", project.id);
   const agent = await manage(db, actor, ["agents"], "POST", { name: "作業係" });
   assert.ok("id" in agent);
   const worker = { agentId: agent.id, boardId: actor.boardId };
@@ -1660,7 +1661,7 @@ test("Liveの検索・選択・詳細・返信案を画面とモデルに返し�
     client, upstream, model: liveGatewayModel, ticket,
     toolsProfile: withLiveWorkspace(selectHayateTools()),
     executeTool: (call, live) => boardTools(db, actor, new Date(), ticket.sid, ticket.pid)(call, live),
-    limits: { maxToolCallsPerSession: 18 },
+    limits: { maxToolCallsPerSession: 19 },
   });
   t.after(() => client.emitClose());
   upstream.emitMessage({ setupComplete: {} });
@@ -1674,7 +1675,7 @@ test("Liveの検索・選択・詳細・返信案を画面とモデルに返し�
   const cards = () => client.sent.filter(frame => frame.type === "result");
   const search = await call({ name: "search_tasks", id: "q1", args: { keyword: "調達" } },
     { name: "aggregate_tasks", id: "q2", args: { by: "status" } });
-  assert.deepEqual(search.map(r => [r.id, r.name, r.response.total]), [["q1", "search_tasks", 2], ["q2", "aggregate_tasks", 2]]);
+  assert.deepEqual(search.map(r => [r.id, r.name, r.response.total]), [["q1", "search_tasks", 2], ["q2", "aggregate_tasks", 3]]);
   assert.deepEqual(cards().map(r => r.callId), ["q1", "q2"]);
   assert.match(JSON.stringify(cards()), new RegExp(first.id));
   assert.ok(!JSON.stringify(search).includes(first.id));
@@ -1700,11 +1701,13 @@ test("Liveの検索・選択・詳細・返信案を画面とモデルに返し�
   assert.deepEqual(wrong.map(r => r.response.error), ["question_unavailable", "invalid_arguments"]);
   select(first.id, second.id);
   assert.equal((await call({ name: "propose_action", id: "many", args: { action: "edit" } }))[0].response.error, "select_tasks_first");
+  assert.equal((await call({ name: "propose_bulk", id: "mixed", args: { action: "assign" } }))[0].response.error, "action_unavailable");
+  select(second.id, third.id);
   const batch = await call({ name: "propose_bulk", id: "b", args: { action: "assign" } },
     { name: "show_calendar", id: "day", args: { date: "2027-02-01" } },
     { name: "ask_user", id: "ask", args: { question: "どちら？", options: ["机", "椅子"] } });
   assert.deepEqual(batch.map(r => r.response), [
-    { displayed: true, requiresUserConfirmation: true, numbers: [1, 2] },
+    { displayed: true, requiresUserConfirmation: true, numbers: [2, 4] },
     { displayed: true, date: "2027-02-01" }, { displayed: true, awaitingUserAnswer: true },
   ]);
   const opened = await call({ name: "show_task", id: "open", args: { number: 1 } },

@@ -28,8 +28,32 @@ function hayateContextRef(item) {
     : { kind: "instruction", hook: item.hook };
 }
 
-function hayateTaskStatus(task) {
-  return awaitsAgentResume(task) ? "AIの再開待ち" : statusLabels[task.status];
+function hayateTaskStatus(task, now = Date.now()) {
+  if (!task) return "";
+  if (task.status === "in_progress" && task.paused) return "一時停止中";
+  if (typeof waitingReason === "function") {
+    const normalized = Array.isArray(task.blockedBy) ? task : { ...task, blockedBy: [] };
+    const reason = waitingReason(normalized, now);
+    if (
+      reason?.[0] &&
+      (reason[0] === "開始時刻待ち" ||
+        reason[0].startsWith("先行タスク待ち") ||
+        reason[0] === "再開が遅れています" ||
+        reason[0] === "報告遅れ")
+    ) {
+      return reason[0];
+    }
+  } else if (task.status === "pending") {
+    if (task.blockedBy?.length) return `先行タスク待ち ${task.blockedBy.length}件`;
+    const waitUntil = Math.max(
+      task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
+      task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+    );
+    if (waitUntil > now) return "開始時刻待ち";
+  }
+  if (task.status === "pending" && task.hasPrivateBlocker) return "先行タスク待ち";
+  if (typeof awaitsAgentResume === "function" && awaitsAgentResume(task)) return "AIの再開待ち";
+  return statusLabels[task.status];
 }
 
 function hayateContextChipMeta(item) {
@@ -70,6 +94,14 @@ function hayateContextFromTask(task) {
     latestKind: task.latestKind,
     controlKind: task.controlKind,
     paused: task.paused,
+    stalled: task.stalled,
+    resumeOverdue: task.resumeOverdue,
+    scheduledAt: task.scheduledAt || null,
+    stepStartAt: task.stepStartAt || null,
+    scheduleId: task.scheduleId || null,
+    blockedBy: Array.isArray(task.blockedBy) ? task.blockedBy : [],
+    ...(task.hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
+    assignedToOwner: Boolean(task.assignedToOwner),
     priority: task.priority,
     dueOn: task.dueOn || null,
     projectId: task.projectId || "",
@@ -566,6 +598,16 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       if (data.assigneeName) parts.push("担当: " + data.assigneeName);
       if (data.priority && priorityLabels?.[data.priority]) parts.push("優先度: " + priorityLabels[data.priority]);
       if (data.dueOn) parts.push("期限: " + data.dueOn.replaceAll("-", "/"));
+      const startAt = Math.max(
+        data.scheduledAt ? Date.parse(data.scheduledAt) : -Infinity,
+        data.stepStartAt ? Date.parse(data.stepStartAt) : -Infinity,
+      );
+      if (Number.isFinite(startAt)) {
+        parts.push("実行予定: " + formatTime(new Date(startAt).toISOString()) + "（日本時間）");
+      }
+      if (data.paused) parts.push("一時停止中");
+      else if (data.stalled) parts.push("報告遅れ");
+      else if (data.resumeOverdue) parts.push("再開遅れ");
       for (const text of parts) {
         const tag = document.createElement("span");
         tag.textContent = text;
@@ -615,6 +657,11 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
         assigneeName: assignee,
         priority: detail.priority,
         dueOn: detail.dueOn || null,
+        scheduledAt: detail.scheduledAt || null,
+        stepStartAt: detail.stepStartAt || null,
+        paused: Boolean(detail.paused),
+        stalled: Boolean(detail.stalled),
+        resumeOverdue: Boolean(detail.resumeOverdue),
       });
 
       if (detail.structuredBrief) {
@@ -635,29 +682,65 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       }
 
       feedList.replaceChildren();
-      const events = (detail.events || []).slice(-6);
-      if (!events.length) {
+      const timeline = [
+        ...(detail.events || []).map(ev => ({ ...ev, _entryType: "event" })),
+        ...(detail.controls || []).map(ev => ({ ...ev, _entryType: "control" })),
+      ]
+        .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0) || Date.parse(a.occurredAt || 0) - Date.parse(b.occurredAt || 0))
+        .slice(-6);
+      if (!timeline.length) {
         const empty = document.createElement("p");
         empty.className = "hayate-ctx-muted";
-        empty.textContent = "まだ報告はありません。";
+        if (detail.ownerCompletedAt) {
+          empty.textContent = "完了済み（" + formatTime(detail.ownerCompletedAt) + "）" +
+            (detail.ownerCompletionNote ? " — " + detail.ownerCompletionNote : "");
+        } else if (detail.status === "pending") {
+          const waitUntil = Math.max(
+            detail.scheduledAt ? Date.parse(detail.scheduledAt) : -Infinity,
+            detail.stepStartAt ? Date.parse(detail.stepStartAt) : -Infinity,
+          );
+          if (waitUntil > Date.now()) {
+            empty.textContent = formatTime(new Date(waitUntil).toISOString()) + "（日本時間）になると着手できます。";
+          } else if (detail.blockedBy?.length || detail.hasPrivateBlocker) {
+            empty.textContent = "先行タスクの完了を待っています。";
+          } else {
+            empty.textContent = "まだ報告はありません。";
+          }
+        } else {
+          empty.textContent = "まだ報告はありません。";
+        }
         feedList.append(empty);
       } else {
-        for (const ev of events) {
+        for (const ev of timeline) {
           const row = document.createElement("div");
           row.className = "hayate-ctx-event";
           const head = document.createElement("div");
           head.className = "hayate-ctx-event-head";
           const label = document.createElement("strong");
-          label.textContent = ev.kind === "reply"
-            ? (ev.actedByName ? ev.actedByName + "（返信）" : "あなた（返信）")
-            : (eventLabels?.[ev.kind] || ev.kind);
-          if (ev.kind === "reply")
-            label.insertAdjacentHTML("beforeend", reviewDecisionBadge(ev.reviewDecision ?? ev.permissionDecision));
+          const text = document.createElement("p");
+          if (ev._entryType === "control") {
+            label.textContent = ev.kind === "handoff"
+              ? "担当の引き継ぎ"
+              : ev.kind === "pause"
+                ? "一時停止"
+                : "作業を再開";
+            const summary = ev.kind === "handoff"
+              ? `${liveBoard.agentName?.(ev.fromId) || "旧担当"} → ${liveBoard.agentName?.(ev.agentId) || "新担当"} に引き継ぎ`
+              : ev.kind === "pause"
+                ? "TAKAへの報告を一時停止しました。"
+                : "一時停止を解除しました。";
+            text.textContent = ev.note ? `${summary}\n${ev.note}` : summary;
+          } else {
+            label.textContent = ev.kind === "reply"
+              ? (ev.actedByName ? ev.actedByName + "（返信）" : "あなた（返信）")
+              : (eventLabels?.[ev.kind] || ev.kind);
+            if (ev.kind === "reply")
+              label.insertAdjacentHTML("beforeend", reviewDecisionBadge(ev.reviewDecision ?? ev.permissionDecision));
+            text.textContent = ev.structuredReport?.summary || ev.body || "";
+          }
           const time = document.createElement("time");
           time.textContent = formatTime(ev.occurredAt);
           head.append(label, time);
-          const text = document.createElement("p");
-          text.textContent = ev.structuredReport?.summary || ev.body || "";
           row.append(head);
           if (text.textContent) row.append(text);
           feedList.append(row);

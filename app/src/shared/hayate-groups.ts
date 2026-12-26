@@ -3,7 +3,9 @@ type Task = {
   status: string; latestKind?: string | null; controlKind?: string | null;
   paused?: boolean; pendingProposal?: boolean; pendingFollowup?: boolean;
   stalled?: boolean; resumeOverdue?: boolean;
-  dueOn?: string | null; completedAt?: string | Date | null; scheduledAt?: string | Date | null;
+  canEdit?: boolean; canReply?: boolean;
+  dueOn?: string | null; completedAt?: string | Date | null;
+  scheduledAt?: string | Date | null; stepStartAt?: string | Date | null;
 };
 
 export function awaitsAgentResume(t: Task) {
@@ -33,14 +35,17 @@ export function hayateGroups<T extends Task>({ tasks, today }: { tasks: T[]; tod
     "昨日の完了": completed(start - 24 * hour, start),
     "明日の期限": due(tomorrow),
     "昨夜の完了": completed(start - 6 * hour, start + 6 * hour),
-    "判断待ち": tasks.filter(t => t.pendingProposal || t.pendingFollowup ||
-      (t.status === "waiting_for_input" && t.latestKind === "question")),
+    "判断待ち": tasks.filter(t =>
+      t.status !== "cancelled" &&
+      t.canEdit !== false &&
+      (t.pendingProposal || t.pendingFollowup ||
+        (t.status === "waiting_for_input" && t.latestKind === "question" && !t.paused && t.canReply !== false))),
     "AIの停滞": tasks.filter(t => t.stalled || t.resumeOverdue),
     "今日の期限": due(today),
     "今日の完了": completed(start, start + 24 * hour),
     "AIの再開待ち": tasks.filter(awaitsAgentResume),
     "今日の定期タスク": tasks.filter(t => {
-      const at = time(t.scheduledAt);
+      const at = time(t.scheduledAt ?? t.stepStartAt);
       return at >= start && at < start + 24 * hour && t.status !== "cancelled";
     }),
   };

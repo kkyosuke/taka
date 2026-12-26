@@ -34,13 +34,25 @@ if (typeof window !== "undefined") {
 }
 
 function hayateLinks(items) {
-  return items.map(t => `<div class="hayate-pick-row"><a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
+  const now = Date.now();
+  return items.map(t => {
+    const startRef = t.status === "pending"
+      ? Math.max(
+          t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity,
+          t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity,
+        )
+      : -Infinity;
+    const timing = startRef > now
+      ? formatTime(new Date(startRef).toISOString()) + " 開始予定"
+      : formatTime(t.updatedAt) + " 更新";
+    return `<div class="hayate-pick-row"><a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
     data-task="${escapeHtml(t.id)}" data-number="${t.number}" data-status="${escapeHtml(t.status)}">
     <small>#${t.number} · ${escapeHtml(hayateTaskStatus(t))}</small>
     <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
-    <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(formatTime(t.updatedAt))} 更新</small>
+    <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(timing)}</small>
     <span aria-hidden="true">›</span></a>
-    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} を選択" aria-pressed="false">選択</button></div>`).join("");
+    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} を選択" aria-pressed="false">選択</button></div>`;
+  }).join("");
 }
 
 // The orb path is reversible while the full-size pose is still on screen.
@@ -1158,7 +1170,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     boardId: board || liveBoard.boardId(),
     originEl,
     onNavigate: navigateFromContext,
-    onDecision: decisionHandler(live?.resultNotifier()),
+    onDecision: (task, outcome) => decisionHandler(live?.resultNotifier())(task, outcome),
   });
   const contexts = hayateContextDraft({
     dialog,
@@ -1405,7 +1417,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       turn.answer = title.textContent = "定期予定のカレンダー";
       answer.append(title);
       hayateCalendar(dialog, answer, result.date, selectedProject?.id, item => {
-        if (contexts.pin(item)) openContextModal(item, title);
+        contexts.pin(item);
+        openContextModal(item, title);
       }, day => {
         turn.answer = day + " の定期予定を表示しました。";
         focus = JSON.stringify({ calendarDate: day });
@@ -1684,7 +1697,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
       title: link.querySelector("strong").textContent, status: link.dataset.status,
     };
-    if (contexts.pin(item, toggle) && !toggle) openContextModal(item, link);
+    contexts.pin(item, toggle);
+    if (!toggle) openContextModal(item, link);
   }
   dialog.addEventListener("click", event => {
     const pick = event.target.closest(".hayate-pick");

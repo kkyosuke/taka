@@ -1,6 +1,7 @@
 // Authenticated short-lived session tickets for bidirectional Gemini Live voice mode.
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { isProjectMemberRole, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { catalog } from "../../ui/companions.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -14,6 +15,7 @@ import {
   reserveLiveSeconds,
   settleLiveSessionUsage,
 } from "../plans/service.ts";
+import { projectAccessExistsSql, resolveProjectAccess } from "../tasks/access.ts";
 import { githubSource } from "../tasks/github-reviews.ts";
 import { linkedChatTools } from "../tasks/hayate-tools.ts";
 import type { Actor } from "../tasks/identity.ts";
@@ -49,6 +51,8 @@ export type LiveTicketPayload = Readonly<{
   cid: string;
   vp: string;
   pid?: string;
+  sbid?: string;
+  srole?: ProjectMemberRole;
   workspace?: true;
   sc?: string;
   gh: boolean;
@@ -160,6 +164,19 @@ export function verifyLiveTicket(
   if (p.pid !== undefined && (typeof p.pid !== "string" || !p.pid || p.pid.length > 128)) {
     return undefined;
   }
+  if (p.sbid !== undefined || p.srole !== undefined) {
+    if (
+      !p.pid ||
+      typeof p.sbid !== "string" ||
+      !p.sbid ||
+      p.sbid.length > 128 ||
+      p.sbid === p.bid ||
+      !isProjectMemberRole(p.srole) ||
+      p.gh !== false
+    ) {
+      return undefined;
+    }
+  }
   if (
     p.sc !== undefined &&
     (typeof p.sc !== "string" || !(LIVE_SCREENS as readonly string[]).includes(p.sc))
@@ -174,6 +191,7 @@ export function verifyLiveTicket(
     cid: companion.id,
     vp: companion.voice.preset,
     ...(p.pid ? { pid: p.pid } : {}),
+    ...(p.sbid && p.srole ? { sbid: p.sbid as string, srole: p.srole as ProjectMemberRole } : {}),
     ...(p.sc ? { sc: p.sc } : {}),
     ...(p.workspace ? { workspace: true as const } : {}),
     gh: p.gh,
@@ -253,12 +271,14 @@ export async function consumeLiveSession(
         ticket.pid
           ? and(
               eq(liveSession.projectId, ticket.pid),
-              sql`EXISTS (
-                SELECT 1 FROM project AS p
-                WHERE p.id = ${ticket.pid}
-                  AND p.board_id = ${ticket.bid}
-                  AND p.archived_at IS NULL
-              )`,
+              ticket.sbid
+                ? projectAccessExistsSql(ticket.uid, ticket.sbid, ticket.pid, "read")
+                : sql`EXISTS (
+                    SELECT 1 FROM project AS p
+                    WHERE p.id = ${ticket.pid}
+                      AND p.board_id = ${ticket.bid}
+                      AND p.archived_at IS NULL
+                  )`,
             )
           : isNull(liveSession.projectId),
       ),
@@ -302,16 +322,28 @@ export async function consumeLiveSession(
       return { ok: false, reason: "conflict" };
     }
     if (ticket.pid) {
-      const [selected] = await db
-        .select({ id: project.id })
-        .from(project)
-        .where(
-          and(eq(project.id, ticket.pid), eq(project.boardId, ticket.bid), isNull(project.archivedAt)),
-        )
-        .limit(1);
-      if (!selected) {
-        await settleLiveSessionUsage(db, ticket.sid, safeNow, 0).catch(() => {});
-        return { ok: false, reason: "project_unavailable" };
+      if (ticket.sbid) {
+        const access = await resolveProjectAccess(
+          db,
+          { userId: ticket.uid, boardId: ticket.bid },
+          ticket.pid,
+        );
+        if (!access || access.boardId !== ticket.sbid) {
+          await settleLiveSessionUsage(db, ticket.sid, safeNow, 0).catch(() => {});
+          return { ok: false, reason: "project_unavailable" };
+        }
+      } else {
+        const [selected] = await db
+          .select({ id: project.id })
+          .from(project)
+          .where(
+            and(eq(project.id, ticket.pid), eq(project.boardId, ticket.bid), isNull(project.archivedAt)),
+          )
+          .limit(1);
+        if (!selected) {
+          await settleLiveSessionUsage(db, ticket.sid, safeNow, 0).catch(() => {});
+          return { ok: false, reason: "project_unavailable" };
+        }
       }
     }
   }
@@ -365,15 +397,15 @@ export async function createLiveSession(
   }
 
   let projectId: string | undefined;
+  let sharedProject: { boardId: string; role: ProjectMemberRole } | undefined;
   if (input.projectId !== undefined) {
     projectId = value(input.projectId, 128);
-    const [selected] = await db
-      .select({ id: project.id })
-      .from(project)
-      .where(
-        and(eq(project.id, projectId), eq(project.boardId, actor.boardId), isNull(project.archivedAt)),
-      );
-    if (!selected) missing();
+    const access = await resolveProjectAccess(db, actor, projectId);
+    if (!access) missing();
+    if (access.boardId !== actor.boardId) {
+      if (!isProjectMemberRole(access.role)) forbidden();
+      sharedProject = { boardId: access.boardId, role: access.role };
+    }
   }
 
   const limit = await checkAiUserLimit(env, actor.userId);
@@ -408,7 +440,7 @@ export async function createLiveSession(
   }
 
   try {
-    const gh = Boolean(await linkedChatTools(db, actor.userId, github));
+    const gh = sharedProject ? false : Boolean(await linkedChatTools(db, actor.userId, github));
     const sid = randomUUID();
     const expiresAt = nowMs + LIVE_SESSION_TICKET_TTL_MS;
     const sessionMaxSec = Math.min(LIVE_SESSION_MAX_DURATION_SEC, quota.reservedSeconds);
@@ -420,6 +452,7 @@ export async function createLiveSession(
         cid: companion.id,
         vp: companion.voice.preset,
         ...(projectId ? { pid: projectId } : {}),
+        ...(sharedProject ? { sbid: sharedProject.boardId, srole: sharedProject.role } : {}),
         ...(input.workspace ? { workspace: true as const } : {}),
         ...(screen ? { sc: screen } : {}),
         gh,
