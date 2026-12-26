@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-function loadBackSwipe() {
+function loadSettings(globals: Record<string, unknown> = {}) {
   const source = read("public/live/settings-landing.js");
   const windowObj: Record<string, unknown> = {
     addEventListener() {},
@@ -32,8 +32,13 @@ function loadBackSwipe() {
     phone: mq,
     reducedMotion: { matches: false, addEventListener() {} },
     innerWidth: 390,
+    ...globals,
   });
-  return windowObj.takaBackSwipe as {
+  return windowObj;
+}
+
+function loadBackSwipe() {
+  return loadSettings().takaBackSwipe as {
     BACK_SWIPE_DISTANCE: number;
     BACK_SWIPE_FLING_DISTANCE: number;
     BACK_SWIPE_FLING_VELOCITY: number;
@@ -301,4 +306,36 @@ test("設定内の全詳細画面が右スライド遷移・インタラクテ�
     /& #integrations \.integration-back\s*\{[^}]*background:transparent;[^}]*color:#dbeaff;/s,
     "夜空ダークモードでも外部連携詳細の戻るボタンが高コントラストであること",
   );
+});
+
+test("設定詳細から右上メニューで開いたプランは戻り先を残し、サイドバーの切替は履歴を増やさない", () => {
+  const steps: string[] = [];
+  const location = { hash: "#mcp/codex" };
+  const history = {
+    state: { from: "settings" },
+    pushState(state: { settingsEntry?: boolean }, _title: string, url: string) {
+      steps.push("push " + url + " " + state.settingsEntry);
+    },
+    replaceState(_state: unknown, _title: string, url: string) { steps.push("replace " + url); },
+  };
+  const settings = loadSettings({ history, location, scrollY: 0 }).takaSettings as {
+    navigate: (link: unknown, route: () => void) => boolean;
+  };
+  function open(menu: boolean) {
+    const link = {
+      hash: "#plan", matches: () => false,
+      closest: (selector: string) => selector === "#settings-menu" ? menu : selector.includes(".preferences-list"),
+    };
+    assert.equal(settings.navigate(link, () => steps.push("route")), true);
+  }
+  open(true);
+  open(false);
+  location.hash = "#project/one";
+  open(true);
+  location.hash = "#account";
+  open(true);
+  assert.deepEqual(steps, [
+    "push #plan true", "route", "replace #plan", "route",
+    "push #plan true", "route", "replace #plan", "route",
+  ]);
 });

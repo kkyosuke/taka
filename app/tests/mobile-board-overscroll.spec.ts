@@ -266,6 +266,12 @@ test.describe("タスク一覧のスクロール時に下部フッターが消�
 
     // Scenario check: tapping another tab from scrolled task list works immediately and returning preserves footer
     await page.setViewportSize({ width: 390, height: 844 });
+    // Wait for the visual viewport and the fixed footer to finish resizing
+    // before sending a single touch at the new screen coordinates.
+    await page.waitForFunction(() => visualViewport?.width === 390 && visualViewport.height === 844);
+    await page.evaluate(() => new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await assertFooterVisibleAndClickable("restored-390");
     await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "Todo" }).tap();
     await expect(page.locator("#page-todo")).toBeVisible();
     await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "タスク一覧" }).tap();

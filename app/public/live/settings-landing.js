@@ -162,6 +162,10 @@ window.takaSettings = (() => {
     if (!isSettingsTarget(currentKey)) {
       origin = { hash: location.hash, y: scrollY, opener: profile };
       history.pushState({ settingsEntry: true }, "", link.hash);
+    } else if (detailSections.has(currentKey) && link.closest("#settings-menu")) {
+      // Opening another setting from the profile menu must preserve the detail
+      // and the original board entry. The sidebar still switches in place.
+      history.pushState({ settingsEntry: true }, "", link.hash);
     } else if (detailSections.has(currentKey)) {
       history.replaceState(history.state?.settingsEntry ? history.state : null, "", link.hash);
     } else {
