@@ -132,8 +132,18 @@ export async function resolveHayateContexts(
   actor: Actor,
   raw: unknown,
 ): Promise<ResolvedHayateContext[]> {
+  return (await resolveHayateInput(db, actor, raw)).attachedContexts;
+}
+
+// Only attachedContexts goes to the model. Bind replies to the same snapshot, even if
+// someone answers the original question before the provider returns a suggestion.
+export async function resolveHayateInput(
+  db: TaskDatabase,
+  actor: Actor,
+  raw: unknown,
+): Promise<{ attachedContexts: ResolvedHayateContext[]; questionId?: string }> {
   const refs = parseHayateContexts(raw);
-  if (!refs.length) return [];
+  if (!refs.length) return { attachedContexts: [] };
 
   const now = new Date();
   const projectIds = [...new Set(
@@ -384,5 +394,9 @@ export async function resolveHayateContexts(
       }
     }
   }
-  return resolved;
+  const single = matchedTasks.size === 1 ? matchedTasks.values().next().value?.task : undefined;
+  return {
+    attachedContexts: resolved,
+    questionId: single?.latestKind === "question" ? single.latestEventId ?? undefined : undefined,
+  };
 }

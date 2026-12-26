@@ -497,7 +497,7 @@ test("タスクを1件参照した相談だけが操作案を受け取り、モ�
   });
   assert.match(offer.queries[0], /propose_action/);
   assert.ok(!offer.queries[0].includes(task.id));
-  for (const invalid of [{taskId:other.id}, {reviewDecision:"approve"}, {permissionDecision:"allow"}])
+  for (const invalid of [{taskId:other.id}, {questionId:"fake"}, {reviewDecision:"approve"}, {permissionDecision:"allow"}])
     await assert.rejects(askBoard(db, actor, question, action({action:"reply", ...invalid}).env), { status:502 });
   for (const refs of [undefined, [...contexts, {kind:"task",taskId:other.id}]]) {
     const refused = action({action:"reply"});
@@ -557,4 +557,23 @@ test("成果物の有無で絞り込み、集計の各区分を同じページ�
   assert.deepEqual(report.segments, [[0]]);
   const morning = (await run({name:"aggregate_tasks",args:{by:"morning"}}))?.view;
   assert.deepEqual(morning?.segments, [[],[],[],[]]);
+});
+
+test("質問IDをモデルに渡さずにサーバーで返信案を元の質問に結びつける", async t => {
+  const { db, actor, add } = await fixture(t);
+  const task = await add("会場の手配");
+  const agent = await manage(db, actor, ["agents"], "POST", { name: "準備係" });
+  assert.ok("id" in agent);
+  const worker = { agentId: agent.id, boardId: actor.boardId };
+  await recordEvent(db, worker, task.id, "claim", { assignedOnly: false });
+  const question = await recordEvent(db, worker, task.id, "questions", {
+    version: 1, message: "何台にしますか？", questionType: "text",
+  });
+  assert.ok(question.latestEventId);
+  const args = { action: "reply", message: "5台にしてください" };
+  const offer = provider([{ functionCall: { name: "propose_action", args } }]);
+  const contexts = [{ kind: "task", taskId: task.id }];
+  const result = await askBoard(db, actor, { ...input, boardId: actor.boardId, contexts }, offer.env);
+  assert.deepEqual(result, { tool: "propose_action", ...args, questionId: question.latestEventId });
+  assert.ok(!offer.queries[0].includes(question.latestEventId));
 });

@@ -1,6 +1,8 @@
 export default {
   files: { views: "public/live/hayate-views.js", actions: "public/live/hayate-actions.js", contexts: "public/live/hayate-contexts.js" },
   cases: [
+    ["actions", "Boolean(questionId) && questionId === task.latestEventId", "true"],
+    ["actions", "Boolean(questionId) && questionId === task.latestEventId", "questionId === task.latestEventId"],
     ["views", "!projectId || schedules.get(item.scheduleId)?.projectId === projectId", "true"],
     ["actions", "task.canEdit === false", "false"],
     ["actions", "task.canReply !== false", "true"],

@@ -20,7 +20,7 @@ import {
 import { summarize } from "./hayate-prompt.ts";
 import { githubSource } from "./github-reviews.ts";
 import { imageParts } from "./hayate-images.ts";
-import { resolveHayateContexts } from "./hayate-contexts.ts";
+import { resolveHayateInput } from "./hayate-contexts.ts";
 import type { BoardPlan } from "../plans/policy.ts";
 import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import type { Actor } from "./identity.ts";
@@ -89,7 +89,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       forbidden();
   }
   const images = imageParts(input.images);
-  const attachedContexts = await resolveHayateContexts(db, actor, input.contexts);
+  const { attachedContexts, questionId } = await resolveHayateInput(db, actor, input.contexts);
   const limit = await checkAiUserLimit(env, actor.userId);
   if (limit === "limited") {
     trace.reason = "AI_USER_RATE_LIMITED";
@@ -255,6 +255,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       if (response.answer) return { answer: response.answer, ...(view && { view }), ...extra };
       if (!response.tool) break;
       const { tool, parts, call } = response;
+      if (tool.card?.tool === "propose_action" && "action" in tool.card && tool.card.action === "reply")
+        return { ...tool.card, questionId, ...extra };
       if (tool.card) return { ...tool.card, ...extra };
       if (tool.view) {
         view = tool.view;
