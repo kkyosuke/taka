@@ -19,7 +19,7 @@ function fixture(t: TestContext) {
   sql.exec(`CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,name TEXT,emailVerified INTEGER,createdAt TEXT);
     CREATE TABLE session(userId TEXT);
     INSERT INTO user VALUES('a','a@example.test','A',1,'2026-01-01'),('b','b@example.test','B',1,'2026-02-01');`);
-  migrateDomain(sql);
+  assert.doesNotThrow(() => migrateDomain(sql), "利用規約とプライバシーポリシーを欠番なく順番に登録できる");
   migrateDomain(sql);
   sql.exec(
     "INSERT INTO board(id,owner_id,created_at) VALUES('one','a',1),('two','b',1)",

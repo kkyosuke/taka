@@ -436,14 +436,14 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 11);
 
-  await migrate(previous, 68, 74);
+  await migrate(previous, 68, 75);
   await accept(legal, "owner", {
     subject: "owner", terms: 5, privacy: 8, confirmed: ["terms", "privacy"],
   });
   const oldTerms5 = await legalDocument(legal, "terms");
   const oldPrivacy8 = await legalDocument(legal, "privacy");
   const priorConsents = await consentHistory(legal, "owner");
-  await migrate(previous, 75, 76);
+  await migrate(previous, 76, 76);
   assert.deepEqual(await legalDocument(legal, "terms", 5), oldTerms5);
   assert.deepEqual(await legalDocument(legal, "privacy"), oldPrivacy8);
   assert.deepEqual(await consentHistory(legal, "owner"), priorConsents);

@@ -7,6 +7,7 @@ export default {
     "legal": "src/server/legal.ts",
   },
   cases: [
+    ["domainMigrate", "    [\"0076_plan_pricing_revision\", read(\"0076_plan_pricing_revision.sql\")],\n", ""],
     ["pricingTermsV6", "30%OFFの特別割引", "50%OFFの特別割引"],
     ["pricingTermsV6", "Premium：月額1,400円", "Premium：月額500円"],
     ["pricingTermsV6", "変更や解約予約の取り消し後も旧料金と割引", "変更後は新料金"],
