@@ -1485,7 +1485,7 @@ taka-install {
   font-weight: 700;
 }
 
-.reply:has(.review-decision) button[type="submit"]:disabled { opacity: .55; cursor: default; }
+.reply:has(.review-decision) button[type="submit"]:disabled:not([data-busy="true"]) { opacity: .55; cursor: default; }
 .reply:has(.review-decision) { flex-wrap: wrap; }
 .review-decision {
   flex: 1 0 100%;
@@ -1570,9 +1570,10 @@ taka-install {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.review-decision:disabled label {
+.review-decision:disabled label,
+.review-decision__choices label:has(input:disabled) {
   cursor: default;
-  opacity: 0.65;
+  opacity: 0.55;
 }
 .review-badge {
   display: inline-block;
@@ -2630,7 +2631,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     font-weight: 700;
     transition: background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
   }
-  #cards .deck .reply button[type="submit"]:disabled {
+  #cards .deck .reply button[type="submit"]:disabled:not([data-busy="true"]) {
     background-color: #4671bf;
     background-image: none;
     color: #ffffff;
@@ -3422,6 +3423,12 @@ dialog.instruction-learning-dialog[open] {
   display: flex;
   flex-direction: column;
 }
+.instruction-learning-dialog .learning-dialog-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
 dialog.instruction-learning-dialog::backdrop {
   background: #05153188;
   backdrop-filter: blur(5px);
@@ -3465,7 +3472,7 @@ dialog.instruction-learning-dialog::backdrop {
   display: grid;
   align-content: start;
   gap: 12px;
-  padding-right: 2px;
+  padding: 0 2px 4px 0;
 }
 .instruction-learning-dialog .learning-dialog-meta {
   display: flex;
@@ -3561,14 +3568,6 @@ dialog.instruction-learning-dialog::backdrop {
   color: var(--soft, #506586);
   overflow-wrap: anywhere;
 }
-.instruction-learning-dialog .learning-dialog-progress {
-  flex: none;
-  margin: 10px 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--accent, #174fc1);
-  overflow-wrap: anywhere;
-}
 .instruction-learning-dialog .learning-dialog-error {
   flex: none;
   margin: 10px 0 0;
@@ -3587,12 +3586,67 @@ dialog.instruction-learning-dialog::backdrop {
   padding-top: 12px;
   border-top: 1px solid var(--edge, #e3ecfa);
 }
+.instruction-learning-dialog .learning-dialog-actions.learning-dialog-actions--decision {
+  display: block;
+}
 .instruction-learning-dialog .learning-dialog-actions button {
   min-height: 44px;
   padding: 8px 16px;
   border-radius: 12px;
   font-size: 14px;
   font-weight: 700;
+}
+.instruction-learning-dialog .review-decision__choices--buttons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  box-sizing: border-box;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn {
+  --choice-ink: #384e6d;
+  --choice-soft: #ffffffc9;
+  --choice-edge: transparent;
+  --choice-active: #dce8fa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--choice-edge);
+  border-radius: 10px;
+  background: var(--choice-soft);
+  color: var(--choice-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {
+  --choice-ink: #8a470c;
+  --choice-soft: #fff8ef;
+  --choice-edge: #efd7b8;
+  --choice-active: #ffe4c2;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="approve"] {
+  --choice-ink: #146342;
+  --choice-soft: #f2fbf6;
+  --choice-edge: #bfe0cd;
+  --choice-active: #d3f2df;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn:enabled:is(:hover, :active) {
+  background: var(--choice-active);
+  border-color: var(--choice-ink);
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-busy="true"] {
+  background: var(--choice-active);
+  border-color: var(--choice-ink);
+  box-shadow: inset 0 0 0 1px var(--choice-ink), 0 2px 6px rgba(15, 37, 78, 0.08);
+  opacity: 1;
+  cursor: progress;
+}
+.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .instruction-learning-dialog .learning-btn-primary {
   background: #204bc4;
@@ -3610,9 +3664,13 @@ dialog.instruction-learning-dialog::backdrop {
   background: transparent;
   color: var(--soft, #506586);
 }
-.instruction-learning-dialog button:disabled {
+.instruction-learning-dialog button:disabled:not([data-busy="true"]) {
   opacity: .55;
   cursor: default;
+}
+.instruction-learning-dialog button.taka-busy-btn[data-busy="true"] {
+  opacity: .94;
+  cursor: progress;
 }
 body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog {
   background: #13223b;
@@ -3632,8 +3690,26 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-hint {
   color: #b8cbe8;
 }
-body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-progress {
-  color: #93c5fd;
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .review-decision__choices {
+  background: #0f1f3a;
+  border-color: #2f466d;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="reject"] {
+  --choice-ink: #ffd494;
+  --choice-soft: #2c2218;
+  --choice-edge: #6c4c29;
+  --choice-active: #493115;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-learning-decision="approve"] {
+  --choice-ink: #7ee8be;
+  --choice-soft: #122e2a;
+  --choice-edge: #265e53;
+  --choice-active: #15473c;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions button.review-decision__btn[data-busy="true"] {
+  background: var(--choice-active);
+  border-color: var(--choice-ink);
+  box-shadow: inset 0 0 0 1px var(--choice-ink), 0 2px 8px rgba(4, 12, 28, 0.38);
 }
 body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-error {
   color: #fca5a5;
@@ -3649,7 +3725,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   dialog.instruction-learning-dialog {
     padding: 16px;
   }
-  .instruction-learning-dialog .learning-dialog-actions {
+  .instruction-learning-dialog .learning-dialog-actions:not(.learning-dialog-actions--decision) {
     flex-direction: column;
   }
   .instruction-learning-dialog .learning-dialog-actions button {

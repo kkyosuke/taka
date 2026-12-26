@@ -873,3 +873,8 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 今日のタイムライン（`#day-timeline`）は工程が途中で中止された場合の後続未生成工程を「中止」と表示し、生成済み工程に待機理由バッジを付与し、前日以前開始で本日 `stepStartAt` を迎える進行中ワークフローも含めて日付付きで表示し、更新時にスクロール位置とフォーカスを保持する。
 - 定期予定編集ダイアログは重複起動を防ぎ、`@taka/mcp/schedules` の `validateStepStarts`・`MAX_STEP_DAY_OFFSET` を正本参照して入力中・送信時の両方で工程開始時刻を検証し、人担当切替時に古いエラーを消し、削除済み工程担当 AI を視覚的に警告し、高さの異なる工程行のドラッグ並べ替えを各行の実測座標で正確に行う。
 - Todo の左右スワイプ（`todo-binary-swipe.js`）と上スワイプ送信（`todo-send-swipe.js`）は `binaryPending` / `binarySwipeState` / `[inert]` 中の競合・二重送信を防ぎ、「あとで確認」長押しメニュー（`later.js`）は指を離しただけで誤確定しない。Todo キュー（`queue.js`）は `Math.max(updatedAt, scheduledAt, stepStartAt)` で同順位を並べ替え、Undo スナックバー（`undo-bar.js`）は呼び出し元の `onDismiss` を転送し、PWA バッジ（`app-badge.js`）は API 成功後のみキャッシュ更新して復帰時（`visibilitychange`）に再同期し、朝の報告のラジオ起動（`morning.js`）は最新ボードスナップショットを使い、卓上モニター（`desk-monitor.js`）は一時停止中・遅延待機中の親・返信不可質問を除外して担当 AI 名を解決する。
+
+### 「AIへの指示の修正方針」承認・否認 UI と処理中ローディングのタスク統一
+
+- お知らせから開く「AIへの指示の修正方針」モーダル（`#instruction-learning-dialog`）の未処理方針（`pending`）では、タスク画面の承認・否認 UI と同じ `.review-decision__choices` 配色・レイアウトによる「却下」（アンバー系）と「承認」（グリーン系）の 2 つの直接操作ボタン（`.review-decision__choices--buttons`／各 46px 以上・ライト／ダーク両配色対応）のみをフッターに配置し、1 タップで承認・却下を実行できる（閉じる操作はヘッダーの `×` ボタンおよび `Esc`）。プラン非対象またはアーカイブ済みプロジェクトでは「承認」ボタンのみ無効化し「却下」は実行できる。
+- 初期読み込み時は共通スケルトン `window.takaLoading.dialogBody(..., "learning")`（`.taka-sk-dialog--learning`）で本文と 2 ボタン枠を含む骨格を表示する。承認・却下・確認済み・取り消し・タスク返信／完了送信の処理中は、タスク画面と共通の `window.takaLoading.setButtonBusy`（`.taka-busy-btn[data-busy="true"]`）で幅・高さを変えずに押下したボタンの中央へスピナーを表示し（CLS < 0.001）、処理中は他ボタン・テキストエリア・閉じる・Esc キャンセルを抑止しつつ支援技術へ `sr-only` `role="status"` で進行を通知する。エラー時はボタンと既存 `aria-label` を元に戻し、編集中の修正方針を保持したまま再試行できる。
