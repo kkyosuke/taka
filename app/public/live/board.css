@@ -5381,7 +5381,8 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   white-space: nowrap;
   flex: none;
 }
-.radio-briefing-trigger svg {
+.radio-briefing-trigger svg,
+#morning-report .morning-actions svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -5399,12 +5400,21 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   gap: 8px;
   margin-top: 10px;
 }
+#morning-report .morning-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 0;
+  padding-inline: 12px;
+}
 #morning-report .morning-actions [data-morning-radio] {
   background: #0b57d0;
   color: #ffffff;
   border: 0;
   border-radius: 10px;
-  padding: 8px 14px;
+  padding-block: 8px;
   font-weight: 700;
   cursor: pointer;
 }
