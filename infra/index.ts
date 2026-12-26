@@ -252,7 +252,7 @@ const live = deploy(
             { type: "plain_text", name: "STRIPE_PREVIOUS_RELEASE_COUPON_ID", text: billing.previousReleaseCouponId },
             { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PRO_MONTHLY", text: billing.legacyProMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY", text: billing.legacyPremiumMonthlyPriceId },
-            { type: "plain_text", name: "STRIPE_RELEASE_COUPON_ID", text: billing.releaseCouponId },
+            { type: "plain_text", name: "STRIPE_INTRO_COUPON_ID", text: billing.releaseCouponId },
             { type: "plain_text", name: "STRIPE_LEGACY_RELEASE_COUPON_ID", text: billing.legacyReleaseCouponId },
             { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
           ]

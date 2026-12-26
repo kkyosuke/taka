@@ -18,7 +18,7 @@ export type BillingEnv = Readonly<{
   STRIPE_LEGACY_PRICE_PRO_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_APEX_MONTHLY?: string;
-  STRIPE_RELEASE_COUPON_ID?: string;
+  STRIPE_INTRO_COUPON_ID?: string;
   STRIPE_LEGACY_RELEASE_COUPON_ID?: string;
   STRIPE_PORTAL_CONFIGURATION_ID?: string;
   STRIPE_API_BASE?: string;
@@ -77,7 +77,7 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
   const legacyProRaw = env.STRIPE_LEGACY_PRICE_PRO_MONTHLY?.trim() || "";
   const legacyPremiumRaw = env.STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?.trim() || "";
   const legacyApexRaw = env.STRIPE_LEGACY_PRICE_APEX_MONTHLY?.trim() || "";
-  const releaseCouponId = env.STRIPE_RELEASE_COUPON_ID?.trim() || null;
+  const releaseCouponId = env.STRIPE_INTRO_COUPON_ID?.trim() || null;
   const legacyReleaseCouponRaw =
     env.STRIPE_LEGACY_RELEASE_COUPON_ID?.trim() || "";
   const portalConfigurationId =
@@ -226,10 +226,14 @@ export function isLegacyReleaseCouponId(
   return config.legacyReleaseCouponIds.includes(couponId);
 }
 
+export const activeStripeStatuses: readonly StripeSubscriptionStatus[] = [
+  "active", "trialing", "past_due",
+];
+
 export function isActiveStripeSubscription(
   status: StripeSubscriptionStatus | null | undefined,
 ): boolean {
-  return status === "active" || status === "trialing" || status === "past_due";
+  return status != null && activeStripeStatuses.includes(status);
 }
 
 // Determines the effective board plan from an authoritative Stripe subscription state.

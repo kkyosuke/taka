@@ -19,6 +19,7 @@ import {
   createBoardPortal,
   getBoardBillingInvoices,
   getBoardBillingSummary,
+  getBoardPlanAndBilling,
   processStripeWebhook,
   reconcileBillingSubscriptions,
   selectAuthoritativeSubscription,
@@ -36,6 +37,7 @@ import {
   formatCardBrand,
   invoiceStatusLabel,
 } from "../../src/shared/billing.ts";
+import { deliverIntroNotices } from "../../src/server/billing/intro-notice.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { getBoardPlan } from "../../src/server/plans/service.ts";
 import { STRIPE_CHECKOUT_REFUND_NOTICE } from "../../src/shared/tokushoho.ts";
@@ -57,7 +59,7 @@ function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
     STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
     STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
     STRIPE_PRICE_APEX_MONTHLY: TEST_APEX_PRICE,
-    STRIPE_RELEASE_COUPON_ID: "coupon_test_30",
+    STRIPE_INTRO_COUPON_ID: "coupon_test_30",
     STRIPE_PORTAL_CONFIGURATION_ID: TEST_PORTAL_CONFIG,
     ...overrides,
   };
@@ -318,6 +320,9 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
     const body = typeof init?.body === "string" ? init.body : "";
     const headers = new Headers(init?.headers);
     calls.push({ method, url, body, idem: headers.get("idempotency-key") });
+    if (new URL(url).pathname === "/v1/subscriptions") {
+      return Response.json({ data: [] });
+    }
     if (url.endsWith("/v1/customers")) {
       return Response.json({ id: "cus_owner_1" });
     }
@@ -454,8 +459,9 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
     fakeFetch,
   );
   assert.equal(second.url, "https://checkout.stripe.com/c/pay/cs_test_1");
-  assert.equal(calls.length, 3);
-  const secondCheckoutParams = new URLSearchParams(calls[2]!.body);
+  assert.equal(calls.length, 4);
+  assert.equal(new URL(calls[2]!.url).searchParams.get("customer"), "cus_owner_1");
+  const secondCheckoutParams = new URLSearchParams(calls[3]!.body);
   assert.equal(secondCheckoutParams.get("line_items[0][price]"), TEST_PREMIUM_PRICE);
   assert.equal(
     secondCheckoutParams.get("success_url"),
@@ -472,7 +478,7 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
     fakeFetch,
   );
   assert.equal(portal.url, "https://billing.stripe.com/p/session/bps_test_1");
-  const portalParams = new URLSearchParams(calls[3]!.body);
+  const portalParams = new URLSearchParams(calls[4]!.body);
   assert.equal(portalParams.get("customer"), "cus_owner_1");
   assert.equal(portalParams.get("configuration"), TEST_PORTAL_CONFIG);
   assert.equal(portalParams.get("return_url"), `${origin}/app?billing=portal#plan`);
@@ -1885,7 +1891,7 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
   assert.deepEqual(visitedCustomers, []);
 });
 
-test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消後も50%OFFを継続し、解約後の再申込には新料金を適用する", async () => {
+test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消後も50%OFFを継続し、解約後の再申込には通常料金を適用する", async () => {
   const LEGACY_PRO = "price_legacy_pro_300";
   const LEGACY_PREMIUM = "price_legacy_premium_500";
   const LEGACY_APEX = "price_legacy_apex_1000";
@@ -1903,14 +1909,14 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
   };
 
   for (const overrides of [
-    { STRIPE_RELEASE_COUPON_ID: "" },
+    { STRIPE_INTRO_COUPON_ID: "" },
     { STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY: "" },
     { STRIPE_PREVIOUS_RELEASE_COUPON_ID: "" },
     { STRIPE_PREVIOUS_PRICE_PRO_MONTHLY: TEST_PRO_PRICE },
     { STRIPE_PREVIOUS_RELEASE_COUPON_ID: RELEASE_COUPON },
   ]) {
     assert.equal(resolveBillingConfig(stripeEnv({
-      ...previous, STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON, ...overrides,
+      ...previous, STRIPE_INTRO_COUPON_ID: RELEASE_COUPON, ...overrides,
     })).mode, "unavailable");
   }
 
@@ -1921,7 +1927,7 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
       STRIPE_LEGACY_PRICE_PRO_MONTHLY: `${LEGACY_PRO}, ${TEST_PRO_PRICE}, ${LEGACY_PRO}`,
       STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
       STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
-      STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+      STRIPE_INTRO_COUPON_ID: RELEASE_COUPON,
       STRIPE_LEGACY_RELEASE_COUPON_ID: `${LEGACY_RELEASE_COUPON}, ${RELEASE_COUPON}, ${LEGACY_RELEASE_COUPON}`,
     }),
   );
@@ -1958,9 +1964,9 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
     effectivePlanForSubscription(resolved.config, "active", LEGACY_APEX, "free"),
     "apex",
   );
-  // Partial config with only STRIPE_RELEASE_COUPON_ID or STRIPE_LEGACY_RELEASE_COUPON_ID must fail closed.
+  // Partial config with only STRIPE_INTRO_COUPON_ID or STRIPE_LEGACY_RELEASE_COUPON_ID must fail closed.
   assert.equal(
-    resolveBillingConfig({ TAKA_STAGE: "dev", STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON }).mode,
+    resolveBillingConfig({ TAKA_STAGE: "dev", STRIPE_INTRO_COUPON_ID: RELEASE_COUPON }).mode,
     "unavailable",
   );
   assert.equal(
@@ -1978,7 +1984,7 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
     STRIPE_LEGACY_PRICE_PRO_MONTHLY: LEGACY_PRO,
     STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
     STRIPE_LEGACY_PRICE_APEX_MONTHLY: LEGACY_APEX,
-    STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+    STRIPE_INTRO_COUPON_ID: RELEASE_COUPON,
     STRIPE_LEGACY_RELEASE_COUPON_ID: LEGACY_RELEASE_COUPON,
   });
 
@@ -1997,6 +2003,7 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
       new Date("2026-12-25T00:00:00Z"),
       async (input, init) => {
         const url = String(input);
+        if (new URL(url).pathname === "/v1/subscriptions") return Response.json({ data: [] });
         if (url.endsWith("/v1/customers")) {
           return Response.json({ id: "cus_rel_1" });
         }
@@ -2013,10 +2020,10 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
     assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
     assert.equal(checkoutParams!.get("line_items[0][price]"), expectedPriceId);
     assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
-    assert.equal(
-      checkoutParams!.get("custom_text[submit][message]"),
-      STRIPE_CHECKOUT_REFUND_NOTICE,
-    );
+    assert.equal(checkoutParams!.get("subscription_data[metadata][taka_offer]"), "intro");
+    const message = checkoutParams!.get("custom_text[submit][message]")!;
+    assert.match(message, /初回6か月.*7か月目から通常料金/);
+    assert.ok(message.endsWith(STRIPE_CHECKOUT_REFUND_NOTICE));
   }
 
   // 3. Legacy-price Pro subscription is recognized by sync without downgrading to Free.
@@ -2252,15 +2259,197 @@ test("新規契約は30%OFF、旧契約はプラン変更・解約予約取消�
   const canceled = await syncBoardBilling(db, owner, {}, env, new Date(), stripeMock);
   assert.equal(canceled.plan.id, "free");
   assert.equal(canceled.billing.usesPreviousPricing, false);
-  assert.deepEqual(canceled.plans.map(p => p.monthlyPriceYen), [0, 420, 1400, 4200]);
+  assert.equal(canceled.billing.offer, "regular");
+  assert.deepEqual(canceled.plans.map(p => p.monthlyPriceYen), [0, 600, 2000, 6000]);
+  let params: URLSearchParams | null = null;
   await createBoardCheckout(
     db, owner, { email: "owner@example.test", name: "Owner" }, { planId: "premium" },
     env, "https://taka.example", new Date(), async (input, init) => {
+      if (new URL(String(input)).pathname === "/v1/subscriptions") return Response.json({ data: [liveSub] });
       assert.ok(String(input).endsWith("/v1/checkout/sessions"));
-      const params = new URLSearchParams(String(init?.body));
-      assert.equal(params.get("line_items[0][price]"), TEST_PREMIUM_PRICE);
-      assert.equal(params.get("discounts[0][coupon]"), RELEASE_COUPON);
+      params = new URLSearchParams(String(init?.body));
       return Response.json({ id: "cs_new", url: "https://checkout.stripe.com/c/pay/cs_new" });
     },
   );
+  assert.equal(params!.get("line_items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(params!.get("discounts[0][coupon]"), null);
+  assert.equal(params!.get("subscription_data[metadata][taka_offer]"), "regular");
+  assert.match(params!.get("custom_text[submit][message]")!, /通常料金¥2,000／月/);
+});
+
+test("Webhook 未着でも有料契約の二重申込や初回割引の取り直しを拒み、同期で回復する", async (t) => {
+  const { sqlite, db } = setup();
+  t.after(() => sqlite.close());
+  const owner = await resolveActor(db, null, async () => "u");
+  const env = stripeEnv();
+  sqlite.prepare(`INSERT INTO board_billing(board_id,stripe_customer_id,updated_at)
+    VALUES (?, 'cus_delay', 1)`).run(owner.boardId);
+  const prior = {
+    id: "sub_delay", customer: "cus_delay", status: "canceled", created: 1,
+    items: { data: [{ price: TEST_PRO_PRICE }] },
+  };
+  const attempt = { ...prior, id: "sub_attempt", status: "incomplete", created: 2 };
+  const requests: URLSearchParams[] = [];
+  const stripe: typeof fetch = async (input, init) => {
+    if (new URL(String(input)).pathname === "/v1/subscriptions") return Response.json({ data: [attempt, prior] });
+    requests.push(new URLSearchParams(String(init?.body)));
+    return Response.json({ url: "https://checkout.stripe.com/c/pay/cs_new" });
+  };
+  const checkout = () => createBoardCheckout(db, owner, { email: "owner@example.test", name: "Owner" },
+    { planId: "pro" }, env, "https://taka.example", new Date(), stripe);
+  const paths: string[] = [];
+  await assert.rejects(createBoardCheckout(db, owner, { email: "owner@example.test", name: "Owner" },
+    { planId: "pro" }, env, "https://taka.example", new Date(), async (input) => {
+      const path = new URL(String(input)).pathname;
+      paths.push(path);
+      return path === "/v1/subscriptions"
+        ? Response.json({})
+        : Response.json({ url: "https://checkout.stripe.com/c/pay/cs_unexpected" });
+    }), { status: 502 });
+  assert.deepEqual(paths, ["/v1/subscriptions"]);
+  await assert.rejects(checkout(), { status: 409 });
+  assert.equal((await syncBoardBilling(db, owner, {}, env, new Date(), stripe)).billing.offer, "regular");
+  prior.status = "active";
+  await assert.rejects(checkout(), { status: 409 });
+  assert.equal(requests.length, 0);
+  prior.status = "canceled";
+  await checkout();
+  assert.equal(requests[0].has("discounts[0][coupon]"), false);
+});
+
+test("初回の6か月はStripeの終了日を使用し、変更・更新・再同期でも延長しない", async (t) => {
+  const { sqlite, db } = setup();
+  t.after(() => sqlite.close());
+  const owner = await resolveActor(db, null, async () => "u");
+  const env = stripeEnv();
+  const now = new Date("2027-01-31T12:00:00Z");
+  const end = Date.parse("2027-07-31T12:00:00Z");
+  const sub = {
+    id: "sub_intro", customer: "cus_intro", status: "active",
+    created: now.getTime() / 1000, current_period_end: Date.parse("2027-02-28T12:00:00Z") / 1000,
+    metadata: { board_id: owner.boardId, taka_offer: "intro" },
+    items: { data: [{ id: "si_intro", price: TEST_PRO_PRICE }] },
+    cancel_at_period_end: false,
+    discounts: [
+      { source: { coupon: env.STRIPE_INTRO_COUPON_ID }, end: end / 1000 },
+      { source: { coupon: "custom" }, end: end / 1000 + 3000 },
+    ],
+  };
+  let listExpansion: string | null = null;
+  const stripe: typeof fetch = async (req, init) => {
+    const url = new URL(String(req));
+    if (url.pathname === "/v1/subscriptions") {
+      listExpansion = url.searchParams.get("expand[]");
+      return Response.json({ data: [sub] });
+    }
+    assert.equal(url.pathname, "/v1/subscriptions/sub_intro");
+    if (init?.method === "GET") {
+      assert.equal(url.searchParams.get("expand[]"), "discounts");
+    } else {
+      const body = new URLSearchParams(String(init?.body));
+      assert.equal(body.has("discounts[0][coupon]"), false);
+      sub.cancel_at_period_end = body.get("cancel_at_period_end") === "true";
+      sub.items.data[0].price = body.get("items[0][price]") ?? sub.items.data[0].price;
+    }
+    return Response.json(sub);
+  };
+  const deliver = async () => {
+    const raw = JSON.stringify({ id: "evt_intro", type: "customer.subscription.created", created: now.getTime() / 1000, data: { object: sub } });
+    return processStripeWebhook(db, raw, signWebhook(raw, TEST_WEBHOOK_SECRET, now.getTime() / 1000), env, now, stripe);
+  };
+  assert.equal((await getBoardBillingSummary(db, owner.boardId, env)).offer, "eligible");
+  await deliver();
+  assert.equal((await deliver()).duplicate, true);
+  const initial = await getBoardPlanAndBilling(db, owner.boardId, env, now);
+  assert.equal(initial.billing.offer, "intro");
+  assert.equal(initial.billing.introEndsAt, new Date(end).toISOString());
+  assert.equal(initial.plan.monthlyPriceYen, 420);
+  const updated = await updateBoardSubscription(db, owner, { action: "change_plan", planId: "premium" }, env, now, stripe);
+  assert.equal(updated.plan.monthlyPriceYen, 1400);
+  await updateBoardSubscription(db, owner, { action: "cancel" }, env, now, stripe);
+  const resumed = await updateBoardSubscription(db, owner, { action: "resume" }, env, now, stripe);
+  assert.equal(resumed.billing.introEndsAt, initial.billing.introEndsAt);
+  sqlite.prepare("UPDATE board_billing SET intro_ends_at = NULL WHERE board_id = ?").run(owner.boardId);
+  const synced = await syncBoardBilling(db, owner, {}, env, new Date(end - 1), stripe);
+  assert.equal(listExpansion, "data.discounts");
+  assert.equal(synced.billing.introEndsAt, initial.billing.introEndsAt);
+  assert.equal(synced.plan.monthlyPriceYen, 1400);
+  const regular = await getBoardPlanAndBilling(db, owner.boardId, env, new Date(end));
+  assert.equal(regular.billing.offer, "regular");
+  assert.equal(regular.plan.monthlyPriceYen, 2000);
+  assert.equal(regular.plan.discount, null);
+  assert.deepEqual(regular.plans.map(p => p.monthlyPriceYen), [0, 600, 2000, 6000]);
+  sub.discounts = [];
+  assert.equal((await syncBoardBilling(db, owner, {}, env, new Date(end + 1), stripe)).billing.offer, "regular");
+  sub.status = "canceled";
+  assert.equal((await syncBoardBilling(db, owner, {}, env, new Date(end + 2), stripe)).billing.offer, "regular");
+  sub.status = "incomplete";
+  sub.id = "sub_unpaid";
+  sub.metadata.taka_offer = "regular";
+  assert.equal((await syncBoardBilling(db, owner, {}, env, new Date(end + 3), stripe)).billing.offer, "regular");
+});
+
+test("従来の30%継続割引は期限を設けず、初回の未決済は割引を消費しない", async (t) => {
+  const { sqlite, db } = setup();
+  t.after(() => sqlite.close());
+  const owner = await resolveActor(db, null, async () => "u");
+  const env = stripeEnv();
+  sqlite.prepare(`INSERT INTO board_billing(board_id,stripe_customer_id,stripe_subscription_id,stripe_price_id,subscription_status,updated_at)
+    VALUES (?, 'cus_v3', 'sub_v3', ?, 'incomplete_expired', 1)`).run(owner.boardId, TEST_PRO_PRICE);
+  assert.equal((await getBoardBillingSummary(db, owner.boardId, env)).offer, "eligible");
+  sqlite.exec("UPDATE board_billing SET subscription_status='active'");
+  assert.equal((await getBoardBillingSummary(db, owner.boardId, env)).offer, "continuing");
+  const later = await syncBoardBilling(db, owner, {}, env, new Date("2030-12-01"), async () =>
+    Response.json({ data: [{
+      id: "sub_v3", customer: "cus_v3", status: "active", created: 1,
+      items: { data: [{ price: TEST_PRO_PRICE }] }, discounts: [{ coupon: "old_forever", end: null }],
+    }] }));
+  assert.equal(later.billing.offer, "continuing");
+  assert.equal(later.billing.introEndsAt, null);
+  assert.equal(later.plan.monthlyPriceYen, 420);
+});
+
+test("割引終了30日前に所有者だけに案内し、失敗後の再試行・並行実行・解約予約を扱う", async (t) => {
+  const { sqlite, db } = setup();
+  t.after(() => sqlite.close());
+  const owner = await resolveActor(db, null, async () => "u");
+  const env = stripeEnv();
+  const end = Date.parse("2027-07-01T15:00:00Z");
+  const due = end - 30 * 86_400_000;
+  sqlite.exec("ALTER TABLE user ADD COLUMN emailVerified INTEGER DEFAULT 1");
+  sqlite.prepare(`INSERT INTO board_billing(board_id,stripe_customer_id,stripe_subscription_id,stripe_price_id,subscription_status,paid_offer,intro_ends_at,updated_at)
+    VALUES (?, 'cus_notice', 'sub_notice', ?, 'active','intro',?,1)`).run(owner.boardId, TEST_PREMIUM_PRICE, end);
+  const sent: { to: string; text: string }[] = [];
+  const send = (at: number, fail = false) => deliverIntroNotices(db, env, {
+    now: new Date(at), origin: "https://example.test", authSchema: "local",
+    send: async (mail) => {
+      if (fail) throw new Error("temporary");
+      sent.push(mail);
+    },
+  });
+  await send(due - 1);
+  await send(end);
+  sqlite.exec("UPDATE board_billing SET cancel_at_period_end=1");
+  await send(due);
+  sqlite.exec("UPDATE board_billing SET cancel_at_period_end=0, paid_offer='continuing'");
+  await send(due);
+  sqlite.exec("UPDATE board_billing SET paid_offer='intro',subscription_status='canceled'");
+  await send(due);
+  sqlite.exec("UPDATE board_billing SET subscription_status='active'; UPDATE user SET emailVerified=0");
+  await send(due);
+  sqlite.exec("UPDATE user SET emailVerified=1; INSERT INTO user_restriction(user_id,kind,reason,since) VALUES ('u','withdrawn',NULL,1)");
+  await send(due);
+  sqlite.exec("DELETE FROM user_restriction");
+  assert.equal(sent.length, 0);
+  assert.equal((await send(due, true)).retry, 1);
+  await send(due + 1);
+  assert.equal(sent.length, 0);
+  const retry = due + 3_600_000;
+  await Promise.all([send(retry), send(retry)]);
+  await send(end - 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "owner@example.test");
+  assert.match(sent[0].text, /2027年7月2日/);
+  assert.match(sent[0].text, /Premium.*\n.*¥2,000／月/);
+  assert.match(sent[0].text, /https:\/\/example.test\/app#plan/);
 });

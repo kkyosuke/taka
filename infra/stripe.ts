@@ -2,6 +2,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as stripe from "pulumi-stripe";
 import {
   planCatalog,
+  introMonths,
   previousPlanPrices,
   releaseDiscount,
   releaseHalfPriceDiscount,
@@ -168,7 +169,8 @@ export function provisionStripe(
     keepOpts,
   );
 
-  const currentCoupon = new stripe.Coupon(
+  // Keep the forever offer intact for subscriptions already using it.
+  new stripe.Coupon(
     "taka-coupon-release-30-off",
     {
       name: releaseDiscount.label,
@@ -176,6 +178,19 @@ export function provisionStripe(
       duration: "forever",
       appliesTos: [pro.product.id, premium.product.id, apex.product.id],
       metadata: { taka_campaign: "release_30_off", taka_stage: stage },
+    },
+    keepOpts,
+  );
+
+  const currentCoupon = new stripe.Coupon(
+    "taka-coupon-intro-30-off-6-months",
+    {
+      name: `初回${introMonths}か月 ${releaseDiscount.shortLabel}`,
+      percentOff: releaseDiscount.percentOff,
+      duration: "repeating",
+      durationInMonths: introMonths,
+      appliesTos: [pro.product.id, premium.product.id, apex.product.id],
+      metadata: { taka_campaign: "intro_6_months", taka_stage: stage },
     },
     keepOpts,
   );

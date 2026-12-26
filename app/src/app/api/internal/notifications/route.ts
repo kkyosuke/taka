@@ -4,7 +4,8 @@ import { observeJob } from "@/server/health";
 import { purgeDiagnostics } from "@/server/diagnostics";
 import { deliverPush } from "@/server/notifications/push";
 import { notificationMailer, pushSecret } from "@/lib/runtime";
-import { getTaskDatabase, authSchema } from "@/lib/auth";
+import { deliverIntroNotices } from "@/server/billing/intro-notice";
+import { getTaskDatabase, authSchema, billingEnv } from "@/lib/auth";
 import { rejectCron } from "@/server/cron";
 import { deliverPending } from "@/server/notifications/delivery";
 
@@ -19,8 +20,11 @@ export async function POST(request: Request) {
       .catch(() => console.error("Telemetry retention failed"));
     const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
     // An unavailable mail binding must not prevent Web Push, or vice versa.
-    // Wait for both queues before returning to the scheduler.
+    // Wait for all queues before returning to the scheduler.
     const results = await Promise.allSettled([
+      (async () => deliverIntroNotices(db, billingEnv(), {
+        now: new Date(now), origin, authSchema, send: notificationMailer(),
+      }))(),
       (async () => deliverPending(db, { origin, authSchema, send: notificationMailer() }))(),
       (async () => {
         const secret = pushSecret();

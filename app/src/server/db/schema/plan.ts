@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -84,10 +85,16 @@ export const boardBilling = sqliteTable(
     cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
       .notNull()
       .default(false),
+    paidOffer: text("paid_offer", { enum: ["continuing", "intro", "regular"] }),
+    introEndsAt: integer("intro_ends_at", { mode: "timestamp_ms" }),
+    introNoticeSentAt: integer("intro_notice_sent_at", { mode: "timestamp_ms" }),
+    introNoticeRetryAt: integer("intro_notice_retry_at", { mode: "timestamp_ms" }),
     lastEventCreated: integer("last_event_created").notNull().default(0),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
+    index("board_billing_intro_due_idx").on(t.introEndsAt)
+      .where(sql`${t.paidOffer} = 'intro' AND ${t.introNoticeSentAt} IS NULL`),
     uniqueIndex("board_billing_customer_uidx")
       .on(t.stripeCustomerId)
       .where(sql`${t.stripeCustomerId} IS NOT NULL`),
@@ -98,6 +105,7 @@ export const boardBilling = sqliteTable(
       "board_billing_status",
       sql`${t.subscriptionStatus} IS NULL OR ${t.subscriptionStatus} IN ('incomplete','incomplete_expired','trialing','active','past_due','canceled','unpaid','paused')`,
     ),
+    check("board_billing_offer", sql`${t.paidOffer} IS NULL OR ${t.paidOffer} IN ('continuing','intro','regular')`),
     check("board_billing_cancel", sql`${t.cancelAtPeriodEnd} IN (0, 1)`),
     check(
       "board_billing_event_created",

@@ -161,6 +161,10 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
 
   // Pricing and plan limits stay in sync with app/src/shared/plans.ts SSOT.
   assert.ok(html.includes("リリース記念特典"));
+  assert.match(html, /初回6か月 30% OFF/);
+  assert.equal(html.match(/7か月目から通常料金で自動更新/g)?.length, 2);
+  assert.match(html, /割引終了の30日前にメール/);
+  assert.doesNotMatch(html, /契約を続ける限り割引が続きます/);
   assert.ok(html.includes(releaseDiscount.shortLabel));
   for (const id of ["free", "pro", "premium", "apex"] as const) {
     const plan = planCatalog[id];

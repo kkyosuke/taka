@@ -6,7 +6,7 @@ import type {
   BillingPaymentMethod,
   BillingPortalFlow,
 } from "../../shared/billing.ts";
-import type { PaidPlanId } from "../../shared/plans.ts";
+import { formatPlanPriceYen, introMonths, planCatalog, releaseDiscount, type PaidPlanId } from "../../shared/plans.ts";
 import { STRIPE_CHECKOUT_REFUND_NOTICE } from "../../shared/tokushoho.ts";
 import {
   stripeSubscriptionStatuses,
@@ -23,6 +23,8 @@ export type StripeSubscriptionObject = Readonly<{
   priceId: string | null;
   couponIds: readonly string[];
   hasUnresolvedDiscount?: boolean;
+  checkoutOffer?: "intro" | "regular";
+  discountEnds?: Readonly<Record<string, number>>;
   createdSec: number | null;
   currentPeriodEndMs: number | null;
   cancelAtPeriodEnd: boolean;
@@ -190,6 +192,7 @@ export function parseStripeSubscription(
       : null;
 
   const couponIds: string[] = [];
+  const discountEnds: Record<string, number> = Object.create(null);
   let hasUnresolvedDiscount = false;
   const collectDiscount = (entry: unknown) => {
     if (!entry) return;
@@ -216,6 +219,9 @@ export function parseStripeSubscription(
         : null;
     const couponId =
       extractCouponId(disc.coupon) ?? extractCouponId(source?.coupon);
+    if (couponId && typeof disc.end === "number" && Number.isSafeInteger(disc.end) && disc.end > 0) {
+      discountEnds[couponId] = disc.end * 1000;
+    }
     if (!couponId) hasUnresolvedDiscount = true;
     else if (!couponIds.includes(couponId)) {
       couponIds.push(couponId);
@@ -234,6 +240,9 @@ export function parseStripeSubscription(
     priceId,
     couponIds: Object.freeze(couponIds),
     hasUnresolvedDiscount,
+    discountEnds,
+    checkoutOffer: metadata?.taka_offer === "intro" || metadata?.taka_offer === "regular"
+      ? metadata.taka_offer : undefined,
     createdSec,
     currentPeriodEndMs: topPeriodEnd ?? itemPeriodEnd,
     cancelAtPeriodEnd: obj.cancel_at_period_end === true,
@@ -330,6 +339,10 @@ export async function createCheckoutSession(
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
+  const regular = formatPlanPriceYen(planCatalog[input.planId].regularMonthlyPriceYen);
+  const terms = input.couponId
+    ? `初回${introMonths}か月は${releaseDiscount.percentOff}%OFF、${introMonths + 1}か月目から通常料金${regular}（税込）で自動更新されます。`
+    : `再申込は通常料金${regular}（税込）で自動更新されます。`;
   const session = await stripeRequest<{ url?: unknown }>(
     config,
     "POST",
@@ -346,7 +359,8 @@ export async function createCheckoutSession(
       cancel_url: input.cancelUrl,
       client_reference_id: input.boardId,
       locale: "ja",
-      "custom_text[submit][message]": STRIPE_CHECKOUT_REFUND_NOTICE,
+      "custom_text[submit][message]": terms + STRIPE_CHECKOUT_REFUND_NOTICE,
+      "subscription_data[metadata][taka_offer]": input.couponId ? "intro" : "regular",
       "metadata[board_id]": input.boardId,
       "metadata[user_id]": input.userId,
       "metadata[plan_id]": input.planId,
@@ -396,13 +410,11 @@ export async function retrieveSubscription(
   config: StripeBillingConfig,
   subscriptionId: string,
   fetchImpl: typeof fetch = fetch,
-  options?: { expandDiscounts: boolean },
 ): Promise<StripeSubscriptionObject> {
-  const query = options?.expandDiscounts ? "?expand[]=discounts" : "";
   const raw = await stripeRequest<unknown>(
     config,
     "GET",
-    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}${query}`,
+    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}?expand[]=discounts`,
     undefined,
     undefined,
     fetchImpl,
@@ -424,12 +436,14 @@ export async function listCustomerSubscriptions(
   const raw = await stripeRequest<{ data?: unknown[] }>(
     config,
     "GET",
-    `/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=${safeLimit}`,
+    `/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=${safeLimit}&expand[]=data.discounts`,
     undefined,
     undefined,
     fetchImpl,
   );
-  if (!Array.isArray(raw?.data)) return [];
+  if (!Array.isArray(raw?.data)) {
+    throw new StripeApiError(502, "Invalid Stripe subscription list");
+  }
   return raw.data
     .map(parseStripeSubscription)
     .filter(

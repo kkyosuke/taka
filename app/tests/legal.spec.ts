@@ -15,13 +15,15 @@ async function headerGeometry(page: Page, selector: string) {
 }
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
-test("利用規約第6版・プライバシーポリシー第8版・特定商取引法に基づく表記をログイン不要で公開し、過去版も閲覧できる", async ({ page }) => {
+test("利用規約第7版・プライバシーポリシー第8版・特定商取引法に基づく表記をログイン不要で公開し、過去版も閲覧できる", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/terms");
-  await expect(page.locator(".edition")).toContainText("第6版");
+  await expect(page.locator(".edition")).toContainText("第7版");
+  await expect(page.getByText(/7か月目から通常料金で自動更新.*割引終了の30日前/)).toBeVisible();
+  await expect(page.getByText(/必要な同意手続きを経て、適用日以降/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /有料プランと利用料金/ })).toBeVisible();
   await expect(page.getByText(/通常価格 Pro：月額600円（税込）、Premium：月額2,000円（税込）、Apex：月額6,000円（税込）/)).toBeVisible();
-  await expect(page.getByText(/30%OFFの特別割引（継続適用により Pro：月額420円（税込）、Premium：月額1,400円（税込）、Apex：月額4,200円（税込））/)).toBeVisible();
+  await expect(page.getByText(/30%OFFの特別割引（Pro：月額420円（税込）、Premium：月額1,400円（税込）、Apex：月額4,200円（税込））/)).toBeVisible();
   await expect(page.getByText(/ログイン後の「プラン・お支払い」画面から手続きできます/)).toBeVisible();
   await expect(page.getByText(/同画面の「カードを変更」（Stripe Customer Portal）/)).toBeVisible();
   await expect(page.getByText(/返金には原則として応じられません/)).toBeVisible();
@@ -32,13 +34,17 @@ test("利用規約第6版・プライバシーポリシー第8版・特定商取
   await page.getByRole("heading", { name: /有料プランと利用料金/ }).evaluate(
     (el) => el.scrollIntoView({ block: "start", behavior: "instant" }),
   );
-  await capture(page, "terms-v6-1280");
+  await capture(page, "terms-v7-1280");
 
   await page.setViewportSize({ width: 390, height: 900 });
   const termsBillingHeading = page.getByRole("heading", { name: /有料プランと利用料金/ });
   await termsBillingHeading.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
   await expect(termsBillingHeading).toBeInViewport();
-  await capture(page, "terms-v6-390");
+  await capture(page, "terms-v7-390");
+
+  await page.goto("/terms?v=6");
+  await expect(page.locator(".edition")).toContainText("第6版");
+  await expect(page.getByText(/30%OFFの特別割引（継続適用により/)).toBeVisible();
 
   await page.goto("/terms?v=5");
   await expect(page.locator(".edition")).toContainText("第5版");
@@ -125,9 +131,9 @@ test("利用規約第6版・プライバシーポリシー第8版・特定商取
   await page.goto("/tokushoho#refund-policy");
   await expect(page.getByRole("heading", { level: 1, name: "特定商取引法に基づく表記" })).toBeVisible();
   await expect(page.getByText("TAKA運営者")).toBeVisible();
-  await expect(page.getByText("Proプラン：¥420／月（税込）（リリース記念特典 30% OFF／通常 ¥600／月）")).toBeVisible();
-  await expect(page.getByText("Premiumプラン：¥1,400／月（税込）（リリース記念特典 30% OFF／通常 ¥2,000／月）")).toBeVisible();
-  await expect(page.getByText("Apexプラン：¥4,200／月（税込）（リリース記念特典 30% OFF／通常 ¥6,000／月）")).toBeVisible();
+  await expect(page.getByText("Proプラン：¥420／月（税込）（初回6か月 30% OFF／通常 ¥600／月）")).toBeVisible();
+  await expect(page.getByText("Premiumプラン：¥1,400／月（税込）（初回6か月 30% OFF／通常 ¥2,000／月）")).toBeVisible();
+  await expect(page.getByText("Apexプラン：¥4,200／月（税込）（初回6か月 30% OFF／通常 ¥6,000／月）")).toBeVisible();
   const refundRow = page.locator("#refund-policy");
   await expect(refundRow).toBeVisible();
   await expect(refundRow).toContainText("返品・キャンセル・解約・返金ポリシー");

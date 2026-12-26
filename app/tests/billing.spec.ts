@@ -66,6 +66,8 @@ test(
       hasCustomer: false,
       managedByStripe: false,
       usesPreviousPricing: false,
+      offer: "eligible",
+      introEndsAt: null,
     });
 
     const invoicesRes = await request.get("/api/billing/invoices");
@@ -465,7 +467,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(apexOption.getByText("¥4,200／月")).toBeVisible();
   await expect(dialog.getByText("30% OFF", { exact: true })).toHaveCount(3);
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
-  await expect(dialog.getByText(/リリース記念特典（30% OFF）が自動適用/)).toBeVisible();
+  await expect(dialog.getByText(/初回6か月は30% OFF。7か月目から通常料金/)).toBeInViewport();
   await expect(
     dialog.getByText(/決済完了後のキャンセルおよび日割りを含む返金は原則行いません/),
   ).toBeVisible();
@@ -503,6 +505,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     billing: {
       mode: "stripe",
       status: "active",
+      offer: "intro",
+      introEndsAt: "2027-06-24T00:00:00.000Z",
       currentPeriodEnd: "2027-01-24T00:00:00.000Z",
       cancelAtPeriodEnd: false,
       hasCustomer: true,
@@ -541,7 +545,11 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(content.getByText("Visa •••• 4242（有効期限 12/2030）")).toBeVisible();
   await expect(content.getByText(/TAKA-2026-0001/)).toBeVisible();
   await expect(content.getByText("支払い済み")).toBeVisible();
+  await expect(content).toContainText("初回割引は2027年6月24日に終了");
   await capture(page, "stripe-plan-billing-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "intro-notice-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   // 2. In-app invoice detail dialog shows line items, discount, tax, total, and Stripe PDF/receipt links.
   await content.getByRole("button", { name: /請求書を見る/ }).click();
@@ -573,7 +581,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     "「Premium」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
-  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("通常 ¥2,000／月")).toBeVisible();
   await expect(content.getByText("¥1,400／月（税込）")).toBeVisible();
   expect(subscriptionRequests[0]).toEqual({
     action: "change_plan",
@@ -590,7 +598,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     "「Apex」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
-  await expect(content.getByText("通常 ¥6,000／月")).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("通常 ¥6,000／月")).toBeVisible();
   await expect(content.getByText("¥4,200／月（税込）")).toBeVisible();
   await capture(page, "stripe-plan-apex-1280");
   expect(subscriptionRequests[1]).toEqual({
@@ -673,6 +681,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     billing: {
       mode: "stripe",
       status: "canceled",
+      offer: "regular",
       currentPeriodEnd: "2026-01-01T00:00:00.000Z",
       cancelAtPeriodEnd: false,
       hasCustomer: true,
@@ -685,6 +694,14 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   );
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   expect(syncRequests.length).toBe(syncCountBeforeOverdue + 1);
+  await content.getByRole("button", { name: "プランを選択", exact: true }).click();
+  await expect(dialog).toContainText("初回割引の対象外");
+  await expect(dialog).not.toContainText("30% OFF");
+  await expect(premiumOption).toContainText("¥2,000／月");
+  await capture(page, "regular-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "regular-390");
+  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
 
   // 6. Cancel return query parameter shows cancellation notice and strips query param.
   await page.goto("/app?billing=cancel#plan");
@@ -811,7 +828,13 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(dialog).toBeVisible();
   const legacyCheckoutButton = dialog.getByRole("button", { name: "お支払いへ進む" });
   await expect(legacyCheckoutButton).toBeEnabled();
-  await legacyCheckoutButton.click();
+  const [returnSync] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/api/billing/sync") &&
+      response.request().method() === "POST"),
+    legacyCheckoutButton.click(),
+  ]);
+  expect(returnSync.status()).toBe(200);
+  await expect(page).toHaveURL(/\/app#plan$/);
   await expect(content.getByRole("status")).toContainText(
     "お支払い手続きを受け付けました。",
   );
@@ -844,6 +867,8 @@ test("既存契約の旧料金が現在のプランと変更先に表示され�
     billing: {
       mode: "stripe",
       status: "active",
+      offer: "continuing",
+      introEndsAt: null,
       currentPeriodEnd: "2027-01-24T00:00:00.000Z",
       cancelAtPeriodEnd: false,
       hasCustomer: true,
@@ -938,7 +963,7 @@ test("既存契約の旧料金が現在のプランと変更先に表示され�
     await changeBtn.click();
     const dialog = content.getByRole("dialog", { name: "プランを選択" });
     await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(3);
-    await expect(dialog).toContainText("解約後の再申込には新料金");
+    await expect(dialog).toContainText("解約成立後の再申込は通常料金");
     await expect(dialog.locator(".plan-option", { hasText: /^Premium/ })).toContainText("¥500／月");
     await expect(dialog.locator(".plan-option", { hasText: /^Apex/ })).toContainText("¥1,000／月");
     await expect(dialog).not.toContainText("30% OFF");

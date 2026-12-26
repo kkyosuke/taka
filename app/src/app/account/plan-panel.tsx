@@ -20,6 +20,8 @@ import {
   planCatalog,
   planList,
   previousPlanList,
+  regularPlanList,
+  introMonths,
   releaseDiscount,
   planUsageStatus,
   supportsInstructionLearning,
@@ -64,6 +66,8 @@ export type PlanBillingData = Readonly<{
   hasCustomer: boolean;
   managedByStripe: boolean;
   usesPreviousPricing?: boolean;
+  offer?: "eligible" | "intro" | "regular" | "continuing";
+  introEndsAt?: string | null;
 }>;
 
 export type PlanSummaryData = Readonly<
@@ -292,7 +296,9 @@ export default function BoardPlanPanel({
   }, [plan.id]);
 
   const billing = currentPlan.billing ?? defaultBilling;
-  const availablePlans = billing.usesPreviousPricing ? previousPlanList : planList;
+  const availablePlans = billing.usesPreviousPricing ? previousPlanList
+    : billing.offer === "regular" ? regularPlanList : planList;
+  const introEnd = billing.offer === "intro" ? formatBillingDate(billing.introEndsAt ?? null) : null;
   const currentCatalog = availablePlans.find(({ id }) => id === currentPlan.id)!;
   const currentPriceYen =
     currentPlan.monthlyPriceYen ?? currentCatalog.monthlyPriceYen;
@@ -944,9 +950,16 @@ export default function BoardPlanPanel({
           : isPastDue
             ? "お支払いの確認が必要なため、先に「カードを変更」からお支払い方法をご確認ください。"
             : `表示価格はすべて税込です。${planCatalog[selectedId].name} プランへ画面内でそのまま切り替えます（差額は日割り計算され、次回請求で精算されます）。`
-      : `表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、${releaseDiscount.label}が自動適用されます。デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません。`
+      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きします。デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません。"
     : "表示価格はすべて税込です。";
 
+  const offerNote = !isStripe ? "" : introEnd
+    ? `初回割引は${introEnd}に終了します。プラン変更後も終了日は同じです。`
+    : billing.usesPreviousPricing || billing.offer === "continuing"
+      ? "有料プラン間の変更後も従来の料金表と割引が続きます。解約成立後の再申込は通常料金です。"
+      : billing.offer === "regular"
+        ? "初回割引の対象外です。通常料金が適用されます。"
+        : `初回${introMonths}か月は${releaseDiscount.shortLabel}。${introMonths + 1}か月目から通常料金で自動更新されます。`;
   const billingMetaText = isUnavailable
     ? "有料プランのお申し込みは現在準備中です。"
     : isStripe
@@ -1027,6 +1040,11 @@ export default function BoardPlanPanel({
               {formatPlanPriceYen(currentPriceYen)}（税込）
             </strong>
           </div>
+        )}
+        {showPlanControls && introEnd && (
+          <p className="plan-billing-meta">
+            初回割引は{introEnd}に終了します。以降の更新は通常 {formatPlanPriceYen(currentRegularPriceYen)}（税込）です。
+          </p>
         )}
         {showPlanControls && <p className="plan-lead">{currentPlan.summary}</p>}
         {showPlanControls && billingMetaText && (
@@ -1424,6 +1442,7 @@ export default function BoardPlanPanel({
             <form className="plan-form" onSubmit={handleSubmit}>
               <fieldset className="plan-choices">
                 <legend id="plan-choices-title">プランを選択</legend>
+                {offerNote && <p className="plan-note">{offerNote}</p>}
                 {availablePlans.map((option) => {
                   const active = option.id === currentPlan.id;
                   const chosen = option.id === selectedId;
@@ -1496,8 +1515,7 @@ export default function BoardPlanPanel({
                 })}
               </fieldset>
               <p className="plan-note">
-                {dialogNoteText}
-                {billing.usesPreviousPricing && " 有料プラン間の変更後も旧料金が続きます。解約後の再申込には新料金が適用されます。"}{" "}
+                {dialogNoteText}{" "}
                 <a
                   className="plan-legal-link"
                   href={REFUND_POLICY_PATH}

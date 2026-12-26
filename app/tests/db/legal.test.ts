@@ -166,12 +166,19 @@ test("公開済み本文と同意記録は変更・削除できず、改定と�
   assert.deepEqual(await consentHistory(db, "a"), before);
 });
 
-test("利用規約第6版とプライバシーポリシー第8版が Apex 含む現行料金・音声会話・共有上限・返金ポリシーと一致し旧版を保持する", async (t) => {
+test("利用規約第7版とプライバシーポリシー第8版が Apex 含む現行料金・音声会話・共有上限・返金ポリシーと一致し旧版を保持する", async (t) => {
   const { db } = fixture(t);
   const { planCatalog } = await import("../../src/shared/plans.ts");
   const { REFUND_POLICY_SUMMARY } = await import("../../src/shared/tokushoho.ts");
   const terms = await document(db, "terms");
-  assert.equal(terms.version, 6);
+  assert.equal(terms.version, 7);
+  assert.match(terms.body, /初めて有料プランを契約した日から6か月間/);
+  assert.match(terms.body, /7か月目から通常料金で自動更新/);
+  assert.match(terms.body, /割引終了の30日前.*メール/);
+  assert.match(terms.body, /有料プラン間の変更や解約予約の取り消しで割引期間は延長されません/);
+  assert.match(terms.body, /従来の料金表と割引が適用/);
+  assert.match(terms.body, /再申込には申込時の通常料金/);
+  assert.match(terms.body, /事前にお知らせし、必要な同意手続きを経て、適用日以降の契約更新/);
   assert.match(
     terms.body,
     new RegExp(
@@ -181,7 +188,7 @@ test("利用規約第6版とプライバシーポリシー第8版が Apex 含む
   assert.match(
     terms.body,
     new RegExp(
-      `30%OFFの特別割引（継続適用により Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
+      `30%OFFの特別割引（Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
     ),
   );
   assert.match(terms.body, /Pro・Premium・Apex間の切替・日割り精算あり/);
@@ -193,8 +200,10 @@ test("利用規約第6版とプライバシーポリシー第8版が Apex 含む
   assert.match(terms.body, /契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金（日割り精算を含む）は行いません/);
   assert.match(terms.body, /決済済みの請求期間分について、日割りを含む返金は法令上必要な場合や運営者起因の重複課金等を除き行いません/);
 
-  assert.match(terms.body, /有料プラン間の変更や解約予約の取り消し後も旧料金と割引/);
-  assert.match(terms.body, /解約後の再申込には申込時の料金/);
+  const termsV6 = await document(db, "terms", 6);
+  assert.match(termsV6.body, /30%OFFの特別割引（継続適用により Pro：月額420円.*Premium：月額1,400円/);
+  assert.match(termsV6.body, /有料プラン間の変更や解約予約の取り消し後も旧料金と割引/);
+  assert.match(termsV6.body, /解約後の再申込には申込時の料金/);
   const termsV5 = await document(db, "terms", 5);
   assert.match(termsV5.body, /Apex：月額2,000円（税込）/);
   assert.match(termsV5.body, /50%OFFの特別割引.*Apex：月額1,000円（税込）/);
@@ -202,7 +211,9 @@ test("利用規約第6版とプライバシーポリシー第8版が Apex 含む
   // Only the first paragraph of Article 3-3 changed. Keep its heading and
   // the rest of the accepted terms byte-for-byte identical.
   const pricingParagraph = /^ボードには既定で無料プランが適用されます。.*$/m;
-  assert.equal(terms.body.replace(pricingParagraph, ""), termsV5.body.replace(pricingParagraph, ""));
+  assert.equal(termsV6.body.replace(pricingParagraph, ""), termsV5.body.replace(pricingParagraph, ""));
+  const pricingSection = /^ボードには既定で無料プランが適用されます。[^]*?(?=^有料プランの決済にはStripe社)/m;
+  assert.equal(terms.body.replace(pricingSection, ""), termsV6.body.replace(pricingSection, ""));
   assert.doesNotMatch(terms.body, /50%OFF/);
 
   const termsV4 = await document(db, "terms", 4);

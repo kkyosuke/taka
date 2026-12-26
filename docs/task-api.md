@@ -237,7 +237,7 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 | POST /api/billing/portal | ボード所有者 | Stripe 有効時に `{}`（任意の `boardId`・`returnTo`: `"plan" \| "account"`）で Stripe Customer Portal セッションを作成し `{ "url" }` を返す。Stripe 顧客未作成の場合は 400 |
 | POST /api/billing/webhook | Stripe | `Stripe-Signature` ヘッダー（HMAC-SHA256・許容誤差 ±300 秒）を生ボディで検証し、`checkout.session.completed`・`customer.subscription.*`・`invoice.paid`・`invoice.payment_failed` から `board_billing` と `board_plan` を冪等かつ順序保証付きで同期する。署名不正は 400、Stripe 未設定は 503 |
 
-`billing.usesPreviousPricing` が true のときは `plan` と `plans` とも旧料金を返す。解約予約中も契約終了までは旧料金を維持し、終了後の再申込は新料金になる。価格や割引率はサーバーが決定し、クライアントからは指定できない。
+`billing.usesPreviousPricing` が true のときは `plan` と `plans` とも旧料金を返す。解約予約中も契約終了までは旧料金を維持し、終了後の再申込は通常料金になる。`billing.offer` は `eligible`（初回申込可）、`intro`（初回6か月）、`continuing`（従来の継続割引）、`regular`（通常料金）のいずれか。`billing.introEndsAt` はStripeで確認できた初回割引の終了日時（ISO 8601）または null。`regular` の有料プランは `discount: null`、月額は通常料金となる。価格や割引率はサーバーが決定し、クライアントからは指定できない。
 
 上限超過時は、添付ファイル保存容量が 413、相棒 AI の月間回数・有効な AI エージェント数が 429 を返す。定期タスクの自動作成数が月間上限に達した場合は、その月の未作成の新規実行回だけを見送る。ダウングレードや解約で超過状態になっても既存データの閲覧・削除・停止・編集は継続でき、新規追加・新規生成のみ制限される。
 

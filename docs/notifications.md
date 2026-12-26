@@ -47,3 +47,7 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $TAKA_CRON_SECRET" \
 - [本番の設定](deployment.md)で Web に Cloudflare の `EMAIL` バインディング、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Cron Worker にメール送信権限は渡さない。
 - 専用の `TAKA_CRON_SECRET` を Web と Worker で共有する。API は送信受付 `sent`、対象外 `skipped`、再試行待ち `retry`、打ち切り `failed` の処理件数を返す。`retry` または `failed` があれば Worker の実行履歴に失敗を記録する。次の毎分起動は継続する。
 - 設定や Cloudflare Email Service の稼働状況を確認し、必要に応じて `SELECT status, count(*) FROM notification_delivery GROUP BY status;` と `SELECT status, count(*) FROM schedule_email GROUP BY status;` で滞留を確認する。`sent` は配信サービスによる受付を表す。配信結果は Cloudflare Email Service の送信履歴で確認する。
+
+## 初回割引の終了案内
+
+[価格改定ルール](pricing-policy.md)に従い、契約に関するメールとして通常のタスク通知設定とは別に送信する。毎分の通知処理でStripeの割引終了日時まで30日以内の継続予定の契約を5件ずつ取得する。確認済みのボード所有者のみを対象とし、退会・停止・解約予約・送信済み・割引終了済みを除く。送信処理が競合しないよう取得時に予約し、失敗時は1時間後から再試行する。

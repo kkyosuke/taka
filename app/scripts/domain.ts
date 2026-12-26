@@ -99,6 +99,8 @@ function migrationSteps() {
     ["0074_apex_legal_revision", read("0074_apex_legal_revision.sql")],
     ["0075_assign_schedule_steps", read("0075_assign_schedule_steps.sql")],
     ["0076_plan_pricing_revision", read("0076_plan_pricing_revision.sql")],
+    ["0077_billing_intro", read("0077_billing_intro.sql")],
+    ["0078_intro_terms", read("0078_intro_terms.sql")],
   ];
   return cachedSteps;
 }
