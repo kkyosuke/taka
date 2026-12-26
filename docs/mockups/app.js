@@ -778,7 +778,7 @@ function route() {
   // #schedules/<taskId> still addresses a single run.
   const planRoute = liveBoard && page === "schedules" && id === "plan" && planId;
   const task = !planRoute && !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
-  preferences.route(target, id, currentPage);
+  preferences.route(target, id, currentPage, planId);
   $("#sent").hidden = true;
   if (detailIsOpen() && !task) {
     if (liveBoard) {

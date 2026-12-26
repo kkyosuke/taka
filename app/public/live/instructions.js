@@ -22,60 +22,62 @@ function mountInstructions(host, projects) {
       </div>
       <select id="rule-scope"><option value="">ボード全体</option></select>
     </div>
-    <div class="rules-list-view" data-view="list">
-      <div class="rules-list-stage">
-        <div class="rules-groups" data-hook-groups></div>
-        <div class="rules-progress" data-list-progress role="status"></div>
-      </div>
-      <div class="rules-actions">
-        <button type="button" data-consult-overview class="s-primary" aria-haspopup="dialog">
-          ${chatIcon}<span></span>
-        </button>
-      </div>
-      <div role="status" data-list-note></div>
-      <button type="button" data-reload-summary hidden>最新版を読み込む</button>
-      <section class="rules-learning" data-learning-panel aria-labelledby="rules-learning-heading">
-        <div class="rules-learning-head">
-          <h3 id="rules-learning-heading">修正依頼からの自動学習</h3>
-          <span class="rules-premium-badge">Premium・Apex</span>
+    <div class="rules-views" data-subview-stage>
+      <div class="rules-list-view" data-view="list">
+        <div class="rules-list-stage">
+          <div class="rules-groups" data-hook-groups></div>
+          <div class="rules-progress" data-list-progress role="status"></div>
         </div>
-        <p class="rules-learning-desc">修正依頼があったタスクの完了時に、再発防止ルールを抽出してボード全体またはプロジェクトの適切なタイミングへ反映します。確認待ちや反映結果はお知らせに届きます。</p>
-        <fieldset class="rules-learning-modes" data-learning-modes>
-          <legend class="sr-only">修正依頼からの反映方法</legend>
-        </fieldset>
-        <p class="rules-learning-upsell" data-learning-upsell hidden>Premium・Apex プランで利用できます。<a href="#plan">プランを確認</a></p>
-        <p class="rules-learning-privacy" data-learning-privacy>「都度確認」または「自動反映」を選ぶと、修正依頼の返信本文と現在のAIへの指示を Gemini に送信します（月次の相棒 AI 枠を使用）。</p>
-        <p class="rules-learning-status" role="status" data-learning-status></p>
-      </section>
-    </div>
-    <div class="rules-detail-view" data-view="detail" hidden>
-      <div class="rules-top rules-detail-nav">
-        <button type="button" data-back class="rules-back">${backIcon}タイミング一覧</button>
-        <button type="button" data-history aria-controls="rule-history" aria-haspopup="dialog">${clock}変更履歴</button>
+        <div class="rules-actions">
+          <button type="button" data-consult-overview class="s-primary" aria-haspopup="dialog">
+            ${chatIcon}<span></span>
+          </button>
+        </div>
+        <div role="status" data-list-note></div>
+        <button type="button" data-reload-summary hidden>最新版を読み込む</button>
+        <section class="rules-learning" data-learning-panel aria-labelledby="rules-learning-heading">
+          <div class="rules-learning-head">
+            <h3 id="rules-learning-heading">修正依頼からの自動学習</h3>
+            <span class="rules-premium-badge">Premium・Apex</span>
+          </div>
+          <p class="rules-learning-desc">修正依頼があったタスクの完了時に、再発防止ルールを抽出してボード全体またはプロジェクトの適切なタイミングへ反映します。確認待ちや反映結果はお知らせに届きます。</p>
+          <fieldset class="rules-learning-modes" data-learning-modes>
+            <legend class="sr-only">修正依頼からの反映方法</legend>
+          </fieldset>
+          <p class="rules-learning-upsell" data-learning-upsell hidden>Premium・Apex プランで利用できます。<a href="#plan">プランを確認</a></p>
+          <p class="rules-learning-privacy" data-learning-privacy>「都度確認」または「自動反映」を選ぶと、修正依頼の返信本文と現在のAIへの指示を Gemini に送信します（月次の相棒 AI 枠を使用）。</p>
+          <p class="rules-learning-status" role="status" data-learning-status></p>
+        </section>
       </div>
-      <div class="rules-detail-head">
-        <h2 data-hook-title tabindex="-1"></h2>
-        <small data-version></small>
+      <div class="rules-detail-view" data-view="detail" hidden>
+        <div class="rules-top rules-detail-nav">
+          <button type="button" data-back class="rules-back">${backIcon}タイミング一覧</button>
+          <button type="button" data-history aria-controls="rule-history" aria-haspopup="dialog">${clock}変更履歴</button>
+        </div>
+        <div class="rules-detail-head">
+          <h2 data-hook-title tabindex="-1"></h2>
+          <small data-version></small>
+        </div>
+        <p class="rules-board-only" data-board-only hidden>このタイミングはプロジェクト確定前に発火するため、ボード全体のルールのみ設定できます。</p>
+        <div class="rules-editor">
+          <div class="rules-top"><label id="rule-label" for="rule-text" data-body-label>作業・報告のルール</label></div>
+          <div class="task-message rules-jiku" hidden tabindex="0" role="region" aria-labelledby="rule-label" aria-describedby="rule-sharing"></div>
+          <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="このタイミングに指示はありません"></textarea>
+          <div class="rules-progress" data-detail-progress role="status"></div>
+          <span id="rule-sharing" hidden>対象のAIと共有する指示です。</span>
+        </div>
+        <details class="rules-inherited" data-inherited hidden>
+          <summary>一緒に送信されるボード全体のルール</summary>
+          <div data-inherited-text></div>
+        </details>
+        <div class="rules-actions">
+          <button type="button" data-consult aria-haspopup="dialog">
+            ${chatIcon}<span></span>
+          </button>
+        </div>
+        <div role="status" data-detail-note></div>
+        <button type="button" data-reload hidden>最新版を読み込む</button>
       </div>
-      <p class="rules-board-only" data-board-only hidden>このタイミングはプロジェクト確定前に発火するため、ボード全体のルールのみ設定できます。</p>
-      <div class="rules-editor">
-        <div class="rules-top"><label id="rule-label" for="rule-text" data-body-label>作業・報告のルール</label></div>
-        <div class="task-message rules-jiku" hidden tabindex="0" role="region" aria-labelledby="rule-label" aria-describedby="rule-sharing"></div>
-        <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="このタイミングに指示はありません"></textarea>
-        <div class="rules-progress" data-detail-progress role="status"></div>
-        <span id="rule-sharing" hidden>対象のAIと共有する指示です。</span>
-      </div>
-      <details class="rules-inherited" data-inherited hidden>
-        <summary>一緒に送信されるボード全体のルール</summary>
-        <div data-inherited-text></div>
-      </details>
-      <div class="rules-actions">
-        <button type="button" data-consult aria-haspopup="dialog">
-          ${chatIcon}<span></span>
-        </button>
-      </div>
-      <div role="status" data-detail-note></div>
-      <button type="button" data-reload hidden>最新版を読み込む</button>
     </div>
     <dialog id="rule-history" aria-labelledby="rules-history-heading">
       <div class="rules-top"><h2 id="rules-history-heading">変更履歴</h2>
@@ -89,6 +91,7 @@ function mountInstructions(host, projects) {
   const find = selector => host.querySelector(selector);
   const scope = find("select");
   const boardVersion = find("[data-board-version]");
+  const viewStage = find("[data-subview-stage]");
   const listView = find('[data-view="list"]');
   const detailView = find('[data-view="detail"]');
   const hookGroups = find("[data-hook-groups]");
@@ -176,6 +179,7 @@ function mountInstructions(host, projects) {
   let summary, summaryScope;
   let current;
   let busy = false;
+  let sliding = false;
   let before;
   let historySeq = 0;
   let readSeq = 0;
@@ -290,8 +294,10 @@ function mountInstructions(host, projects) {
     const sharedBoardOnlyHook = Boolean(
       isSharedProject && selectedHook && !hookById.get(selectedHook)?.projectSupported,
     );
-    listView.hidden = inDetail;
-    detailView.hidden = !inDetail;
+    if (!viewStage.classList.contains("is-subview-sliding")) {
+      listView.hidden = inDetail;
+      detailView.hidden = !inDetail;
+    }
     scope.disabled = busy;
     boardVersion.hidden = inDetail;
     boardVersion.textContent = summary ? "v" + summary.version : "";
@@ -302,7 +308,7 @@ function mountInstructions(host, projects) {
     hookGroups.querySelectorAll("button[data-hook]").forEach(btn => { btn.disabled = busy; });
     backButton.disabled = false;
     consult.hidden = sharedBoardOnlyHook;
-    field.disabled = consult.disabled = toggle.disabled = busy || !current;
+    field.disabled = consult.disabled = toggle.disabled = busy || sliding || !current;
     field.setAttribute("aria-busy", String(busy));
     reload.hidden = busy || !!current;
     detailVersion.textContent = current ? "v" + current.version : "";
@@ -417,6 +423,20 @@ function mountInstructions(host, projects) {
     selectedHook = hookId;
     lastOpenedHook = hookId;
     view = "detail";
+    renderDetailMeta();
+    if (window.takaSettings?.slideSubview) {
+      sliding = true;
+      window.takaSettings.slideSubview({
+        stage: viewStage,
+        listEl: listView,
+        detailEl: detailView,
+        direction: "push",
+        onDone: () => {
+          sliding = false;
+          if (active()) refresh();
+        },
+      });
+    }
     void loadDetail(hookId);
   }
 
@@ -425,15 +445,31 @@ function mountInstructions(host, projects) {
     readSeq++;
     busy = false;
     detailProgress.textContent = "";
+    sliding = false;
     view = "list";
     selectedHook = null;
     current = undefined;
     detailNote.textContent = "";
-    refresh();
-    if (summaryScope !== scope.value || !summary) {
-      void loadSummary();
-    } else if (lastOpenedHook) {
-      hookGroups.querySelector(`[data-hook="${CSS.escape(lastOpenedHook)}"]`)?.focus({ preventScroll: true });
+    const focusHook = lastOpenedHook;
+    const afterPop = () => {
+      if (summaryScope !== scope.value || !summary) {
+        void loadSummary();
+      } else if (focusHook) {
+        hookGroups.querySelector(`[data-hook="${CSS.escape(focusHook)}"]`)?.focus({ preventScroll: true });
+      }
+    };
+    if (window.takaSettings?.slideSubview) {
+      window.takaSettings.slideSubview({
+        stage: viewStage,
+        listEl: listView,
+        detailEl: detailView,
+        direction: "pop",
+        onDone: afterPop,
+      });
+      refresh();
+    } else {
+      refresh();
+      afterPop();
     }
   }
 

@@ -1403,9 +1403,9 @@ window.takaBoard = (() => {
       if (first) {
         // The initial route is already visible. Hydrate only data-dependent
         // settings or a bookmarked detail without closing an active modal.
-        const [target, id] = location.hash.slice(1).split("/");
+        const [target, id, sub] = location.hash.slice(1).split("/");
         if (currentPage === "settings") {
-          preferences.route(target, id, "");
+          preferences.route(target, id, "", sub);
         } else if (!planId && id && !document.querySelector("dialog[open]")) {
           const requested = findTask(id);
           if (requested) showDetail(requested);

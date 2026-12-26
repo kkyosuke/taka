@@ -10,6 +10,7 @@ const preferences = (() => {
   const labels = {
     ...(live ? {usage: "使用量", plan: "プラン・お支払い", display: "表示と振動", integrations: "外部連携", instructions: "AIへの指示", support: "サポートに問い合わせ"} : {}),
     projects: "プロジェクト管理",
+    project: "プロジェクト詳細",
     agents: "AIエージェント管理",
     notifications: "通知設定",
     account: "アカウント設定",
@@ -173,11 +174,17 @@ const preferences = (() => {
         .catch(() => {});
     }
   }
-  function heading(key, back) {
-    const title = `<h1>${labels[key]}</h1>`;
+  function heading(key, back, meta) {
+    const title = `<h1>${meta?.title ? escape(meta.title) : labels[key]}</h1>`;
     if (live && window.takaSettings)
-      return window.takaSettings.heading(back, title, key);
-    const returnTo = (key === "mcp" ? labels.agents : pages[back]) + "に戻る";
+      return window.takaSettings.heading(back, title, key, meta);
+    const returnTo = (
+      key === "mcp"
+        ? labels.agents
+        : key === "project"
+          ? (back === "notifications" ? labels.notifications : labels.projects)
+          : pages[back]
+    ) + "に戻る";
     const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
     return `<div class="s-page-heading">${backLink}${title}</div>`;
   }
@@ -195,10 +202,10 @@ const preferences = (() => {
   function boardSettingsState(failed) {
     if (loaded || boardFailed === failed) return;
     boardFailed = failed;
-    const [key, id] = location.hash.slice(1).split("/");
-    if (currentPage !== "settings" || !["agents", "projects", "mcp", "instructions"].includes(key)) return;
+    const [key, id, sub] = location.hash.slice(1).split("/");
+    if (currentPage !== "settings" || !["agents", "projects", "project", "mcp", "instructions"].includes(key)) return;
     const refocus = document.activeElement?.matches("#settings-content [data-board-retry]");
-    route(key, id, "");
+    route(key, id, "", sub);
     if (refocus) get("#settings-content .settings-up")?.focus({preventScroll:true});
   }
   const boardPending = label => boardFailed ? boardError() : pendingSettings(label);
@@ -313,6 +320,37 @@ const preferences = (() => {
     editor: "編集者",
     viewer: "閲覧者",
   };
+  let projectDetailParent = "projects";
+  function normalizeProjectTab(tab) {
+    if (!live) return "edit";
+    return tab === "share" || tab === "notify" ? tab : "edit";
+  }
+  function projectRowHtml(p, i) {
+    const href = "#project/" + encodeURIComponent(live ? p.id : String(i));
+    const memberTotal = p.memberCount ? p.memberCount + 1 : 0;
+    const muted = live && p.preferences && p.preferences.emailEnabled === false && p.preferences.pushEnabled === false;
+    const badges = [
+      p.shared
+        ? `<span class="s-role-badge">${shareRoleLabels[p.role] || "閲覧者"}</span>`
+        : live && p.memberCount
+          ? '<span class="s-role-badge">共有中</span>'
+          : "",
+      muted ? '<span class="s-project-muted-badge">通知オフ</span>' : "",
+    ].filter(Boolean).join("");
+    const meta = p.shared
+      ? `所有者: ${escape(p.ownerName || "")} ・ ${p.ids.length} 件`
+      : `${p.ids.length} 件${live && memberTotal > 1 ? ` ・ 共有 ${memberTotal}人` : ""}`;
+    return `<div class="s-project-row" data-project-id="${escape(p.id ?? i)}">
+      <a class="s-line s-project-item${p.shared ? " s-line-shared" : ""}" href="${href}">
+        <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
+        <span class="s-project-copy">
+          <span class="s-project-title-row"><strong id="proj-name-${escape(p.id ?? i)}">${escape(p.name)}</strong>${badges}</span>
+          <small>${meta}</small>
+        </span>
+        ${arrow}
+      </a>
+    </div>`;
+  }
   function projectsView() {
     const ownEntries = projects
       .map((p, i) => ({ p, i }))
@@ -320,39 +358,21 @@ const preferences = (() => {
     const sharedEntries = projects
       .map((p, i) => ({ p, i }))
       .filter(({ p }) => p.shared);
-    const ownMarkup = ownEntries
-      .map(
-        ({ p, i }) => `<div class="s-project-row" data-project-id="${escape(p.id)}">
-        <button class="s-line" data-action="project" data-index="${i}">
-          <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
-          <strong id="proj-name-${escape(p.id)}">${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}
-        </button>${live ? `<button type="button" class="s-share-btn" data-action="share-project" data-project-id="${escape(p.id)}" aria-describedby="proj-name-${escape(p.id)}" title="共有設定">${glyph("share")}<span>共有${p.memberCount ? ` (${p.memberCount})` : ""}</span></button>` : ""}
-      </div>`,
-      )
-      .join("");
+    const ownMarkup = ownEntries.map(({ p, i }) => projectRowHtml(p, i)).join("");
     const sharedMarkup = sharedEntries.length
       ? `<div class="s-shared-section"><h3 class="s-subheading">共有されているプロジェクト</h3><div class="s-list s-project-list">${sharedEntries
-          .map(
-            ({ p, i }) => p.canManage
-              ? `<div class="s-project-row" data-project-id="${escape(p.id)}">
-              <button type="button" class="s-line s-line-shared" data-action="project" data-index="${i}">
-                <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
-                <span class="s-shared-copy"><strong id="proj-name-${escape(p.id)}">${escape(p.name)}</strong><small>所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "管理者"} ・ ${p.ids.length} 件</small></span>
-                ${glyph("edit")}
-              </button><button type="button" class="s-share-btn" data-action="share-project" data-project-id="${escape(p.id)}" aria-describedby="proj-name-${escape(p.id)}" title="共有設定">${glyph("share")}<span>共有${p.memberCount ? ` (${p.memberCount})` : ""}</span></button>
-            </div>`
-              : `<div class="s-project-row" data-project-id="${escape(p.id)}">
-              <button type="button" class="s-line s-line-shared" data-action="share-project" data-project-id="${escape(p.id)}">
-                <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
-                <span class="s-shared-copy"><strong>${escape(p.name)}</strong><small>所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "閲覧者"} ・ ${p.ids.length} 件</small></span>
-                ${glyph("share")}
-              </button>
-            </div>`,
-          )
+          .map(({ p, i }) => projectRowHtml(p, i))
           .join("")}</div></div>`
       : "";
     return (
-      listHeading("project", "プロジェクト", ownEntries.length, "タスクを分類するタグとして使えます。") +
+      listHeading(
+        "project",
+        "プロジェクト",
+        ownEntries.length,
+        live
+          ? "プロジェクトを選ぶと、編集・共有・通知設定をまとめて管理できます。"
+          : "タスクを分類するタグとして使えます。",
+      ) +
       (!loaded
         ? boardPending("プロジェクト")
         : `<div class="s-list s-project-list">${ownMarkup}</div>${sharedMarkup}`)
@@ -448,6 +468,7 @@ const preferences = (() => {
               <strong>${escape(p.name)}${p.shared ? '<span class="project-shared-badge">共有</span>' : ""}</strong>
               <small>${sub}</small>
             </div>
+            <a class="project-pref-detail-link" href="#project/${encodeURIComponent(p.id)}/notify" aria-label="${escape(p.name)}の詳細を開く">詳細${arrow}</a>
           </div>
           ${projectPrefControlsHtml(p)}
         </article>`;
@@ -635,12 +656,308 @@ const preferences = (() => {
       }
     }
   }
-  function show(key, i = 0, refreshing = false) {
+  function projectEditFieldsHtml(project) {
+    const defaults = project?.defaults;
+    const projectAgents = project ? (liveBoard.availableAgents?.(project.id) ?? agents) : agents;
+    return projectColors(project?.color) + (live ? `
+      <div class="project-upload">
+        <label class="project-upload-pick">
+          <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
+          <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
+          <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <input type="hidden" name="removeIcon" value="">
+        <button type="button" class="project-icon-clear" aria-label="アイコンを削除" title="アイコンを削除"${defaults?.icon ? "" : " hidden"}>${glyph("close")}</button>
+      </div>
+      <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
+      ${projectAgents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
+      <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
+      <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "");
+  }
+  function bindProjectEditControls(root, onColorChange) {
+    const picker = root.querySelector("[name=customColor]");
+    if (picker) {
+      const mark = picker.nextElementSibling;
+      const radios = root.querySelectorAll("[name=color]");
+      picker.oninput = () => {
+        for (const radio of radios) radio.checked = false;
+        mark.style.setProperty("--accent", picker.value);
+        mark.textContent = "✓";
+        onColorChange?.(picker.value);
+      };
+      for (const radio of radios) radio.onchange = () => {
+        mark.textContent = "+";
+        picker.value = radio.value;
+        onColorChange?.(radio.value);
+      };
+    }
+    const file = root.querySelector("[name=icon]");
+    if (file) {
+      const tile = root.querySelector(".project-upload .s-tile");
+      const removeIcon = root.querySelector('input[name="removeIcon"]');
+      const clearBtn = root.querySelector(".project-icon-clear");
+      const fallbackTile = glyph("tag");
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          file.value = "";
+          if (removeIcon) removeIcon.value = "1";
+          tile.innerHTML = fallbackTile;
+          clearBtn.hidden = true;
+        };
+      }
+      file.onchange = () => {
+        const image = file.files[0];
+        if (!image || image.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(image.type)) return;
+        if (removeIcon) removeIcon.value = "";
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (file.files[0] !== image) return;
+          const img = new Image();
+          img.alt = "選択したアイコン";
+          img.src = reader.result;
+          tile.replaceChildren(img);
+          if (clearBtn) clearBtn.hidden = false;
+        };
+        reader.readAsDataURL(image);
+      };
+    }
+  }
+  async function saveProjectRecord(project, name, data) {
+    if (!live) {
+      if (projects.some((p) => p !== project && p.name === name))
+        return "同じ名前のプロジェクトがあります。";
+      const attrs = { name, color: data.get("color") || data.get("customColor") };
+      if (project) Object.assign(project, attrs);
+      else projects.push({ ...attrs, ids: [] });
+      return "";
+    }
+    const defaults = project?.defaults;
+    const body = { name, color: data.get("color") || data.get("customColor") };
+    let icon = data.get("removeIcon") === "1" ? null : defaults?.icon ?? null;
+    const file = data.get("icon");
+    if (file?.size) {
+      if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
+        return "8MB以下のPNG、JPEG、WebPを選んでください。";
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const side = Math.min(bitmap.width, bitmap.height);
+      canvas.getContext("2d").drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, 64, 64);
+      bitmap.close();
+      icon = canvas.toDataURL();
+    }
+    if (project) body.instructionsVersion = project.instructionsVersion ?? 0;
+    body.defaults = {icon, agentId:data.get("defaultAgent") || null,
+      instructions:data.get("instructions")};
+    const path = "projects" + (project ? "/" + project.id : "");
+    await liveBoard.api(path, project ? "PATCH" : "POST", body);
+    await liveBoard.sync(true);
+    return "";
+  }
+  function projectDetailMeta(i) {
+    const project = projects[i];
+    if (!project) return null;
+    const roleLabel = shareRoleLabels[project.role] || "閲覧者";
+    return {
+      title: project.name,
+      subtitle: project.shared
+        ? `共有プロジェクト（${roleLabel}）`
+        : "自分のプロジェクト",
+      countLabel: `${project.ids.length} 件のタスク`,
+      color: project.color || palette[0][0],
+      icon: project.defaults?.icon || "",
+    };
+  }
+  function projectDetailView(i, initialTab = "edit") {
+    const project = projects[i];
+    if (!project) {
+      return loaded
+        ? '<p class="s-note" role="status">プロジェクトが見つかりません。</p>'
+        : boardPending("プロジェクト詳細", 3);
+    }
+    const tab = normalizeProjectTab(initialTab);
+    const canManage = !live || !project.shared || Boolean(project.canManage);
+    const roleLabel = shareRoleLabels[project.role] || "閲覧者";
+    const defAgent = live && project.defaults?.agentId
+      ? (liveBoard.availableAgents?.(project.id) ?? agents).find((a) => a.id === project.defaults.agentId)
+      : null;
+    const memberTotal = project.memberCount ? project.memberCount + 1 : 1;
+    const editPanelHtml = canManage
+      ? `<form class="project-detail-form" data-project-edit-form="${escape(project.id ?? i)}" data-project-index="${i}">
+          <label>プロジェクト名<input name="name" maxlength="48" required></label>
+          ${projectEditFieldsHtml(project)}
+          <p role="alert" class="s-danger" id="project-edit-error"></p>
+          <p role="status" class="s-note" id="project-edit-status"></p>
+          <button class="s-primary" type="submit">保存</button>
+        </form>`
+      : `<div class="project-readonly-card">
+          <dl class="project-readonly-list">
+            <div><dt>所有者</dt><dd>${escape(project.ownerName || "")}</dd></div>
+            <div><dt>あなたの権限</dt><dd><span class="s-role-badge">${roleLabel}</span></dd></div>
+            <div><dt>既定の担当 AI</dt><dd>${escape(defAgent?.name || "指定なし")}</dd></div>
+            <div><dt>詳細</dt><dd>${escape(project.defaults?.instructions || "記載なし")}</dd></div>
+          </dl>
+          <p class="s-note">基本情報の編集は所有者・管理者のみ行えます。共有状況や通知設定は各タブから確認・変更できます。</p>
+        </div>`;
+
+    const tabsHtml = live
+      ? `<div class="project-detail-tabs" role="tablist" aria-label="プロジェクト詳細の切替">
+          <button type="button" role="tab" id="project-tab-edit" aria-controls="project-panel-edit"
+            aria-selected="${tab === "edit" ? "true" : "false"}" tabindex="${tab === "edit" ? "0" : "-1"}"
+            data-project-tab="edit">${glyph("edit")}<span>${canManage ? "編集" : "基本情報"}</span></button>
+          <button type="button" role="tab" id="project-tab-share" aria-controls="project-panel-share"
+            aria-selected="${tab === "share" ? "true" : "false"}" tabindex="${tab === "share" ? "0" : "-1"}"
+            data-project-tab="share">${glyph("share")}<span>共有</span><span class="project-tab-count" data-share-member-count>${memberTotal}</span></button>
+          <button type="button" role="tab" id="project-tab-notify" aria-controls="project-panel-notify"
+            aria-selected="${tab === "notify" ? "true" : "false"}" tabindex="${tab === "notify" ? "0" : "-1"}"
+            data-project-tab="notify">${glyph("notifications")}<span>通知設定</span></button>
+        </div>`
+      : "";
+
+    return `<div id="project-detail" class="project-detail" data-project-id="${escape(project.id ?? i)}" data-active-tab="${tab}">
+      ${tabsHtml}
+      <div id="project-panel-edit" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-edit" ${tab === "edit" ? "" : "hidden"}>
+        ${editPanelHtml}
+      </div>
+      ${live ? `
+      <div id="project-panel-share" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-share" ${tab === "share" ? "" : "hidden"}>
+        <div class="s-share-panel" data-share-host></div>
+      </div>
+      <div id="project-panel-notify" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-notify" ${tab === "notify" ? "" : "hidden"}>
+        <p class="channel-guide">このプロジェクトの Todo 表示とメール・プッシュ通知の受信を切り替えられます。変更は自動で保存されます。</p>
+        <div class="project-pref-card project-detail-notify-card">${projectPrefControlsHtml(project)}</div>
+        <p class="s-note" id="project-pref-status" role="status"></p>
+        <a class="s-line s-guide-link project-global-notices-link" href="#notifications"><strong>全体の通知チャンネル設定を開く</strong>${arrow}</a>
+      </div>` : ""}
+    </div>`;
+  }
+  function mountProjectDetail(i, initialTab = "edit") {
+    const root = get("#project-detail");
+    const project = projects[i];
+    if (!root || !project) return;
+    let activeTab = normalizeProjectTab(initialTab);
+    let shareLoaded = false;
+
+    const form = root.querySelector("[data-project-edit-form]");
+    if (form) {
+      const nameInput = form.querySelector('input[name="name"]');
+      if (nameInput) nameInput.value = project.name || "";
+      if (live) mountBoardChoices(form, projects);
+      bindProjectEditControls(form, (nextColor) => {
+        const heroTile = content.querySelector(".settings-detail-tile");
+        if (heroTile) heroTile.style.setProperty("--accent", nextColor);
+      });
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const submitBtn = form.querySelector('[type="submit"]');
+        const errorEl = form.querySelector("#project-edit-error");
+        const statusEl = form.querySelector("#project-edit-status");
+        if (submitBtn.disabled) return;
+        const data = new FormData(form);
+        const name = String(data.get("name") || "").trim();
+        errorEl.textContent = "";
+        statusEl.textContent = "";
+        if (!name) {
+          errorEl.textContent = "名前を入力してください。";
+          return;
+        }
+        submitBtn.disabled = true;
+        window.takaLoading?.setButtonBusy?.(submitBtn, true);
+        try {
+          const currentProject = live
+            ? (projects.find((item) => item.id === project.id) ?? project)
+            : project;
+          const err = await saveProjectRecord(currentProject, name, data);
+          if (!form.isConnected) return;
+          if (err) {
+            errorEl.textContent = err;
+            return;
+          }
+          const latest = live ? projects.find((item) => item.id === project.id) : project;
+          if (latest) {
+            const headingEl = content.querySelector(".settings-detail-head h1, .s-page-heading h1");
+            if (headingEl) headingEl.textContent = latest.name;
+            const heroTile = content.querySelector(".settings-detail-tile");
+            if (heroTile) {
+              heroTile.style.setProperty("--accent", latest.color || palette[0][0]);
+              heroTile.innerHTML = latest.defaults?.icon
+                ? `<img width="36" height="36" alt="" src="${escape(latest.defaults.icon)}">`
+                : glyph("tag");
+            }
+            const removeInput = form.querySelector('input[name="removeIcon"]');
+            if (removeInput) removeInput.value = "";
+            const fileInput = form.querySelector('input[name="icon"]');
+            if (fileInput) fileInput.value = "";
+          }
+          statusEl.textContent = "変更を保存しました。";
+        } catch {
+          if (form.isConnected) {
+            errorEl.textContent = "操作を完了できませんでした。もう一度お試しください。";
+          }
+        } finally {
+          if (form.isConnected) {
+            window.takaLoading?.setButtonBusy?.(submitBtn, false);
+            submitBtn.disabled = false;
+          }
+        }
+      };
+    }
+
+    if (!live) return;
+    const tabButtons = [...root.querySelectorAll("[data-project-tab]")];
+    const shareHost = root.querySelector("[data-share-host]");
+    const activateTab = (nextTab, { moveFocus = false, replaceHash = true } = {}) => {
+      activeTab = normalizeProjectTab(nextTab);
+      root.dataset.activeTab = activeTab;
+      for (const tabBtn of tabButtons) {
+        const selected = tabBtn.dataset.projectTab === activeTab;
+        tabBtn.setAttribute("aria-selected", selected ? "true" : "false");
+        tabBtn.tabIndex = selected ? 0 : -1;
+        const panel = root.querySelector("#" + tabBtn.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !selected;
+        if (selected && moveFocus) tabBtn.focus({ preventScroll: true });
+      }
+      if (replaceHash) {
+        const targetHash = activeTab === "edit"
+          ? "#project/" + encodeURIComponent(project.id)
+          : "#project/" + encodeURIComponent(project.id) + "/" + activeTab;
+        if (location.hash !== targetHash) {
+          history.replaceState(history.state, "", targetHash);
+        }
+      }
+      if (activeTab === "share" && !shareLoaded && shareHost) {
+        shareLoaded = true;
+        void loadProjectSharingPanel(shareHost, project.id);
+      }
+    };
+    for (const tabBtn of tabButtons) {
+      tabBtn.addEventListener("click", () => activateTab(tabBtn.dataset.projectTab));
+      tabBtn.addEventListener("keydown", (ev) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+        ev.preventDefault();
+        const idx = tabButtons.indexOf(tabBtn);
+        const nextIdx =
+          ev.key === "Home"
+            ? 0
+            : ev.key === "End"
+              ? tabButtons.length - 1
+              : (idx + (ev.key === "ArrowRight" ? 1 : -1) + tabButtons.length) % tabButtons.length;
+        activateTab(tabButtons[nextIdx].dataset.projectTab, { moveFocus: true });
+      });
+    }
+    if (activeTab === "share" && shareHost) {
+      shareLoaded = true;
+      void loadProjectSharingPanel(shareHost, project.id);
+    }
+  }
+  function show(key, i = 0, refreshing = false, sub = "") {
     const agentState = refreshing ? agentViewState() : null;
+    const projectTab = key === "project" ? normalizeProjectTab(sub) : "edit";
     const views = {
       usage: () => accountView(key),
       plan: () => accountView(key),
       projects: projectsView,
+      project: () => projectDetailView(i, projectTab),
       agents: () => agentsView(agentState?.expanded),
       notifications: notificationsView,
       integrations: integrationsView,
@@ -657,11 +974,28 @@ const preferences = (() => {
       display: () => "",
       mcp: () => mcpView(i),
     };
-    const parent = key === "mcp" ? "agents" : key === "support" ? "account" : null;
-    get("#page-settings .preferences-list").innerHTML = list(parent ?? key);
+    const sidebarActive =
+      key === "mcp"
+        ? "agents"
+        : key === "support"
+          ? "account"
+          : key === "project"
+            ? (projectDetailParent === "notifications" ? "notifications" : "projects")
+            : key;
+    const parent =
+      key === "mcp"
+        ? "agents"
+        : key === "support"
+          ? "account"
+          : key === "project"
+            ? projectDetailParent
+            : null;
+    const headingMeta = key === "project" ? projectDetailMeta(i) : null;
+    get("#page-settings .preferences-list").innerHTML = list(sidebarActive);
     const view = views[key]();
-    content.innerHTML = heading(key, parent ?? origin) +
+    content.innerHTML = heading(key, parent ?? origin, headingMeta) +
       (live ? '<div class="settings-panel">' + view + '</div>' : view);
+    if (key === "project") mountProjectDetail(i, projectTab);
     if (key === "display") {
       (content.querySelector(".settings-panel") ?? content).append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
@@ -692,7 +1026,8 @@ const preferences = (() => {
     unmountAccount = undefined;
     get("#account-controls")?.remove();
   }
-  function route(key, id, previous) {
+  let lastSettingsKey = "";
+  function route(key, id, previous, sub = "") {
     const host = get("#account-controls");
     if (host && key !== host.dataset.view && document.body.dataset.settingsFlight !== "out")
       releaseAccount();
@@ -703,8 +1038,19 @@ const preferences = (() => {
       get("#rule-history[open]")?.close();
     }
     if (live) get("#key-result")?.replaceChildren();
-    if (!Object.hasOwn(labels, key)) return;
+    if (!Object.hasOwn(labels, key)) {
+      lastSettingsKey = "";
+      return;
+    }
     if (previous && previous !== "settings") origin = previous;
+    if (key === "project") {
+      if (previous === "settings" && (lastSettingsKey === "notifications" || lastSettingsKey === "projects")) {
+        projectDetailParent = lastSettingsKey;
+      } else if (previous && previous !== "settings") {
+        projectDetailParent = "projects";
+      }
+    }
+    lastSettingsKey = key;
     if (host && key === host.dataset.view) return;
     if (!previous && key === "display" && content.contains(displayForm)) return;
     // Notifications load independently. A late board snapshot must not replace
@@ -712,16 +1058,21 @@ const preferences = (() => {
     if (!previous && key === "notifications" && get("#notices")) return;
     if (!previous && key === "instructions" && get("#board-instructions")) return;
     if (!previous && key === "integrations" && get("#integrations")) return;
+    if (!previous && key === "project" && get("#project-detail")?.dataset.projectId === String(id ?? "")) return;
     const refreshing = live && key === "agents" && previous === "";
-    show(
-      key,
-      live
-        ? agents.findIndex((a) => a.id === id)
-        : agents[Number(id)]
-          ? Number(id)
-          : 0,
-      refreshing,
-    );
+    const resolvedIndex =
+      key === "project"
+        ? live
+          ? projects.findIndex((p) => p.id === id)
+          : projects[Number(id)]
+            ? Number(id)
+            : 0
+        : live
+          ? agents.findIndex((a) => a.id === id)
+          : agents[Number(id)]
+            ? Number(id)
+            : 0;
+    show(key, resolvedIndex, refreshing, sub);
     if (!refreshing) scrollTo(0, 0);
   }
   function modal(title, html, submit, callback, { focusName = false, destructive = false } = {}) {
@@ -1090,22 +1441,11 @@ const preferences = (() => {
       name: "名前",
       project: "プロジェクト名",
     }[action];
-    const defaults = project?.defaults;
-    const projectAgents = project ? (liveBoard.availableAgents?.(project.id) ?? agents) : agents;
-    const extra = isTag ? projectColors(project?.color) + (live ? `
-      <div class="project-upload">
-        <label class="project-upload-pick">
-          <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
-          <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
-          <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
-        </label>
-        <input type="hidden" name="removeIcon" value="">
-        <button type="button" class="project-icon-clear" aria-label="アイコンを削除" title="アイコンを削除"${defaults?.icon ? "" : " hidden"}>${glyph("close")}</button>
-      </div>
-      <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
-      ${projectAgents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
-      <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
-      <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : (isAgent && live ? agentIconPickerHtml("") : "");
+    const extra = isTag
+      ? projectEditFieldsHtml(project)
+      : isAgent && live
+        ? agentIconPickerHtml("")
+        : "";
     const reviewFirst = phone.matches || matchMedia("(pointer: coarse)").matches;
     let agentIconPicker = null;
     let createdAgentId = null;
@@ -1114,61 +1454,36 @@ const preferences = (() => {
       `<label>${label}<input name="name" maxlength="48" required></label>${extra}`,
       project || action === "name" ? "保存" : "追加",
       async (name, data) => {
-        if (live && (isTag || isAgent)) {
-          if (isAgent) {
-            const iconState = agentIconPicker?.getState() ?? { preset: null, uploaded: null };
-            let targetId = createdAgentId;
-            try {
-              if (!targetId) {
-                const body = iconState.preset ? { name, iconPreset: iconState.preset } : { name };
-                const created = await liveBoard.api("agents", "POST", body);
-                targetId = created.id;
-                createdAgentId = targetId;
-              } else {
-                await liveBoard.api("agents/" + targetId, "PATCH", { iconPreset: iconState.preset });
-              }
-              if (iconState.uploaded) {
-                await uploadAgentIcon(targetId, iconState.uploaded);
-              }
-            } catch (error) {
-              if (createdAgentId) await liveBoard.sync(true);
-              return error.message || "操作を完了できませんでした。もう一度お試しください。";
-            }
-            await liveBoard.sync(true);
-            openBoardLink("#mcp/" + targetId);
-            return;
-          }
-          const body = { name, color: data.get("color") || data.get("customColor") };
-          let icon = data.get("removeIcon") === "1" ? null : defaults?.icon ?? null;
-          const file = data.get("icon");
-          if (file?.size) {
-            if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
-              return "8MB以下のPNG、JPEG、WebPを選んでください。";
-            const bitmap = await createImageBitmap(file);
-            const canvas = document.createElement("canvas");
-            canvas.width = canvas.height = 64;
-            const side = Math.min(bitmap.width, bitmap.height);
-            canvas.getContext("2d").drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, 64, 64);
-            bitmap.close();
-            icon = canvas.toDataURL();
-          }
-          if (project) body.instructionsVersion = project.instructionsVersion ?? 0;
-          body.defaults = {icon, agentId:data.get("defaultAgent") || null,
-            instructions:data.get("instructions")};
-          const path = "projects" + (project ? "/" + project.id : "");
-          await liveBoard.api(path, project ? "PATCH" : "POST", body);
-          await liveBoard.sync(true);
+        if (isTag) {
+          const err = await saveProjectRecord(project, name, data);
+          if (err) return err;
           show("projects");
           return;
         }
-        if (isTag) {
-          if (projects.some((p) => p !== project && p.name === name))
-            return "同じ名前のプロジェクトがあります。";
-          const attrs = { name, color: data.get("color") || data.get("customColor") };
-          if (project) Object.assign(project, attrs);
-          else projects.push({ ...attrs, ids: [] });
-          show("projects");
-        } else if (isAgent) {
+        if (live && isAgent) {
+          const iconState = agentIconPicker?.getState() ?? { preset: null, uploaded: null };
+          let targetId = createdAgentId;
+          try {
+            if (!targetId) {
+              const body = iconState.preset ? { name, iconPreset: iconState.preset } : { name };
+              const created = await liveBoard.api("agents", "POST", body);
+              targetId = created.id;
+              createdAgentId = targetId;
+            } else {
+              await liveBoard.api("agents/" + targetId, "PATCH", { iconPreset: iconState.preset });
+            }
+            if (iconState.uploaded) {
+              await uploadAgentIcon(targetId, iconState.uploaded);
+            }
+          } catch (error) {
+            if (createdAgentId) await liveBoard.sync(true);
+            return error.message || "操作を完了できませんでした。もう一度お試しください。";
+          }
+          await liveBoard.sync(true);
+          openBoardLink("#mcp/" + targetId);
+          return;
+        }
+        if (isAgent) {
           agents.push({ name, a: 0, last: "未接続", active: false });
           show("agents");
           location.hash = "mcp/" + (agents.length - 1);
@@ -1195,48 +1510,7 @@ const preferences = (() => {
       nameInput?.addEventListener("input", () => agentIconPicker.syncPreview());
     }
     if (isTag) {
-      const picker = editor.querySelector("[name=customColor]");
-      const mark = picker.nextElementSibling;
-      const radios = editor.querySelectorAll("[name=color]");
-      picker.oninput = () => {
-        for (const radio of radios) radio.checked = false;
-        mark.style.setProperty("--accent",picker.value);
-        mark.textContent = "✓";
-      };
-      for (const radio of radios) radio.onchange = () => {
-        mark.textContent = "+";
-        picker.value = radio.value;
-      };
-      const file = editor.querySelector("[name=icon]");
-      if (file) {
-        const tile = editor.querySelector(".project-upload .s-tile");
-        const removeIcon = editor.querySelector('input[name="removeIcon"]');
-        const clearBtn = editor.querySelector(".project-icon-clear");
-        const fallbackTile = glyph("tag");
-        if (clearBtn) {
-          clearBtn.onclick = () => {
-            file.value = "";
-            if (removeIcon) removeIcon.value = "1";
-            tile.innerHTML = fallbackTile;
-            clearBtn.hidden = true;
-          };
-        }
-        file.onchange = () => {
-          const image = file.files[0];
-          if (!image || image.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(image.type)) return;
-          if (removeIcon) removeIcon.value = "";
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (file.files[0] !== image) return;
-            const img = new Image();
-            img.alt = "選択したアイコン";
-            img.src = reader.result;
-            tile.replaceChildren(img);
-            if (clearBtn) clearBtn.hidden = false;
-          };
-          reader.readAsDataURL(image);
-        };
-      }
+      bindProjectEditControls(editor);
     }
   }
   document.addEventListener("change", async (e) => {
@@ -1276,9 +1550,7 @@ const preferences = (() => {
       if (!projectId || !Object.hasOwn(projectPrefLabels, key)) return;
       const project = projects.find((item) => item.id === projectId);
       const enabled = input.checked;
-      const dialogHost = input.closest(".s-share-dialog");
-      const status = dialogHost ? dialogHost.querySelector("#share-status") : get("#project-pref-status");
-      const errorBox = dialogHost ? dialogHost.querySelector("#share-error") : null;
+      const status = get("#project-pref-status");
       const switches = [
         ...document.querySelectorAll(`[data-project-pref][data-project-id="${CSS.escape(projectId)}"]`),
       ];
@@ -1287,7 +1559,6 @@ const preferences = (() => {
       switches.forEach((el) => {
         el.disabled = true;
       });
-      if (errorBox) errorBox.textContent = "";
       if (status) {
         delete status.dataset.failed;
         status.textContent = "保存中…";
@@ -1316,10 +1587,7 @@ const preferences = (() => {
         await liveBoard.sync(true).catch(() => {});
       } catch (error) {
         input.checked = !enabled;
-        if (errorBox) {
-          if (status) status.textContent = "";
-          errorBox.textContent = error?.message || "保存を確認できませんでした。もう一度お試しください。";
-        } else if (status) {
+        if (status) {
           status.dataset.failed = "";
           status.textContent = error?.message || "保存を確認できませんでした。もう一度お試しください。";
         }
@@ -1382,47 +1650,45 @@ const preferences = (() => {
           input.focus({ preventScroll: true });
       });
   });
-  async function openProjectSharing(projectId, freshBanner = "", activeTab = "email") {
+  let shareLoadSeq = 0;
+  async function loadProjectSharingPanel(host, projectId, freshBanner = "", activeTab = "email") {
     const project = projects.find((item) => item.id === projectId);
-    if (!live || !project) return;
+    if (!live || !project || !host?.isConnected) return;
+    const seq = ++shareLoadSeq;
     let currentTab = activeTab === "link" ? "link" : "email";
-    editor.onclick = null;
-    editor.innerHTML = `<div class="s-share-dialog" data-share-state="loading">
-      <div class="s-share-head">
-        <div class="s-top">
-          <h2 id="edit-title">${escape(project.name)} の共有</h2>
-          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
-        </div>
-        <p class="s-share-role-line s-share-role-placeholder" aria-hidden="true"><span class="s-share-skeleton-pill"></span></p>
-      </div>
-      <div class="s-share-body">
-        <p class="s-note" role="status">共有設定を読み込んでいます…</p>
-        <div class="s-share-skeleton" aria-hidden="true">
-          <div class="s-share-skeleton-block"></div>
-          <div class="s-share-skeleton-block s-share-skeleton-tall"></div>
-        </div>
+    host.onclick = null;
+    host.dataset.shareState = "loading";
+    host.innerHTML = `<div class="s-share-body">
+      <p class="s-share-role-line s-share-role-placeholder" aria-hidden="true"><span class="taka-sk s-share-skeleton-pill"></span></p>
+      <p class="s-note" role="status">共有設定を読み込んでいます…</p>
+      <div class="s-share-skeleton" aria-hidden="true">
+        <div class="taka-sk s-share-skeleton-block"></div>
+        <div class="taka-sk s-share-skeleton-block s-share-skeleton-tall"></div>
       </div>
     </div>`;
-    if (!editor.open) editor.showModal();
     let sharing;
     try {
       sharing = await liveBoard.api("projects/" + encodeURIComponent(projectId) + "/sharing");
     } catch (error) {
-      if (!editor.open) return;
-      editor.innerHTML = `<div class="s-share-dialog" data-share-state="error">
-        <div class="s-share-head">
-          <div class="s-top">
-            <h2 id="edit-title">${escape(project.name)} の共有</h2>
-            <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
-          </div>
-        </div>
-        <div class="s-share-body">
-          <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
-        </div>
+      if (!host.isConnected || seq !== shareLoadSeq) return;
+      host.dataset.shareState = "error";
+      host.innerHTML = `<div class="s-share-body">
+        <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
+        <button type="button" class="s-primary" data-retry-share>再読み込み</button>
       </div>`;
+      host.onclick = (ev) => {
+        if (ev.target.closest("[data-retry-share]")) {
+          void loadProjectSharingPanel(host, projectId, freshBanner, currentTab);
+        }
+      };
       return;
     }
-    if (!editor.open) return;
+    if (!host.isConnected || seq !== shareLoadSeq) return;
+    const memberTotal = sharing.members.length + 1;
+    const detailRoot = host.closest("#project-detail");
+    const countBadge = detailRoot?.querySelector("[data-share-member-count]");
+    if (countBadge) countBadge.textContent = String(memberTotal);
+
     const formatExpiry = (iso) => new Date(iso).toISOString().slice(0, 10);
     const roleOptions = (selected) =>
       [
@@ -1538,34 +1804,23 @@ const preferences = (() => {
           </section>`
         : "";
 
-    editor.innerHTML = `<div class="s-share-dialog" data-share-state="ready">
-      <div class="s-share-head">
-        <div class="s-top">
-          <h2 id="edit-title">${escape(project.name)} の共有</h2>
-          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
-        </div>
-        <p class="s-share-role-line">あなたの権限: <span class="s-role-badge">${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</span></p>
-      </div>
-      <div class="s-share-body">
-        <div id="share-issued-url">${freshBanner}</div>
-        <p id="share-status" role="status" class="s-note"></p>
-        <p id="share-error" role="alert" class="s-danger"></p>
-        <section class="s-share-block" aria-labelledby="share-members-heading">
-          <h3 id="share-members-heading">メンバー（${sharing.members.length + 1}人）</h3>
-          ${memberListHtml}
-        </section>
-        <section class="s-share-block" aria-labelledby="share-prefs-heading">
-          <h3 id="share-prefs-heading">自分の Todo・通知設定</h3>
-          ${projectPrefControlsHtml({ ...project, role: sharing.myRole })}
-        </section>
-        ${inviteSections}
-        ${leaveSection}
-      </div>
+    host.dataset.shareState = "ready";
+    host.innerHTML = `<div class="s-share-body">
+      <p class="s-share-role-line">あなたの権限: <span class="s-role-badge">${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</span></p>
+      <div id="share-issued-url">${freshBanner}</div>
+      <p id="share-status" role="status" class="s-note"></p>
+      <p id="share-error" role="alert" class="s-danger"></p>
+      <section class="s-share-block" aria-labelledby="share-members-heading">
+        <h3 id="share-members-heading">メンバー（${memberTotal}人）</h3>
+        ${memberListHtml}
+      </section>
+      ${inviteSections}
+      ${leaveSection}
     </div>`;
 
-    mountBoardChoices(editor);
-    const statusEl = editor.querySelector("#share-status");
-    const errorEl = editor.querySelector("#share-error");
+    mountBoardChoices(host);
+    const statusEl = host.querySelector("#share-status");
+    const errorEl = host.querySelector("#share-error");
     const showIssued = (url, caption) => {
       const safeUrl = escape(url);
       return `<div class="s-share-issued">
@@ -1574,14 +1829,14 @@ const preferences = (() => {
       </div>`;
     };
 
-    const shareTabs = [...editor.querySelectorAll("[data-share-tab]")];
+    const shareTabs = [...host.querySelectorAll("[data-share-tab]")];
     const activateShareTab = (nextTab, moveFocus = false) => {
       currentTab = nextTab === "link" ? "link" : "email";
       for (const tab of shareTabs) {
         const selected = tab.dataset.shareTab === currentTab;
         tab.setAttribute("aria-selected", selected ? "true" : "false");
         tab.tabIndex = selected ? 0 : -1;
-        const panel = editor.querySelector("#" + tab.getAttribute("aria-controls"));
+        const panel = host.querySelector("#" + tab.getAttribute("aria-controls"));
         if (panel) panel.hidden = !selected;
         if (selected && moveFocus) tab.focus({ preventScroll: true });
       }
@@ -1601,13 +1856,14 @@ const preferences = (() => {
       });
     }
 
-    const emailForm = editor.querySelector("[data-share-email-form]");
+    const emailForm = host.querySelector("[data-share-email-form]");
     if (emailForm) {
       emailForm.onsubmit = async (ev) => {
         ev.preventDefault();
         const btn = emailForm.querySelector('[type="submit"]');
         if (btn.disabled) return;
         btn.disabled = true;
+        window.takaLoading?.setButtonBusy?.(btn, true);
         errorEl.textContent = "";
         statusEl.textContent = "招待を作成しています…";
         try {
@@ -1620,22 +1876,24 @@ const preferences = (() => {
           const msg = res.mailSent
             ? `${res.email} 宛てに招待メールを送信しました。`
             : `${res.email} 宛ての招待を作成しました（URL を共有してください）。`;
-          await openProjectSharing(projectId, showIssued(res.inviteUrl, msg), "email");
+          await loadProjectSharingPanel(host, projectId, showIssued(res.inviteUrl, msg), "email");
         } catch (error) {
           statusEl.textContent = "";
           errorEl.textContent = error?.message || "招待を作成できませんでした。";
+          window.takaLoading?.setButtonBusy?.(btn, false);
           btn.disabled = false;
         }
       };
     }
 
-    const linkForm = editor.querySelector("[data-share-link-form]");
+    const linkForm = host.querySelector("[data-share-link-form]");
     if (linkForm) {
       linkForm.onsubmit = async (ev) => {
         ev.preventDefault();
         const btn = linkForm.querySelector('[type="submit"]');
         if (btn.disabled) return;
         btn.disabled = true;
+        window.takaLoading?.setButtonBusy?.(btn, true);
         errorEl.textContent = "";
         statusEl.textContent = "招待リンクを発行しています…";
         try {
@@ -1650,7 +1908,8 @@ const preferences = (() => {
               maxUses: rawMax ? Number(rawMax) : null,
             },
           );
-          await openProjectSharing(
+          await loadProjectSharingPanel(
+            host,
             projectId,
             showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),
             "link",
@@ -1658,12 +1917,13 @@ const preferences = (() => {
         } catch (error) {
           statusEl.textContent = "";
           errorEl.textContent = error?.message || "招待リンクを発行できませんでした。";
+          window.takaLoading?.setButtonBusy?.(btn, false);
           btn.disabled = false;
         }
       };
     }
 
-    editor.querySelectorAll("[data-member-role]").forEach((selectEl) => {
+    host.querySelectorAll("[data-member-role]").forEach((selectEl) => {
       let currentRole = selectEl.value;
       selectEl.onchange = async () => {
         const targetId = selectEl.dataset.memberRole;
@@ -1679,7 +1939,7 @@ const preferences = (() => {
           );
           currentRole = role;
           await liveBoard.sync(true);
-          await openProjectSharing(projectId, "", currentTab);
+          await loadProjectSharingPanel(host, projectId, "", currentTab);
         } catch (error) {
           statusEl.textContent = "";
           errorEl.textContent = error?.message || "権限を変更できませんでした。";
@@ -1690,7 +1950,7 @@ const preferences = (() => {
       };
     });
 
-    editor.onclick = async (ev) => {
+    host.onclick = async (ev) => {
       const shareTabBtn = ev.target.closest("[data-share-tab]");
       if (shareTabBtn) {
         activateShareTab(shareTabBtn.dataset.shareTab);
@@ -1716,7 +1976,7 @@ const preferences = (() => {
             "projects/" + encodeURIComponent(projectId) + "/invitations/" + encodeURIComponent(revokeInv.dataset.revokeInvitation),
             "DELETE",
           );
-          await openProjectSharing(projectId, "", "email");
+          await loadProjectSharingPanel(host, projectId, "", "email");
         } catch (error) {
           errorEl.textContent = error?.message || "招待を取り消せませんでした。";
           revokeInv.disabled = false;
@@ -1732,7 +1992,7 @@ const preferences = (() => {
             "projects/" + encodeURIComponent(projectId) + "/invite-links/" + encodeURIComponent(revokeLink.dataset.revokeLink),
             "DELETE",
           );
-          await openProjectSharing(projectId, "", "link");
+          await loadProjectSharingPanel(host, projectId, "", "link");
         } catch (error) {
           errorEl.textContent = error?.message || "招待リンクを失効できませんでした。";
           revokeLink.disabled = false;
@@ -1752,8 +2012,7 @@ const preferences = (() => {
             "DELETE",
           );
           await liveBoard.sync(true);
-          show("projects");
-          await openProjectSharing(projectId, "", currentTab);
+          await loadProjectSharingPanel(host, projectId, "", currentTab);
         } catch (error) {
           errorEl.textContent = error?.message || "メンバーを外せませんでした。";
           removeBtn.disabled = false;
@@ -1762,7 +2021,8 @@ const preferences = (() => {
       }
       const leaveBtn = ev.target.closest("[data-leave-project]");
       if (leaveBtn) {
-        if (!confirm(`「${project.name}」から退出しますか？`)) return;
+        const currentProject = projects.find((item) => item.id === projectId) ?? project;
+        if (!confirm(`「${currentProject.name}」から退出しますか？`)) return;
         leaveBtn.disabled = true;
         errorEl.textContent = "";
         try {
@@ -1771,9 +2031,9 @@ const preferences = (() => {
             "POST",
             {},
           );
-          editor.close();
           await liveBoard.sync(true);
-          show("projects");
+          if (window.takaSettings?.back) window.takaSettings.back();
+          else openBoardLink("#projects");
         } catch (error) {
           errorEl.textContent = error?.message || "退出できませんでした。";
           leaveBtn.disabled = false;
@@ -1791,7 +2051,9 @@ const preferences = (() => {
     if (!button) return;
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
-    if (live && action === "share-project") openProjectSharing(button.dataset.projectId);
+    if (live && action === "share-project" && button.dataset.projectId) {
+      openBoardLink("#project/" + encodeURIComponent(button.dataset.projectId) + "/share");
+    }
     if (live && action === "agent-icon") editAgentIcon(button);
     if (live && action === "delete-agent") confirmDeleteAgent(button);
     if (["agent", "project", "key", "name"].includes(action))

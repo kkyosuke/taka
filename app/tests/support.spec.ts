@@ -24,7 +24,7 @@ test("ボードからの問い合わせは設定のヘッダーと昼夜の配�
     await expect(page.getByLabel("件名")).toBeEditable();
     await capture(page, "support-" + width);
     await expect(page.locator("body > header #profile")).toBeVisible();
-    await expect(settings.locator(".settings-scene h1")).toHaveText("サポートに問い合わせ");
+    await expect(settings.locator(".settings-detail-head h1")).toHaveText("サポートに問い合わせ");
     await expect(settings).toHaveCSS("background-color", panel);
     await expect(page.locator(".support-form label").first()).toHaveCSS("color", ink);
     const back = page.getByRole("link", { name: "アカウント設定に戻る" });

@@ -126,9 +126,13 @@ test("夜の設定メニューとプロジェクト編集は配色を揃え、�
   await readable(editor.locator(".project-upload small"));
   await capture(page, "project");
   await editor.getByRole("button", { name: "追加", exact: true }).click();
-  await page.getByRole("button", { name: /週末の企画/ }).click();
-  await expect(green).toBeChecked();
-  await surface(editor);
+  await page.getByRole("link", { name: /週末の企画/ }).click();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
+  await surface(page.locator(".settings-panel"));
+  await fields(detail);
+  await readable(detail.locator(".project-upload small"));
   await capture(page, "project-edit");
 });
 

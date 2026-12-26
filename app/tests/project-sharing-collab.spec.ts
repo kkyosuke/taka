@@ -547,19 +547,18 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await pageB.reload();
     await expect(pageB.getByRole("link", { name: /共有プロジェクト週次レビュー/ })).toBeVisible();
 
-    // 6. Admin C edits shared project settings (defaultAgent uses Owner A's agents, delete hidden)
+    // 6. Admin C edits shared project settings via Project Detail (defaultAgent uses Owner A's agents, delete hidden)
     await pageC.goto("/app#projects");
-    const sharedProjRow = pageC.locator(".s-project-row", {
-      hasText: "プロダクト改善",
-    });
-    await expect(sharedProjRow.getByRole("button", { name: /^共有/ })).toBeVisible();
-    await sharedProjRow.locator('[data-action="project"]').click();
-    const editProjDialog = pageC.getByRole("dialog", { name: "プロジェクトを編集" });
-    await expect(editProjDialog).toBeVisible();
-    await expect(editProjDialog.getByRole("button", { name: "削除" })).toHaveCount(0);
+    const sharedProjLink = pageC.getByRole("link", { name: /プロダクト改善/ });
+    await expect(sharedProjLink).toBeVisible();
+    await sharedProjLink.click();
+    const editProjDetail = pageC.locator("#project-detail");
+    await expect(editProjDetail).toBeVisible();
+    await expect(editProjDetail.getByRole("tab", { name: /^共有/ })).toBeVisible();
+    await expect(editProjDetail.getByRole("button", { name: "削除" })).toHaveCount(0);
 
     // Keyboard select Owner A's AI agent in defaultAgent combobox
-    const defaultAgentCombo = editProjDialog.getByRole("combobox", {
+    const defaultAgentCombo = editProjDetail.getByRole("combobox", {
       name: /既定の担当 AI/,
     });
     await defaultAgentCombo.focus();
@@ -568,14 +567,15 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await pageC.keyboard.press("Enter");
     await expect(defaultAgentCombo).toHaveAttribute("data-value", agentA.id);
 
-    await editProjDialog.getByRole("textbox", { name: "プロジェクト名" }).fill("プロダクト改善 v2");
+    await editProjDetail.getByRole("textbox", { name: "プロジェクト名" }).fill("プロダクト改善 v2");
     await capture(pageC, "admin-project-edit-1280");
-    await editProjDialog.getByRole("button", { name: "保存" }).click();
-    await expect(editProjDialog).toBeHidden();
+    await editProjDetail.getByRole("button", { name: "保存" }).click();
+    await expect(editProjDetail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
 
+    await pageC.goto("/app#projects");
     await pageC.reload();
     await expect(
-      pageC.locator(".s-project-row", { hasText: "プロダクト改善 v2" }),
+      pageC.getByRole("link", { name: /プロダクト改善 v2/ }),
     ).toBeVisible();
     await pageC.setViewportSize({ width: 390, height: 844 });
     await capture(pageC, "admin-projects-390");

@@ -5,7 +5,7 @@ import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.54" } });
 
-test("短い画面でもプロジェクトを追加でき、長い名前のタグを編集できる", async ({
+test("短い画面でもプロジェクトを追加でき、プロジェクト詳細から長い名前のタグを編集できる", async ({
   page,
 }) => {
   await login(page, "project-settings@example.test");
@@ -29,7 +29,7 @@ test("短い画面でもプロジェクトを追加でき、長い名前のタ�
   await openSettings();
   const add = page.getByRole("button", { name: "プロジェクトを追加" });
   await expect(add).toBeInViewport({ ratio: 1 });
-  const row = page.getByRole("button", { name: new RegExp(longName) });
+  const row = page.getByRole("link", { name: new RegExp(longName) });
   await expect(row).toBeVisible();
 
   await add.click();
@@ -37,78 +37,95 @@ test("短い画面でもプロジェクトを追加でき、長い名前のタ�
   await editor.getByRole("textbox", { name: "プロジェクト名" }).fill("新しいタグ");
   await editor.getByRole("button", { name: "追加", exact: true }).click();
   await expect(editor).toBeHidden();
-  await expect(page.getByRole("button", { name: /新しいタグ/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /新しいタグ/ })).toBeVisible();
 
-  await page.setViewportSize({ width: 1200, height: 380 });
+  await page.setViewportSize({ width: 1200, height: 500 });
   await expect(add).toBeInViewport({ ratio: 1 });
   expect(await row.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
     await row.evaluate((el) => el.clientWidth),
   );
   await row.focus();
   await page.keyboard.press("Enter");
-  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  const name = edit.getByRole("textbox", { name: "プロジェクト名" });
-  await expect(name).toBeFocused();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
+  await expect(page.locator(".settings-detail-head h1")).toHaveText(longName);
+  const name = detail.getByRole("textbox", { name: "プロジェクト名" });
   await expect(name).toHaveValue(longName);
   await name.fill("更新済み");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit).toBeHidden();
-  await expect(page.getByRole("button", { name: /更新済み/ })).toBeVisible();
+  await detail.getByRole("button", { name: "保存" }).click();
+  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".settings-detail-head h1")).toHaveText("更新済み");
+
+  await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+  await expect(page).toHaveURL(/#projects$/);
+  await expect(page.getByRole("link", { name: /更新済み/ })).toBeVisible();
 });
 
 test.describe("タッチ操作のプロジェクト管理", () => {
   test.use({ isMobile: true, hasTouch: true });
 
-  test("編集を開くだけでは文字入力を開始せず、色の変更と名前の編集を選べる", async ({ page }) => {
+  test("プロジェクト詳細を開くだけでは文字入力を開始せず、色の変更と名前の編集・スワイプバックができる", async ({ page }) => {
     await loginByAPI(page.request, "project-focus@example.test");
     await page.goto("/app#projects");
     await page.getByRole("button", { name: "プロジェクトを追加" }).tap();
     const dialog = page.locator("#edit-setting");
-    const name = dialog.getByRole("textbox", { name: "プロジェクト名" });
+    const modalName = dialog.getByRole("textbox", { name: "プロジェクト名" });
     await expect(dialog.getByRole("button", { name: "閉じる" })).toBeFocused();
-    await expect(name).not.toBeFocused();
-    await name.tap();
-    await expect(name).toBeFocused();
-    await name.fill("春の企画");
+    await expect(modalName).not.toBeFocused();
+    await modalName.tap();
+    await expect(modalName).toBeFocused();
+    await modalName.fill("春の企画");
     await dialog.getByRole("button", { name: "追加", exact: true }).tap();
-    const project = page.getByRole("button", { name: /春の企画/ });
+    const project = page.getByRole("link", { name: /春の企画/ });
     await expect(project).toBeVisible();
-    // A subsequent blur would still briefly raise the software keyboard.
-    await dialog.evaluate(el => {
+
+    await page.locator("#settings-content").evaluate(el => {
       el.addEventListener("focusin", event => {
         if (event.target instanceof Element && event.target.matches("input[name=name],textarea"))
           el.setAttribute("data-text-focused", "");
       });
     });
-    await project.click();
-    await expect(name).toHaveValue("春の企画");
-    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
-    const close = dialog.getByRole("button", { name: "閉じる" });
-    await expect(close).toBeFocused();
-    await capture(page, "project-edit-390");
-    await dialog.getByRole("radio", { name: "緑", exact: true }).tap();
-    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
-    await dialog.getByRole("button", { name: "保存" }).tap();
-    await expect(dialog).toBeHidden();
-    await page.setViewportSize({ width: 1024, height: 768 });
     await project.tap();
-    await expect(close).toBeFocused();
-    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
-    await close.tap();
+    const detail = page.locator("#project-detail");
+    const detailName = detail.getByRole("textbox", { name: "プロジェクト名" });
+    await expect(detailName).toHaveValue("春の企画");
+    await expect(page.locator("#settings-content")).not.toHaveAttribute("data-text-focused", "");
+    await expect(page.locator(".settings-up")).toBeFocused();
+    await capture(page, "project-edit-390");
+    await detail.getByRole("radio", { name: "緑", exact: true }).tap();
+    await expect(page.locator("#settings-content")).not.toHaveAttribute("data-text-focused", "");
+    await detail.getByRole("button", { name: "保存" }).tap();
+    await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+
+    // Swipe right to return from Project Detail to Project Management list
+    await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+    await page.evaluate(() => {
+      const target = document.querySelector(".settings-detail-head") || document.body;
+      const rect = target.getBoundingClientRect();
+      const y = Math.round(rect.top + rect.height / 2);
+      const base = { pointerId: 11, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
+      target.dispatchEvent(new PointerEvent("pointerdown", { ...base, clientX: 48, clientY: y }));
+      target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 110, clientY: y + 2 }));
+      target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 190, clientY: y + 4 }));
+      target.dispatchEvent(new PointerEvent("pointerup", { ...base, clientX: 190, clientY: y + 4 }));
+    });
+    await expect(page).toHaveURL(/#projects$/);
+
     await page.setViewportSize({ width: 320, height: 600 });
     await project.tap();
-    await expect(close).toBeFocused();
-    await expect(dialog.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
-    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
-    await name.tap();
-    await expect(name).toBeFocused();
-    await name.fill("夏の企画");
-    await dialog.getByRole("button", { name: "保存" }).tap();
-    await expect(page.getByRole("button", { name: /夏の企画/ })).toBeVisible();
+    await expect(detail.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
+    await expect(page.locator("#settings-content")).not.toHaveAttribute("data-text-focused", "");
+    await detailName.tap();
+    await expect(detailName).toBeFocused();
+    await detailName.fill("夏の企画");
+    await detail.getByRole("button", { name: "保存" }).tap();
+    await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await page.locator(".settings-up").tap();
+    await expect(page.getByRole("link", { name: /夏の企画/ })).toBeVisible();
   });
 });
 
-test("狭い画面で色をキーボードで選択し、作成・編集後の色を維持する", async ({
+test("狭い画面で色をキーボードで選択し、作成・詳細編集後の色を維持する", async ({
   page,
 }) => {
   await login(page, "project-colors@example.test");
@@ -157,32 +174,27 @@ test("狭い画面で色をキーボードで選択し、作成・編集後の�
   await expect(create).toBeHidden();
   await page.reload();
 
-  await page.getByRole("button", { name: /配色テスト/ }).click();
-  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  await expect(edit.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
-  await edit.getByRole("radio", { name: "紫", exact: true }).check();
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit).toBeHidden();
+  await page.getByRole("link", { name: /配色テスト/ }).click();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
+  await detail.getByRole("radio", { name: "紫", exact: true }).check();
+  await detail.getByRole("button", { name: "保存" }).click();
+  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
   await page.reload();
-  await page.getByRole("button", { name: /配色テスト/ }).click();
-  await expect(edit.getByRole("radio", { name: "紫", exact: true })).toBeChecked();
-  await edit.getByRole("button", { name: "閉じる" }).click();
+  await expect(detail.getByRole("radio", { name: "紫", exact: true })).toBeChecked();
+  await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
 
-  await page.getByRole("button", { name: /既存のタグ/ }).click();
-  await expect(
-    edit.getByLabel("その他の色"),
-  ).toHaveValue("#123abc");
-  await edit.getByRole("textbox", { name: "プロジェクト名" }).fill("既存色を維持");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit).toBeHidden();
+  await page.getByRole("link", { name: /既存のタグ/ }).click();
+  await expect(detail.getByLabel("その他の色")).toHaveValue("#123abc");
+  await detail.getByRole("textbox", { name: "プロジェクト名" }).fill("既存色を維持");
+  await detail.getByRole("button", { name: "保存" }).click();
+  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
   await page.reload();
-  await page.getByRole("button", { name: /既存色を維持/ }).click();
-  await expect(
-    edit.getByLabel("その他の色"),
-  ).toHaveValue("#123abc");
+  await expect(detail.getByLabel("その他の色")).toHaveValue("#123abc");
 });
 
-test("プロジェクト追加・編集モーダルは「詳細」と担当AI共有の注記を表示し、保存内容が引き継がれる", async ({
+test("プロジェクト追加と詳細画面は「詳細」と担当AI共有の注記を表示し、保存内容が引き継がれる", async ({
   page,
 }) => {
   await loginByAPI(page.request, "project-details-label@example.test");
@@ -203,20 +215,25 @@ test("プロジェクト追加・編集モーダルは「詳細」と担当AI共
   await expect(create).toBeHidden();
 
   await page.reload();
-  await page.getByRole("button", { name: /デモ案件/ }).click();
-  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  const editDetails = edit.getByRole("textbox", { name: "詳細", exact: true });
-  await expect(editDetails).toHaveValue("公開前にスクリーンショットを確認する。");
-  await expect(edit).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
-  await expect(edit).not.toContainText("作業・レビューのルール");
-  await expect(edit).not.toContainText("ルールは担当AIに共有されます");
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-desktop-1280.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-list-desktop-1280.png` });
+  }
+  await page.getByRole("link", { name: /デモ案件/ }).click();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  const editDetails = detail.getByRole("textbox", { name: "詳細", exact: true });
+  await expect(editDetails).toHaveValue("公開前にスクリーンショットを確認する。");
+  await expect(detail).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  await expect(detail).not.toContainText("作業・レビューのルール");
+  await expect(detail).not.toContainText("ルールは担当AIに共有されます");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-edit-desktop-1280.png` });
   }
 
   await editDetails.fill("リリース前にスマホとPCの両方で確認する。");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit).toBeHidden();
+  await detail.getByRole("button", { name: "保存" }).click();
+  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
 
   // Verify saved 詳細 syncs with project on_claim instructions API.
   const board = await (await page.request.get("/api/tasks/board")).json();
@@ -232,30 +249,47 @@ test("プロジェクト追加・編集モーダルは「詳細」と担当AI共
   await page.evaluate(() => {
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
   });
+  await page.goto("/app#projects");
   await page.reload();
-  await page.getByRole("button", { name: /デモ案件/ }).click();
-  await expect(edit).toBeVisible();
-  await expect(edit.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-list-mobile-dark-390.png` });
+  }
+  await page.getByRole("link", { name: /デモ案件/ }).click();
+  await expect(detail).toBeVisible();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  await expect(detail.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
     "リリース前にスマホとPCの両方で確認する。",
   );
-  await expect(edit).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  await expect(detail).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  const darkUploadBg = await detail.locator(".project-upload").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const darkRgb = darkUploadBg.match(/\d+/g)?.map(Number) ?? [];
+  expect(darkRgb.length).toBeGreaterThanOrEqual(3);
+  expect(darkRgb[0]).toBeLessThan(80);
+  expect(darkRgb[1]).toBeLessThan(100);
+  expect(darkRgb[2]).toBeLessThan(140);
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-mobile-dark-390.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-edit-mobile-dark-390.png` });
   }
-  await edit.getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
 
   await page.evaluate(() => {
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light", sky: "off" }));
   });
   await page.reload();
-  await page.getByRole("button", { name: /デモ案件/ }).click();
-  await expect(edit).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-mobile-light-390.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-list-mobile-light-390.png` });
+  }
+  await page.getByRole("link", { name: /デモ案件/ }).click();
+  await expect(detail).toBeVisible();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-edit-mobile-light-390.png` });
   }
 });
 
-test("アイコン設定済みプロジェクトの編集モーダルで「アイコンを選ぶ」枠右端の×ボタンから削除でき、謎のボックスが出ない", async ({
+test("アイコン設定済みプロジェクトの詳細画面で「アイコンを選ぶ」枠右端の×ボタンから削除でき、謎のボックスが出ない", async ({
   page,
   baseURL,
 }) => {
@@ -276,22 +310,23 @@ test("アイコン設定済みプロジェクトの編集モーダルで「ア�
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app#projects");
-  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
-  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  await expect(edit).toBeVisible();
+  await page.getByRole("link", { name: /アイコン付き案件/ }).click();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
 
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-mobile-light-390.png` });
   }
 
-  const clearBtn = edit.getByRole("button", { name: "アイコンを削除" });
+  const clearBtn = detail.getByRole("button", { name: "アイコンを削除" });
   await expect(clearBtn).toBeVisible();
-  await expect(edit.locator('input[type="checkbox"][name="removeIcon"]')).toHaveCount(0);
+  await expect(detail.locator('input[type="checkbox"][name="removeIcon"]')).toHaveCount(0);
 
-  const layout = await edit.evaluate(() => {
-    const upload = document.querySelector("#edit-setting .project-upload");
-    const pick = document.querySelector("#edit-setting .project-upload-pick");
-    const clear = document.querySelector("#edit-setting .project-icon-clear");
+  const layout = await detail.evaluate(() => {
+    const upload = document.querySelector("#project-detail .project-upload");
+    const pick = document.querySelector("#project-detail .project-upload-pick");
+    const clear = document.querySelector("#project-detail .project-icon-clear");
     if (!upload || !pick || !clear) return null;
     const uploadRect = upload.getBoundingClientRect();
     const pickRect = pick.getBoundingClientRect();
@@ -324,18 +359,15 @@ test("アイコン設定済みプロジェクトの編集モーダルで「ア�
   expect(layout!.clearRect.bottom).toBeLessThanOrEqual(layout!.uploadRect.bottom + 1);
 
   // ダークモードでも同様に崩れないことを確認
-  await edit.getByRole("button", { name: "閉じる" }).click();
   await page.evaluate(() => {
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
   });
   await page.reload();
-  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
-  await expect(edit).toBeVisible();
+  await expect(detail).toBeVisible();
   await expect(clearBtn).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-mobile-dark-390.png` });
   }
-  await edit.getByRole("button", { name: "閉じる" }).click();
 
   // PC 表示 (1280x820) でも崩れないことを確認し、×ボタン削除→プレビュー切替→保存を検証
   await page.evaluate(() => {
@@ -343,24 +375,23 @@ test("アイコン設定済みプロジェクトの編集モーダルで「ア�
   });
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.reload();
-  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
-  await expect(edit).toBeVisible();
+  await expect(detail).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-desktop-1280.png` });
   }
 
-  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(1);
+  await expect(detail.locator(".project-upload .s-tile img")).toHaveCount(1);
   await clearBtn.click();
-  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(0);
+  await expect(detail.locator(".project-upload .s-tile img")).toHaveCount(0);
   await expect(clearBtn).toBeHidden();
 
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit).toBeHidden();
+  await detail.getByRole("button", { name: "保存" }).click();
+  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
 
   await page.reload();
-  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
-  await expect(edit).toBeVisible();
-  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(detail.locator(".project-upload .s-tile img")).toHaveCount(0);
   await expect(clearBtn).toBeHidden();
 });
+
 

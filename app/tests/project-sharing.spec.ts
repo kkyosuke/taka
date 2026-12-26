@@ -6,7 +6,6 @@ import {
   submitEmailCode,
 } from "./task-client";
 import { capture } from "./workflow";
-import { readable, setDarkMode } from "./contrast";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" } });
 
@@ -265,20 +264,21 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
       },
     });
 
-    // User A opens Project Management and Sharing dialog
+    // User A opens Project Management -> Project Detail -> Share tab
     await pageA.goto("/app#projects");
-    const sharedRow = pageA.locator(".s-project-row", {
-      hasText: "共有デザイン案",
-    });
-    const shareBtn = sharedRow.getByRole("button", { name: /^共有(?: \(\d+\))?$/ });
-    await expect(shareBtn).toBeVisible();
-    await shareBtn.click();
+    const sharedLink = pageA.getByRole("link", { name: /共有デザイン案/ });
+    await expect(sharedLink).toBeVisible();
+    await sharedLink.click();
 
-    const dialogA = pageA.getByRole("dialog", { name: "共有デザイン案 の共有" });
-    await expect(dialogA).toBeVisible();
+    const detailA = pageA.locator("#project-detail");
+    await expect(detailA).toBeVisible();
+    await expect(pageA.locator(".settings-detail-head h1")).toHaveText("共有デザイン案");
+    await detailA.getByRole("tab", { name: /^共有/ }).click();
+    const sharePanelA = detailA.locator("#project-panel-share");
+    await expect(sharePanelA.getByText("あなたの権限")).toBeVisible();
 
     // Operate mountBoardChoices combobox with keyboard & mouse (AGENTS.md requirement)
-    const emailRoleCombo = dialogA.getByRole("combobox", {
+    const emailRoleCombo = sharePanelA.getByRole("combobox", {
       name: "招待する権限",
     });
     await expect(emailRoleCombo).toBeVisible();
@@ -289,31 +289,31 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
     await expect(emailRoleCombo).toHaveAttribute("data-value", "admin");
 
     // Send email invite to User B
-    await dialogA
+    await sharePanelA
       .getByLabel("メールアドレス")
       .fill("share-ui-b@example.test");
-    await dialogA.getByRole("button", { name: "招待を送る" }).click();
-    const issuedCode = dialogA.locator(".s-share-issued code");
+    await sharePanelA.getByRole("button", { name: "招待を送る" }).click();
+    const issuedCode = sharePanelA.locator(".s-share-issued code");
     await expect(issuedCode).toBeVisible();
     const emailInviteUrl = (await issuedCode.textContent())!.trim();
     expect(emailInviteUrl).toContain("/invite/inv_");
 
     // Switch to invite link tab and create a viewer invite link using combobox click
-    await dialogA.getByRole("tab", { name: "招待リンクを発行" }).click();
-    const linkLimitCombo = dialogA.getByRole("combobox", {
+    await sharePanelA.getByRole("tab", { name: "招待リンクを発行" }).click();
+    const linkLimitCombo = sharePanelA.getByRole("combobox", {
       name: "利用回数上限",
     });
     await linkLimitCombo.click();
     await pageA.getByRole("option", { name: "5回" }).click();
     await expect(linkLimitCombo).toHaveAttribute("data-value", "5");
-    await dialogA.getByRole("button", { name: "招待リンクを発行" }).click();
+    await sharePanelA.getByRole("button", { name: "招待リンクを発行" }).click();
     await expect(
-      dialogA.getByText("有効な招待リンク"),
+      sharePanelA.getByText("有効な招待リンク"),
     ).toBeVisible();
 
-    await capture(pageA, "sharing-dialog-1280");
+    await capture(pageA, "sharing-detail-1280");
     await pageA.setViewportSize({ width: 390, height: 844 });
-    await capture(pageA, "sharing-dialog-390");
+    await capture(pageA, "sharing-detail-390");
 
     // User B (unauthenticated) opens the invite link -> logs in + consents inline -> sees invite card
     const pageB = await ctxB.newPage();
@@ -362,12 +362,14 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
     await pageB.setViewportSize({ width: 390, height: 844 });
     await capture(pageB, "shared-detail-390");
 
-    // User A sees member count (1), changes User B's role to viewer via combobox, and verifies persistence
+    // User A sees member count in list & detail, changes User B's role to viewer via combobox, and verifies persistence
     await pageA.setViewportSize({ width: 1280, height: 800 });
+    await pageA.goto("/app#projects");
     await pageA.reload();
-    await expect(shareBtn).toContainText("共有 (1)");
-    await shareBtn.click();
-    const memberRoleCombo = dialogA
+    await expect(sharedLink).toContainText("共有 2人");
+    await sharedLink.click();
+    await detailA.getByRole("tab", { name: /^共有/ }).click();
+    const memberRoleCombo = sharePanelA
       .locator("[data-member-row]")
       .getByRole("combobox", { name: "share-ui-bの権限" });
     await expect(memberRoleCombo).toHaveAttribute("data-value", "admin");
@@ -375,11 +377,10 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
     await pageA.getByRole("option", { name: "閲覧者" }).click();
     await expect(memberRoleCombo).toHaveAttribute("data-value", "viewer");
 
-    // Reload and verify saved role persists
+    // Reload directly on #project/<id>/share and verify saved role persists
     await pageA.reload();
-    await shareBtn.click();
     await expect(
-      dialogA
+      sharePanelA
         .locator("[data-member-row]")
         .getByRole("combobox", { name: "share-ui-bの権限" }),
     ).toHaveAttribute("data-value", "viewer");
@@ -397,21 +398,26 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
       pageB.getByText("添付ファイルを読み込んでいます"),
     ).toHaveCount(0);
 
-    // User B opens Project Management -> sees shared section -> leaves project
+    // User B opens Project Management -> sees shared section -> Project Detail (read-only 基本情報) -> Share tab -> leaves project
     await pageB.goto("/app#projects");
     await expect(
       pageB.getByRole("heading", { name: "共有されているプロジェクト" }),
     ).toBeVisible();
-    await pageB.getByRole("button", { name: /共有デザイン案/ }).click();
-    const dialogB = pageB.getByRole("dialog", { name: "共有デザイン案 の共有" });
-    await expect(dialogB).toBeVisible();
+    await pageB.getByRole("link", { name: /共有デザイン案/ }).click();
+    const detailB = pageB.locator("#project-detail");
+    await expect(detailB).toBeVisible();
+    await expect(detailB.locator(".project-readonly-card")).toBeVisible();
+    await expect(detailB.getByRole("tab", { name: "基本情報" })).toHaveAttribute("aria-selected", "true");
+    await detailB.getByRole("tab", { name: /^共有/ }).click();
+    const sharePanelB = detailB.locator("#project-panel-share");
+    await expect(sharePanelB.getByText("あなたの権限")).toBeVisible();
     pageB.once("dialog", (d) => d.accept());
-    await dialogB
+    await sharePanelB
       .getByRole("button", { name: "このプロジェクトから退出する" })
       .click();
-    await expect(dialogB).toBeHidden();
+    await expect(pageB).toHaveURL(/#projects$/);
     await expect(
-      pageB.getByRole("button", { name: /共有デザイン案/ }),
+      pageB.getByRole("link", { name: /共有デザイン案/ }),
     ).toHaveCount(0);
   } finally {
     await ctxA.close();
@@ -419,10 +425,10 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
   }
 });
 
-test.describe("タッチ操作の共有ダイアログ", () => {
+test.describe("タッチ操作のプロジェクト詳細共有タブ", () => {
   test.use({ isMobile: true, hasTouch: true });
 
-  test("タッチで共有ダイアログの選択欄を操作できる", async ({ page }) => {
+  test("タッチでプロジェクト詳細の共有タブと選択欄を操作できる", async ({ page }) => {
     await loginByAPI(page.request, "share-touch@example.test");
     const headers = { origin: localOrigin() };
     await page.request.post("/api/tasks/projects", {
@@ -430,20 +436,19 @@ test.describe("タッチ操作の共有ダイアログ", () => {
       data: { name: "タッチ共有確認", color: "#205bda" },
     });
     await page.goto("/app#projects");
-    await page
-      .locator(".s-project-row", { hasText: "タッチ共有確認" })
-      .getByRole("button", { name: /^共有/ })
-      .tap();
-    const dialog = page.getByRole("dialog", { name: "タッチ共有確認 の共有" });
-    await expect(dialog).toBeVisible();
-    const combo = dialog.getByRole("combobox", { name: "招待する権限" });
+    await page.getByRole("link", { name: /タッチ共有確認/ }).tap();
+    const detail = page.locator("#project-detail");
+    await expect(detail).toBeVisible();
+    await detail.getByRole("tab", { name: /^共有/ }).tap();
+    const combo = detail.locator("#project-panel-share").getByRole("combobox", { name: "招待する権限" });
+    await expect(combo).toBeVisible();
     await combo.tap();
     await page.getByRole("option", { name: "閲覧者" }).tap();
     await expect(combo).toHaveAttribute("data-value", "viewer");
   });
 });
 
-test("共有モーダルはローディング前後・タブ切替でサイズが変わらず、上部余白がコンパクトで招待UIをタブ切替できる", async ({
+test("プロジェクト詳細の共有タブは共通スケルトンで CLS を抑え、タブ切替と招待リンク維持が PC・モバイル両配色で動作する", async ({
   page,
 }) => {
   await loginByAPI(page.request, "share-modal-ui@example.test");
@@ -456,7 +461,18 @@ test("共有モーダルはローディング前後・タブ切替でサイズ�
     })
   ).json()) as { id: string };
 
-  // PC (1280x820) でローディング時と表示後のサイズ・上部余白・タブ切替を検証
+  await page.addInitScript(() => {
+    (window as unknown as { __cls?: number }).__cls = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { hadRecentInput?: boolean; value?: number })[]) {
+        if (!entry.hadRecentInput) {
+          (window as unknown as { __cls: number }).__cls += entry.value || 0;
+        }
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+
+  // PC (1280x820) でプロジェクト詳細の3タブと共有読み込みスケルトン・招待タブ切替を検証
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto("/app#projects");
 
@@ -466,176 +482,106 @@ test("共有モーダルはローディング前後・タブ切替でサイズ�
     await route.continue();
   });
 
-  await page
-    .locator(".s-project-row", { hasText: "UI改善テスト" })
-    .getByRole("button", { name: /^共有/ })
-    .click();
+  await page.getByRole("link", { name: /UI改善テスト/ }).click();
+  const detail = page.locator("#project-detail");
+  await expect(detail).toBeVisible();
 
-  const dialog = page.getByRole("dialog", { name: "UI改善テスト の共有" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("共有設定を読み込んでいます…")).toBeVisible();
-  const loadingBox = await dialog.boundingBox();
-  expect(loadingBox).not.toBeNull();
+  // Keyboard ArrowRight switches Project Detail tab from 編集 -> 共有
+  const editTab = detail.getByRole("tab", { name: "編集" });
+  const shareTab = detail.getByRole("tab", { name: /^共有/ });
+  const notifyTab = detail.getByRole("tab", { name: "通知設定" });
+  await expect(editTab).toHaveAttribute("aria-selected", "true");
+  await editTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(shareTab).toBeFocused();
+  await expect(shareTab).toHaveAttribute("aria-selected", "true");
+
+  const sharePanel = detail.locator("#project-panel-share");
+  await expect(sharePanel.getByText("共有設定を読み込んでいます…")).toBeVisible();
+  await expect(sharePanel.locator(".taka-sk.s-share-skeleton-block")).toHaveCount(2);
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-loading-desktop-1280.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-share-loading-desktop-1280.png` });
   }
 
+  await page.evaluate(() => {
+    (window as unknown as { __cls: number }).__cls = 0;
+  });
   gate.resolve();
   await page.unrouteAll({ behavior: "wait" });
-  await expect(dialog.getByText("あなたの権限")).toBeVisible();
-  const loadedBox = await dialog.boundingBox();
-  expect(loadedBox).not.toBeNull();
+  await expect(sharePanel.getByText("あなたの権限")).toBeVisible();
 
-  // 3. ローディング時と読み込み後でモーダルの幅・高さが変わらないこと
-  expect(Math.abs(loadedBox!.width - loadingBox!.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(loadedBox!.height - loadingBox!.height)).toBeLessThanOrEqual(1);
+  // CLS stayed below 0.001 during inline share panel hydration
+  const cls = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolve((window as unknown as { __cls?: number }).__cls ?? 0)),
+        ),
+      ),
+  );
+  expect(cls).toBeLessThan(0.001);
 
-  // 1. タイトルと「あなたの権限」の間の縦余白が過大でないこと（20px以下）
-  const headerGap = await dialog.evaluate((el) => {
-    const title = el.querySelector("#edit-title");
-    const role = el.querySelector(".s-share-role-line") || el.querySelector(".s-note");
-    if (!title || !role) return 999;
-    return role.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
-  });
-  expect(headerGap).toBeGreaterThanOrEqual(0);
-  expect(headerGap).toBeLessThanOrEqual(20);
-
-  // 2. 「メールで招待」と「招待リンクを発行」がタブで切り替わり、サイズ変動しないこと
-  const emailTab = dialog.getByRole("tab", { name: "メールで招待" });
-  const linkTab = dialog.getByRole("tab", { name: "招待リンクを発行" });
-  const emailPanel = dialog.locator("#share-panel-email");
-  const linkPanel = dialog.locator("#share-panel-link");
+  // 「メールで招待」と「招待リンクを発行」のタブ切替
+  const emailTab = sharePanel.getByRole("tab", { name: "メールで招待" });
+  const linkTab = sharePanel.getByRole("tab", { name: "招待リンクを発行" });
+  const emailPanel = sharePanel.locator("#share-panel-email");
+  const linkPanel = sharePanel.locator("#share-panel-link");
   await expect(emailTab).toHaveAttribute("aria-selected", "true");
   await expect(linkTab).toHaveAttribute("aria-selected", "false");
   await expect(emailPanel).toBeVisible();
   await expect(linkPanel).toBeHidden();
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-email-desktop-1280.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-share-email-desktop-1280.png` });
   }
 
-  // キーボード ArrowRight で招待リンクタブへ切替
   await emailTab.focus();
   await page.keyboard.press("ArrowRight");
   await expect(linkTab).toBeFocused();
   await expect(linkTab).toHaveAttribute("aria-selected", "true");
   await expect(emailPanel).toBeHidden();
   await expect(linkPanel).toBeVisible();
-
-  const linkTabBox = await dialog.boundingBox();
-  expect(Math.abs(linkTabBox!.width - loadedBox!.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(linkTabBox!.height - loadedBox!.height)).toBeLessThanOrEqual(1);
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-link-desktop-1280.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-share-link-desktop-1280.png` });
   }
 
   // 招待リンク発行後も招待リンクタブが維持されること
-  await dialog.getByRole("button", { name: "招待リンクを発行" }).click();
-  await expect(dialog.getByText("有効な招待リンク")).toBeVisible();
-  await expect(dialog.getByRole("tab", { name: "招待リンクを発行" })).toHaveAttribute("aria-selected", "true");
-  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await sharePanel.getByRole("button", { name: "招待リンクを発行" }).click();
+  await expect(sharePanel.getByText("有効な招待リンク")).toBeVisible();
+  await expect(sharePanel.getByRole("tab", { name: "招待リンクを発行" })).toHaveAttribute("aria-selected", "true");
 
-  // モバイル (390x844 ライト & ダーク) でもローディング前後でサイズ変動しないことを検証
+  // 通知設定タブも同一画面内で切り替えられること
+  await notifyTab.click();
+  await expect(detail.locator("#project-panel-notify")).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-notify-desktop-1280.png` });
+  }
+
+  // モバイル (390x844 ライト & ダーク) 確認とスクリーンショット
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light", sky: "off" }));
   });
-  await page.reload();
-  const mobileGate = Promise.withResolvers<void>();
-  await page.route(`**/api/tasks/projects/${proj.id}/sharing`, async (route) => {
-    await mobileGate.promise;
-    await route.continue();
-  });
-  await page
-    .locator(".s-project-row", { hasText: "UI改善テスト" })
-    .getByRole("button", { name: /^共有/ })
-    .click();
-  await expect(dialog).toBeVisible();
-  const mobileLoadingBox = await dialog.boundingBox();
-  mobileGate.resolve();
-  await page.unrouteAll({ behavior: "wait" });
-  await expect(dialog.getByText("あなたの権限")).toBeVisible();
-  const mobileLoadedBox = await dialog.boundingBox();
-  expect(Math.abs(mobileLoadedBox!.width - mobileLoadingBox!.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(mobileLoadedBox!.height - mobileLoadingBox!.height)).toBeLessThanOrEqual(1);
+  await page.goto(`/app#project/${proj.id}/share`);
+  await expect(sharePanel.getByText("あなたの権限")).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-mobile-light-390.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-share-mobile-light-390.png` });
   }
-  await dialog.getByRole("button", { name: "閉じる" }).click();
 
   await page.evaluate(() => {
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
   });
   await page.reload();
-  await page
-    .locator(".s-project-row", { hasText: "UI改善テスト" })
-    .getByRole("button", { name: /^共有/ })
-    .click();
-  await expect(dialog.getByText("あなたの権限")).toBeVisible();
-  await dialog.getByRole("tab", { name: "招待リンクを発行" }).click();
-  await expect(dialog.locator("#share-panel-link")).toBeVisible();
+  await expect(sharePanel.getByText("あなたの権限")).toBeVisible();
+  await sharePanel.getByRole("tab", { name: "招待リンクを発行" }).click();
+  await expect(sharePanel.locator("#share-panel-link")).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
-    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/share-modal-mobile-dark-390.png` });
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-share-mobile-dark-390.png` });
   }
-});
-
-test("プロジェクト管理画面の共有ボタンは行全体へ引き伸ばされず縦中央のピル型で表示される（ライト／ダーク・PC）", async ({ page }) => {
-  await loginByAPI(page.request, "share-btn-design@example.test");
-  const headers = { origin: localOrigin() };
-  for (const [name, color] of [
-    ["デザイン刷新", "#205bda"],
-    ["モバイルアプリ開発", "#0f766e"],
-    ["カスタマーサポート改善", "#b45309"],
-  ] as const) {
-    const res = await page.request.post("/api/tasks/projects", {
-      headers,
-      data: { name, color },
-    });
-    expect(res.ok()).toBe(true);
+  await detail.getByRole("tab", { name: "通知設定" }).click();
+  await expect(detail.locator("#project-panel-notify")).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-detail-notify-mobile-dark-390.png` });
   }
-
-  const assertPillLayout = async (maxBtnHeight: number) => {
-    const row = page.locator(".s-project-row", { hasText: "デザイン刷新" });
-    const btn = row.locator(".s-share-btn");
-    await expect(btn).toBeVisible();
-    await readable(btn);
-    await expect(btn).toHaveCSS("border-radius", "999px");
-    const rowBox = await row.boundingBox();
-    const btnBox = await btn.boundingBox();
-    expect(rowBox && btnBox).toBeTruthy();
-    expect(btnBox!.height).toBeLessThanOrEqual(maxBtnHeight);
-    expect(rowBox!.height - btnBox!.height).toBeGreaterThanOrEqual(16);
-    const rowCenterY = rowBox!.y + rowBox!.height / 2;
-    const btnCenterY = btnBox!.y + btnBox!.height / 2;
-    expect(Math.abs(rowCenterY - btnCenterY)).toBeLessThanOrEqual(2);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  };
-
-  // 1) モバイル ライトモード（390px）
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/app#projects");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-  await page.goto("/app?share-btn-light#projects");
-  await expect(page.locator("#mobile-sky")).not.toHaveAttribute("data-light", "night");
-  await assertPillLayout(36);
-  await capture(page, "projects-share-btn-light-390");
-
-  // 2) モバイル ダークモード（390px）
-  await setDarkMode(page);
-  await page.goto("/app?share-btn-dark#projects");
-  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
-  await assertPillLayout(36);
-  await capture(page, "projects-share-btn-dark-390");
-
-  // 3) モバイル狭幅（320px）でも横溢れせず収まる
-  await page.setViewportSize({ width: 320, height: 844 });
-  await assertPillLayout(36);
-
-  // 4) PC 表示（1280px）でも行に馴染むピル型ボタンでダイアログを開ける
-  await page.setViewportSize({ width: 1280, height: 844 });
-  await page.goto("/app?share-btn-pc#projects");
-  await assertPillLayout(38);
-  await capture(page, "projects-share-btn-pc-1280");
-  await page.locator(".s-project-row", { hasText: "デザイン刷新" }).locator(".s-share-btn").click();
-  await expect(page.getByRole("dialog", { name: "デザイン刷新 の共有" })).toBeVisible();
 });
 

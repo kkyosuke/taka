@@ -5,8 +5,8 @@
   color:var(--bright,#142949);
 }
 #integrations [hidden], .integration-feedback:empty { display:none; }
-#integrations :is(.integration-row,.integration-details) svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-#integrations :is(.integration-row,.s-top) svg.github-link { width:30px; height:30px; stroke:none; fill:var(--github-mark,#101828); }
+#integrations :is(.integration-row,.integration-details,.integration-back) svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+#integrations :is(.integration-row,.s-top,.integration-detail-head) svg.github-link { width:30px; height:30px; stroke:none; fill:var(--github-mark,#101828); }
 #integrations :is(button,a):focus-visible { outline:2px solid var(--link); outline-offset:1px; }
 .integration-row {
   display:flex; align-items:center; gap:12px; width:100%; min-height:62px;
@@ -28,11 +28,58 @@
 #integration-picker { max-height:calc(100dvh - 42px); overscroll-behavior:contain; }
 #integration-picker .s-top { justify-content:flex-start; }
 #integration-picker .s-top button { color:var(--label); }
+.integration-detail-view {
+  display:grid;
+  gap:10px;
+}
+.integration-detail-nav {
+  display:flex;
+  align-items:center;
+}
+#integrations .integration-back {
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  min-height:44px;
+  padding:0 8px 0 2px;
+  margin-left:-4px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  box-shadow:none;
+  color:var(--link);
+  font-size:13px;
+  font-weight:650;
+  cursor:pointer;
+  transition:background-color .15s ease;
+}
+#integrations .integration-back:hover {
+  background:rgba(20,61,143,.08);
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+#integrations .integration-back svg {
+  width:16px;
+  height:16px;
+  stroke-width:2.35;
+  transition:transform .15s ease;
+}
+#integrations .integration-back:hover svg {
+  transform:translateX(-2px);
+}
+.integration-detail-head {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding-bottom:12px;
+  border-bottom:1px solid var(--border);
+}
 .integration-account, .integration-list-heading,
 .integration-permission, .integration-actions, .integration-confirm {
   display:flex; align-items:center; gap:12px;
 }
 .integration-title { min-width:0; flex:1; overflow-wrap:anywhere; }
+.integration-title h2 { margin:0; font-size:20px; }
 .integration-title small { display:block; margin-top:2px; font-size:13px; color:var(--label); }
 .integration-details :is(a,button:not(.integration-row)) {
   display:inline-flex; align-items:center; justify-content:center;
@@ -67,14 +114,12 @@
 .integration-confirm p { flex-basis:100%; margin:6px 0; }
 .integration-details button.integration-remove { color:var(--danger,#af3024); }
 @media (max-width:600px) {
-  #integration-picker[data-service] { padding:14px 16px 10px; }
   .integration-row { padding:10px 14px; min-height:56px; gap:10px; font-size:16px; }
   #integration-picker .s-top { gap:10px; }
-  #integrations :is(.integration-row,.s-top) svg.github-link { width:28px; height:28px; }
+  #integrations :is(.integration-row,.s-top,.integration-detail-head) svg.github-link { width:28px; height:28px; }
   .integration-account span { max-width:51%; }
 }
 @media (max-width:365px) {
-  #integration-picker[data-service] { padding-inline:12px; }
   #integration-picker .s-top { gap:6px; }
   .integration-title h2 { font-size:17px; }
   .integration-details :is(a,button:not(.integration-row)) { font-size:13px; }

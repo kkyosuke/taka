@@ -215,6 +215,15 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #board-instructions .rules-back:hover {
       background:rgba(163,200,255,.14);
     }
+    & #integrations .integration-back {
+      background:transparent;
+      border:0;
+      color:#dbeaff;
+      box-shadow:none;
+    }
+    & #integrations .integration-back:hover {
+      background:rgba(163,200,255,.14);
+    }
     & :is(#settings-content,#page-notices) :is(.s-note,.s-lead,[role=status]),
     & #settings-content > .settings-panel > .s-line small { color:var(--soft); }
     & #settings-content > .settings-panel > :is(.s-line,details), & #settings-content #notices {
@@ -222,9 +231,13 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     }
     & #settings-content .s-line:is(a,label,button):hover { background:#23395b; color:var(--bright); }
     & #settings-content .s-code { color:var(--ink); }
-    & #settings-content :is(.s-list,#notices) { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
+    & .settings-panel { color:var(--bright); color-scheme:dark; }
+    & #settings-content :is(.s-list,#notices,#project-detail) { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
     & #notices .channel-table thead { background:var(--header-shortcut-active); color:var(--bright); }
-    & #notices { --switch-track:#536787; --switch-on:#347aff; }
+    & :is(#notices,#project-detail) { --switch-track:#536787; --switch-on:#347aff; }
+    & #project-detail { --tint:var(--header-shortcut-tint); color-scheme:dark; }
+    & #project-detail .project-upload { background:var(--tint); color:var(--accent); }
+    & #project-detail #project-pref-status[data-failed] { color:var(--danger); }
     & #notices .channel-group input[role=switch] { color:var(--accent); }
     & #notices #email-group .channel-symbol { color:#75decb; }
     & #notices #notice-status[data-failed] { color:var(--danger); }
@@ -425,7 +438,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       color:color-mix(in srgb, var(--menu-icon, var(--blue)) 42%, white);
     }
     & #settings-menu [data-action=logout] { color:var(--danger); }
-    & #edit-setting {
+    & :is(#edit-setting, #project-detail) {
       & .s-top button:hover { background:var(--header-shortcut-active); color:var(--accent); }
       /* The palette and uploaded icon set --accent to their own color. */
       & .project-upload .s-tile, & .project-picker span { background:var(--surface); color:var(--bright); }

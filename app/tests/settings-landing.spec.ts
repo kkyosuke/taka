@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { chooseOption } from "./board-choice";
 import { seedDisplay } from "./contrast";
 import { setup, capture } from "./workflow";
-import { authenticate, confirmPolicies } from "./task-client";
+import { authenticate, confirmPolicies, localOrigin } from "./task-client";
 
 const center = "#todo-greeting-replay .hayate-lift svg";
 const card = ".deck:not(.outgoing) .todo-perched-bird";
@@ -517,7 +517,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       } else {
         expect(box).toEqual(projectButton);
         await settings.locator('a[href="#mcp/' + agent.id + '"]').click();
-        await expect(settings.locator(".settings-scene h1")).toHaveText("MCP接続設定");
+        await expect(settings.locator(".settings-detail-head h1")).toHaveText("MCP接続設定");
         await settings.getByRole("link", { name: "AIエージェント管理に戻る" }).click();
         await expect(page).toHaveURL(/#agents$/);
         await expect(popup).toBeHidden();
@@ -793,6 +793,7 @@ test("設定・MCP接続設定・AIへの指示詳細・タスク詳細の戻る
   await expectCompactBackLink("#board-instructions .rules-back", "instructions detail back");
   await expect(page.locator("#board-instructions .rules-back")).toBeEnabled();
   await expect(page.locator("#board-instructions textarea")).toBeVisible();
+  await expect(page.locator("#board-instructions .is-subview-sliding")).toHaveCount(0);
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-instructions-mobile-dark-390.png` });
   }
@@ -832,4 +833,157 @@ test("設定・MCP接続設定・AIへの指示詳細・タスク詳細の戻る
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-mcp-desktop-1280.png` });
   }
 });
+
+test("設定内の全詳細画面で右スライド遷移・インタラクティブスワイプバック（キャンセル復元含む）と CLS < 0.001 が成立する", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const { agent } = await setup(page, "settings-slide-transitions");
+  const origin = localOrigin();
+  const projRes = await page.request.post("/api/tasks/projects", {
+    headers: { origin },
+    data: { name: "スライド検証プロジェクト", color: "#205bda" },
+  });
+  expect(projRes.ok()).toBe(true);
+
+  await page.addInitScript(() => {
+    (window as unknown as { __cls?: number; __clsLog?: unknown[] }).__cls = 0;
+    (window as unknown as { __clsLog?: unknown[] }).__clsLog = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & {
+        hadRecentInput?: boolean;
+        value?: number;
+        sources?: { node?: Element }[];
+      })[]) {
+        if (!entry.hadRecentInput) {
+          (window as unknown as { __cls: number }).__cls += entry.value || 0;
+          (window as unknown as { __clsLog: unknown[] }).__clsLog.push({
+            value: entry.value,
+            hash: location.hash,
+            width: innerWidth,
+            sources: (entry.sources ?? []).map((s) => s.node ? `${s.node.tagName}#${s.node.id}.${s.node.className}` : "null"),
+          });
+        }
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+
+  // 1. Mobile (390x844): Projects -> Project Detail push animation -> partial swipe cancel -> full swipe commit pop
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.goto("/app#projects");
+  await expect(page.getByRole("link", { name: /スライド検証プロジェクト/ })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __cls: number; __clsLog: unknown[] }).__cls = 0;
+    (window as unknown as { __clsLog: unknown[] }).__clsLog = [];
+  });
+
+  const pushState = await page.getByRole("link", { name: /スライド検証プロジェクト/ }).evaluate((a: HTMLAnchorElement) => {
+    a.click();
+    const slideAttr = document.querySelector<HTMLElement>("#page-settings")?.dataset.settingsSlide ?? null;
+    const stage = document.querySelector(".settings-slide-stage.is-underlay");
+    const dupIds = stage?.querySelectorAll("[id]").length ?? -1;
+    const head = document.querySelector<HTMLElement>(".settings-detail-head");
+    const panel = document.querySelector<HTMLElement>(".settings-panel");
+    const content = document.querySelector<HTMLElement>("#settings-content");
+    const fgAnims = head?.getAnimations().length ?? 0;
+    const headTopDelta = head && content ? Math.abs(head.getBoundingClientRect().top - content.getBoundingClientRect().top) : -1;
+    const headPanelGap = head && panel ? panel.getBoundingClientRect().top - head.getBoundingClientRect().bottom : -999;
+    return { slideAttr, hasStage: Boolean(stage), dupIds, fgAnims, headTopDelta, headPanelGap };
+  });
+  expect(pushState.slideAttr).toBe("push");
+  expect(pushState.hasStage).toBe(true);
+  expect(pushState.dupIds).toBe(0);
+  expect(pushState.fgAnims).toBeGreaterThanOrEqual(1);
+  expect(pushState.headTopDelta).toBeLessThanOrEqual(1);
+  expect(pushState.headPanelGap).toBeGreaterThanOrEqual(-1);
+
+  // Wait for push slide cleanup
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  await expect(page.locator("#project-detail")).toBeVisible();
+
+  // Short slow right drag (< threshold) must cancel and stay on Project Detail with clean state
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(40, 360) || document.body;
+    const base = { pointerId: 31, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
+    target.dispatchEvent(new PointerEvent("pointerdown", { ...base, clientX: 40, clientY: 360 }));
+    target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 72, clientY: 361 }));
+    target.dispatchEvent(new PointerEvent("pointerup", { ...base, clientX: 72, clientY: 361 }));
+  });
+  await expect(page.locator("#project-detail")).toBeVisible();
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+
+  // Full right swipe commits pop back to #projects and cleans up leaving stage
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(40, 360) || document.body;
+    const base = { pointerId: 32, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
+    target.dispatchEvent(new PointerEvent("pointerdown", { ...base, clientX: 40, clientY: 360 }));
+    target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 120, clientY: 362 }));
+    target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 210, clientY: 364 }));
+    target.dispatchEvent(new PointerEvent("pointerup", { ...base, clientX: 210, clientY: 364 }));
+  });
+  await expect(page).toHaveURL(/#projects$/);
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+
+  // 2. Agents -> MCP Detail push & Back button pop
+  await page.goto("/app#agents");
+  await expect(page.locator(`a[href="#mcp/${agent.id}"]`)).toBeVisible();
+  const mcpPush = await page.locator(`a[href="#mcp/${agent.id}"]`).evaluate((a: HTMLAnchorElement) => {
+    a.click();
+    return document.querySelector<HTMLElement>("#page-settings")?.dataset.settingsSlide ?? null;
+  });
+  expect(mcpPush).toBe("push");
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  await expect(page.locator(".settings-detail-head h1")).toHaveText("MCP接続設定");
+  await page.getByRole("link", { name: "AIエージェント管理に戻る" }).click();
+  await expect(page).toHaveURL(/#agents$/);
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+
+  // 3. Account -> Support push & swipe-back pop
+  await page.goto("/app#account");
+  const supportLink = page.getByRole("link", { name: "サポートに問い合わせ" });
+  await expect(supportLink).toBeVisible();
+  const supportPush = await supportLink.evaluate((a: HTMLAnchorElement) => {
+    a.click();
+    return document.querySelector<HTMLElement>("#page-settings")?.dataset.settingsSlide ?? null;
+  });
+  expect(supportPush).toBe("push");
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  await expect(page.locator(".settings-detail-head h1")).toHaveText("サポートに問い合わせ");
+  await page.getByRole("link", { name: "アカウント設定に戻る" }).click();
+  await expect(page).toHaveURL(/#account$/);
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+
+  // 4. Desktop (1280x844): Projects -> Project Detail also uses right-slide without overlapping sidebar
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/app#projects");
+  await expect(page.getByRole("link", { name: /スライド検証プロジェクト/ })).toBeVisible();
+  const desktopPush = await page.getByRole("link", { name: /スライド検証プロジェクト/ }).evaluate((a: HTMLAnchorElement) => {
+    a.click();
+    return {
+      slideAttr: document.querySelector<HTMLElement>("#page-settings")?.dataset.settingsSlide ?? null,
+      overflowX: getComputedStyle(document.querySelector("#settings-content")!).overflowX,
+    };
+  });
+  expect(desktopPush.slideAttr).toBe("push");
+  expect(desktopPush.overflowX).toBe("clip");
+  await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
+  await expect(page.locator("#project-detail")).toBeVisible();
+
+  const { cls, log } = await page.evaluate(
+    () =>
+      new Promise<{ cls: number; log: unknown[] }>((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            resolve({
+              cls: (window as unknown as { __cls?: number }).__cls ?? 0,
+              log: (window as unknown as { __clsLog?: unknown[] }).__clsLog ?? [],
+            }),
+          ),
+        ),
+      ),
+  );
+  expect(cls, JSON.stringify(log)).toBeLessThan(0.001);
+});
+
 

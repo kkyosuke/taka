@@ -1,16 +1,18 @@
 export default {
   files: {
+    "ambienceCss": "public/live/ambience.css",
     "boardCss": "public/live/board.css",
     "inviteAcceptForm": "src/app/invite/[token]/accept-form.tsx",
     "mockupSettings": "../docs/mockups/settings.js",
   },
   cases: [
-    ["boardCss", "height: min(620px, 86dvh);", "height: auto;"],
-    ["boardCss", "#edit-setting[open]:has(.s-share-dialog) {\n  display: flex;", "#edit-setting:has(.s-share-dialog) {\n  display: block;"],
-    ["boardCss", ".s-share-dialog .s-top {\n  margin-bottom: 0;\n}", ".s-share-dialog .s-top {\n  margin-bottom: 16px;\n}"],
-    ["boardCss", ".s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {\n  display: none;\n}", ".s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {\n  display: block;\n}"],
+    ["boardCss", ".s-share-panel {\n  min-height: 240px;\n}", ".s-share-panel {\n  min-height: 0;\n}"],
+    ["boardCss", ".s-share-panel :is(#share-issued-url, #share-status, #share-error):empty {\n  display: none;\n}", ".s-share-panel :is(#share-issued-url, #share-status, #share-error):empty {\n  display: block;\n}"],
+    ["mockupSettings", 'role="tablist" aria-label="プロジェクト詳細の切替"', 'class="no-project-tabs"'],
+    ["mockupSettings", 'class="taka-sk s-share-skeleton-block"', 'class="plain-skeleton"'],
     ["mockupSettings", 'role="tablist" aria-label="招待方法"', 'class="no-tabs"'],
     ["mockupSettings", 'showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),\n            "link",', 'showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),'],
+    ["ambienceCss", "& #project-detail { --tint:var(--header-shortcut-tint); color-scheme:dark; }", "& #project-detail { }"],
     ["inviteAcceptForm", "disabled={!ready}", "disabled={false}"],
   ],
 };

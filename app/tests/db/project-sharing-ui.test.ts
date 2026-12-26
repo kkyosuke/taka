@@ -2,28 +2,38 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-test("共有モーダルは固定サイズ・コンパクト上部余白・メール/リンクのタブ切替契約を満たす", () => {
+test("プロジェクト詳細の3タブ構成とインライン共有パネル・招待タブ契約を満たす", () => {
   const settingsJs = readFileSync("../docs/mockups/settings.js", "utf8");
   const boardCss = readFileSync("public/live/board.css", "utf8");
 
+  assert.doesNotMatch(
+    settingsJs,
+    /class="s-share-dialog"/,
+    "共有UIはモーダルではなくプロジェクト詳細のインラインタブで表示すること",
+  );
   assert.match(
-    boardCss,
-    /#edit-setting:has\(\.s-share-dialog\)\s*\{[\s\S]*?width:\s*min\(460px, calc\(100vw - 24px\)\);[\s\S]*?height:\s*min\(620px, 86dvh\);/,
-    "共有モーダルはローディング前後でサイズが変わらない固定寸法を持つこと",
+    settingsJs,
+    /role="tablist" aria-label="プロジェクト詳細の切替"/,
+    "プロジェクト詳細に編集・共有・通知設定のタブリストが存在すること",
+  );
+  assert.match(
+    settingsJs,
+    /id="project-panel-edit"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-share"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-notify"[\s\S]*?role="tabpanel"/,
+    "編集・共有・通知設定の3つの tabpanel が揃っていること",
+  );
+  assert.match(
+    settingsJs,
+    /class="taka-sk s-share-skeleton-block"/,
+    "共有パネルの読み込み中は共通 .taka-sk スケルトンを使うこと",
   );
   assert.match(
     boardCss,
-    /#edit-setting\[open\]:has\(\.s-share-dialog\)\s*\{[\s\S]*?display:\s*flex;/,
-    "open 状態の共有モーダルのみ flex レイアウトを使うこと",
+    /\.s-share-panel\s*\{[\s\S]*?min-height:\s*240px;/,
+    "共有パネルはローディング中のレイアウトずれを抑える最小高さを確保すること",
   );
   assert.match(
     boardCss,
-    /\.s-share-dialog \.s-top\s*\{\s*margin-bottom:\s*0;\s*\}/,
-    "共有モーダル上部 .s-top の余分な下マージンを打ち消すこと",
-  );
-  assert.match(
-    boardCss,
-    /\.s-share-dialog :is\(#share-issued-url, #share-status, #share-error\):empty\s*\{\s*display:\s*none;\s*\}/,
+    /\.s-share-panel :is\(#share-issued-url, #share-status, #share-error\):empty\s*\{\s*display:\s*none;\s*\}/,
     "空のステータス要素で余白が広がらないこと",
   );
   assert.match(
@@ -40,6 +50,12 @@ test("共有モーダルは固定サイズ・コンパクト上部余白・メ�
     settingsJs,
     /showIssued\(res\.url, "招待リンクを発行しました。URL は一度だけ表示されます。"\),\s*"link"/,
     "招待リンク発行後にリンクタブを維持して再描画すること",
+  );
+  const ambienceCss = readFileSync("public/live/ambience.css", "utf8");
+  assert.match(
+    ambienceCss,
+    /& #project-detail\s*\{\s*--tint:var\(--header-shortcut-tint\);\s*color-scheme:dark;\s*\}/,
+    "夜空ダークモードで #project-detail の --tint と color-scheme が暗色トークンへ切り替わること",
   );
 });
 
