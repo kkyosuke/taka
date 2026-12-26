@@ -42,7 +42,7 @@ function unseenEventPush(
 ) {
   const ownerRestriction = alias(userRestriction, `mp_${topic}_owner_restriction`);
   const memberRestriction = alias(userRestriction, `mp_${topic}_member_restriction`);
-  return db
+  const base = db
     .select({
       id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
       userId: projectMember.userId,
@@ -59,7 +59,11 @@ function unseenEventPush(
     })
     .from(taskEvent)
     .innerJoin(task, eq(task.id, taskEvent.taskId))
-    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .$dynamic();
+  const withState = topic === "question"
+    ? base.innerJoin(taskState, eq(taskState.taskId, task.id))
+    : base;
+  return withState
     .innerJoin(board, eq(board.id, task.boardId))
     .innerJoin(project, and(eq(project.id, task.projectId), eq(project.boardId, task.boardId)))
     .innerJoin(
@@ -84,6 +88,7 @@ function unseenEventPush(
         sql`${sub.registeredAt} <= ${taskEvent.occurredAt}`,
         channelEnabled(db, projectMember.userId, "push", topic, taskEvent.occurredAt),
         projectChannelEnabled(db, projectMember.userId, projectMember.projectId, "push", taskEvent.occurredAt),
+        sql`${taskEvent.kind} IN ('question','complete','claim')`,
         topic === "question"
           ? and(
               eq(taskEvent.kind, "question"),
@@ -152,33 +157,34 @@ function unseenOverduePush(db: TaskDatabase, now: number) {
 }
 
 export async function pendingMemberPush(db: TaskDatabase, now: number) {
-  await db.batch([
+  const [, , , , , rows] = await db.batch([
     db.delete(queue).where(lte(queue.dueAt, now - DAY - pushTtlSeconds * 1000)),
     db.insert(queue).select(unseenEventPush(db, now, "question")).onConflictDoNothing(),
     db.insert(queue).select(unseenEventPush(db, now, "completion")).onConflictDoNothing(),
     db.insert(queue).select(unseenEventPush(db, now, "schedule_start")).onConflictDoNothing(),
     db.insert(queue).select(unseenOverduePush(db, now)).onConflictDoNothing(),
-  ]);
-  return db
-    .select({ job: queue, userId: queue.userId })
-    .from(queue)
-    .leftJoin(
-      userTaskSnooze,
-      and(eq(userTaskSnooze.userId, queue.userId), eq(userTaskSnooze.questionId, queue.eventId)),
-    )
-    .leftJoin(taskEvent, eq(taskEvent.id, queue.eventId))
-    .where(
-      and(
-        lte(queue.nextAt, now),
-        or(
-          ne(queue.topic, "question"),
-          isNull(userTaskSnooze.until),
-          lte(userTaskSnooze.until, new Date(now)),
+    db
+      .select({ job: queue })
+      .from(queue)
+      .leftJoin(
+        userTaskSnooze,
+        and(eq(userTaskSnooze.userId, queue.userId), eq(userTaskSnooze.questionId, queue.eventId)),
+      )
+      .leftJoin(taskEvent, eq(taskEvent.id, queue.eventId))
+      .where(
+        and(
+          lte(queue.nextAt, now),
+          or(
+            ne(queue.topic, "question"),
+            isNull(userTaskSnooze.until),
+            lte(userTaskSnooze.until, new Date(now)),
+          ),
         ),
-      ),
-    )
-    .orderBy(asc(queue.nextAt), asc(queue.dueAt), asc(taskEvent.sequence), asc(queue.id))
-    .limit(5);
+      )
+      .orderBy(asc(queue.nextAt), asc(queue.dueAt), asc(taskEvent.sequence), asc(queue.id))
+      .limit(5),
+  ]);
+  return rows.map((row) => ({ job: row.job, userId: row.job.userId }));
 }
 
 type Pending = Awaited<ReturnType<typeof pendingMemberPush>>[number];

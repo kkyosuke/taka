@@ -178,8 +178,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "push" && path.length === 2 && action === "notice" && method === "POST") {
       const input = await parseBody(request);
       // Each empty push signal can consume at most one pending notification.
-      const reminder = await takeScheduleNotice(db, actor, input);
-      const badgeCount = await pendingTodoBadgeCount(db, actor);
+      const [reminder, badgeCount] = await Promise.all([
+        takeScheduleNotice(db, actor, input),
+        pendingTodoBadgeCount(db, actor),
+      ]);
       if (reminder.taskId) return json({ ...reminder, badgeCount });
       const event = await takeEventNotice(db, actor, input);
       if (event) return json({ topic: event.topic, eventTaskId: event.taskId, badgeCount });

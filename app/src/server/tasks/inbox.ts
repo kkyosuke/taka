@@ -1,4 +1,5 @@
 import { and, count, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { priorities } from "@taka/mcp/task-values";
 import { canEditProjectTasks } from "../../shared/sharing.ts";
 import { instructionVersion } from "./instructions.ts";
 import { isPatrol } from "./filters.ts";
@@ -184,7 +185,10 @@ function inboxQueries(
       )
     : undefined;
   const boardScope = shared?.projects.length
-    ? sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify([...new Set([boardId, ...sharedBoardIds])])}))`
+    ? and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify(sharedBoardIds)}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(sharedProjectIds)}))`,
+      )
     : eq(task.boardId, boardId);
 
   const work = db.select({
@@ -199,10 +203,40 @@ function inboxQueries(
       isNull(task.cancelledAt),
       isNull(task.ownerCompletedAt),
       sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND e.kind = 'complete')`,
-      sharedMatch ? or(ownMatch, sharedMatch) : ownMatch,
+      sharedMatch ?? ownMatch,
     )).as("work");
   const counts = db.select({ reason: work.reason, n: count() }).from(work).groupBy(({ reason }) => reason);
   return { work, counts };
+}
+
+function mergeGroupCounts(
+  own: readonly { reason: Bucket; n: number }[],
+  shared: readonly { reason: Bucket; n: number }[],
+): { reason: Bucket; n: number }[] {
+  const totals = new Map<Bucket, number>();
+  for (const g of own) totals.set(g.reason, (totals.get(g.reason) ?? 0) + g.n);
+  for (const g of shared) totals.set(g.reason, (totals.get(g.reason) ?? 0) + g.n);
+  return [...totals.entries()].map(([reason, n]) => ({ reason, n }));
+}
+
+const actionRank = new Map<string, number>(actions.map((action, index) => [action, index]));
+const priorityRank = new Map<string, number>(priorities.map((priority, index) => [priority, index]));
+
+function sinceSortKey(value: Date | number | null | undefined): number {
+  if (value == null) return Number.NEGATIVE_INFINITY;
+  return value instanceof Date ? value.getTime() : Number(value);
+}
+
+function compareActionRows(
+  a: { reason: Bucket; priority: string; since: Date | null; id: string },
+  b: { reason: Bucket; priority: string; since: Date | null; id: string },
+) {
+  return (
+    (actionRank.get(a.reason) ?? actions.length) - (actionRank.get(b.reason) ?? actions.length) ||
+    (priorityRank.get(a.priority) ?? priorities.length) - (priorityRank.get(b.priority) ?? priorities.length) ||
+    sinceSortKey(a.since) - sinceSortKey(b.since) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
 }
 
 function summarize(groups: { reason: Bucket; n: number }[], version = 0) {
@@ -237,17 +271,20 @@ export async function agentInbox(db: TaskDatabase, actor: Actor, now = new Date(
   ]);
   const shared = hydrateEditableSharedScopes(sharedRows, actor.agentId);
   if (!shared) return summarize(groups, rules.version);
-  const [mergedGroups, [mergedRules]] = await db.batch([
-    inboxQueries(db, actor, now, shared).counts,
-    instructionVersion(db, actor.boardId),
-  ]);
-  return summarize(mergedGroups, mergedRules.version);
+  // Shared boards are strictly disjoint from actor.boardId (targetBoard.ownerId !== ownerBoard.ownerId),
+  // so query only shared projects via task_project_idx and merge with own-board counts.
+  const sharedGroups = await inboxQueries(db, actor, now, shared).counts;
+  return summarize(mergeGroupCounts(groups, sharedGroups), rules.version);
 }
 
 export async function getPendingActions(
   db: TaskDatabase, actor: Actor, { limit, offset }: { limit: number; offset: number }, now = new Date(),
 ) {
-  const buildPage = (shared?: EditableSharedScope | null) => {
+  const buildPage = (
+    shared?: EditableSharedScope | null,
+    pageLimit = limit + 1,
+    pageOffset = offset,
+  ) => {
     const { work, counts } = inboxQueries(db, actor, now, shared);
     const order = sql`CASE ${work.reason} ${sql.join(
       actions.map((action, index) => sql`WHEN ${action} THEN ${index}`), sql` `,
@@ -260,10 +297,10 @@ export async function getPendingActions(
       reason: work.reason, since: work.since, scheduleId: work.scheduleId,
       scheduledAt: work.scheduledAt, stepStartAt: work.stepStartAt,
     }).from(work).where(actionFilter)
-      .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(limit + 1).offset(offset);
+      .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(pageLimit).offset(pageOffset);
     return { counts, rows };
   };
-  // One atomic batch for solo boards (preserving index query order); re-query with shared projects only when joined.
+  // One atomic batch for solo boards (preserving index query order); query shared projects only when joined.
   const own = buildPage();
   const [groups, [rules], rows, sharedRows] = await db.batch([
     own.counts,
@@ -279,16 +316,29 @@ export async function getPendingActions(
       agent_inbox: summarize(groups, rules.version),
     };
   }
-  const merged = buildPage(shared);
-  const [mergedGroups, [mergedRules], mergedRows] = await db.batch([
-    merged.counts,
-    instructionVersion(db, actor.boardId),
-    merged.rows,
-  ]);
+  const sharedPage = buildPage(shared, offset + limit + 1, 0);
+  let ownRows = rows;
+  let sharedGroups: { reason: Bucket; n: number }[];
+  let sharedActionRows: typeof rows;
+  if (offset === 0) {
+    [sharedGroups, sharedActionRows] = await db.batch([
+      sharedPage.counts,
+      sharedPage.rows,
+    ]);
+  } else {
+    const ownTop = buildPage(undefined, offset + limit + 1, 0);
+    [sharedGroups, ownRows, sharedActionRows] = await db.batch([
+      sharedPage.counts,
+      ownTop.rows,
+      sharedPage.rows,
+    ]);
+  }
+  const merged = [...ownRows, ...sharedActionRows].sort(compareActionRows);
+  const sliced = merged.slice(offset, offset + limit + 1);
   return {
-    actions: mergedRows.slice(0, limit),
-    nextOffset: mergedRows.length > limit ? offset + limit : null,
-    agent_inbox: summarize(mergedGroups, mergedRules.version),
+    actions: sliced.slice(0, limit),
+    nextOffset: sliced.length > limit ? offset + limit : null,
+    agent_inbox: summarize(mergeGroupCounts(groups, sharedGroups), rules.version),
   };
 }
 

@@ -253,6 +253,7 @@ export const memberNotificationDelivery = sqliteTable(
       .on(t.taskId, t.userId)
       .where(sql`${t.taskId} IS NOT NULL`),
     index("member_delivery_pending_idx").on(t.status, t.nextAttemptAt, t.id),
+    index("member_delivery_due_at_idx").on(t.dueAt),
     check("member_delivery_topic", sql`${t.topic} IN ('question', 'completion', 'schedule_start', 'schedule_overdue')`),
     check(
       "member_delivery_source",
@@ -296,6 +297,7 @@ export const memberPushDelivery = sqliteTable(
       .on(t.taskId, t.endpoint)
       .where(sql`${t.taskId} IS NOT NULL`),
     index("member_push_due_idx").on(t.nextAt, t.dueAt, t.id),
+    index("member_push_due_at_idx").on(t.dueAt),
     index("member_push_signal_idx").on(t.userId, t.endpoint, t.signalAt),
     check("member_push_topic", sql`${t.topic} IN ('question', 'completion', 'schedule_start', 'schedule_overdue')`),
     check(

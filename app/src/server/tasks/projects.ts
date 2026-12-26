@@ -74,7 +74,7 @@ export async function saveProject(
   } else if (id !== undefined && agentId) {
     const ownerCtx = await resolveAgentOwner(db, actor);
     if (!ownerCtx || !ownerCtx.manageProjects) forbidden();
-    const agentAccess = await resolveAgentProjectAccess(db, actor, id);
+    const agentAccess = await resolveAgentProjectAccess(db, actor, id, ownerCtx);
     if (!agentAccess) missing();
     if (agentAccess.shared) {
       if (!canManageProject(agentAccess.role)) forbidden();

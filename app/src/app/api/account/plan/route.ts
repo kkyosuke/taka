@@ -1,9 +1,9 @@
 import { billingEnv, getSession, getTaskDatabase } from "@/lib/auth";
 import { resolveBillingConfig } from "@/server/billing/config";
 import { getBoardBillingSummary, getBoardPlanAndBilling } from "@/server/billing/service";
-import { accepted, consentRequired } from "@/server/legal";
+import { consentRequired } from "@/server/legal";
 import { updateBoardPlan } from "@/server/plans/service";
-import { resolveActor } from "@/server/tasks/identity";
+import { resolveSessionAccess } from "@/server/tasks/identity";
 import { forbidden, parseBody, TaskError } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
@@ -26,9 +26,9 @@ async function handle(request: Request) {
     const session = await getSession();
     if (!session) return json({ error: "認証が必要です。" }, 401);
     const db = getTaskDatabase();
-    if (!(await accepted(db, { userId: session.user.id })))
-      return consentRequired();
-    const actor = await resolveActor(db, null, async () => session.user.id);
+    const access = await resolveSessionAccess(db, session.user.id);
+    if (!access.accepted) return consentRequired();
+    const { actor } = access;
     const env = billingEnv();
     if (request.method === "GET") {
       return json(await getBoardPlanAndBilling(db, actor.boardId, env));

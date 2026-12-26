@@ -310,7 +310,7 @@ function unseenMemberEventEmail(
 ) {
   const ownerRestriction = alias(userRestriction, `me_${topic}_owner_restriction`);
   const memberRestriction = alias(userRestriction, `me_${topic}_member_restriction`);
-  return db
+  const base = db
     .select({
       id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
       userId: projectMember.userId,
@@ -327,7 +327,11 @@ function unseenMemberEventEmail(
     })
     .from(taskEvent)
     .innerJoin(task, eq(task.id, taskEvent.taskId))
-    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .$dynamic();
+  const withState = topic === "question"
+    ? base.innerJoin(taskState, eq(taskState.taskId, task.id))
+    : base;
+  return withState
     .innerJoin(board, eq(board.id, task.boardId))
     .innerJoin(project, and(eq(project.id, task.projectId), eq(project.boardId, task.boardId)))
     .innerJoin(
@@ -364,6 +368,7 @@ function unseenMemberEventEmail(
         sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[topic])}) = 1 AND coalesce(${notificationPreference.updatedAt}, 0) <= ${taskEvent.occurredAt}`,
         channelEnabled(db, projectMember.userId, "email", "all", taskEvent.occurredAt),
         projectChannelEnabled(db, projectMember.userId, projectMember.projectId, "email", taskEvent.occurredAt),
+        sql`${taskEvent.kind} IN ('question','complete','claim')`,
         topic === "question"
           ? and(
               eq(taskEvent.kind, "question"),

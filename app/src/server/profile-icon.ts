@@ -18,9 +18,20 @@ export async function getProfileIconRevision(db: TaskDatabase, userId: string) {
   return row?.revision ?? null;
 }
 
-export async function getProfileIcon(db: TaskDatabase, userId: string, revision: string) {
-  const [row] = await db.select().from(profileIcon).where(eq(profileIcon.userId, userId)).limit(1);
+export function profileIconQuery(db: TaskDatabase, userId: string) {
+  return db.select().from(profileIcon).where(eq(profileIcon.userId, userId)).limit(1);
+}
+
+export function decodeProfileIcon(
+  row: { revision: string; jpeg: string } | undefined,
+  revision: string,
+) {
   return row?.revision === revision ? Buffer.from(row.jpeg, "base64") : null;
+}
+
+export async function getProfileIcon(db: TaskDatabase, userId: string, revision: string) {
+  const [row] = await profileIconQuery(db, userId);
+  return decodeProfileIcon(row, revision);
 }
 
 export async function saveProfileIcon(db: TaskDatabase, userId: string, request: Request) {

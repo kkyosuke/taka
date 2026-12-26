@@ -19,7 +19,7 @@ export default {
     ["delivery", "        or(\n          eq(slot.assignedToOwner, false),\n          and(\n            eq(slot.assignedUserId, projectMember.userId),\n            inArray(projectMember.role, [\"admin\", \"editor\"]),\n          ),\n        ),", "        sql`1 = 1`,"],
     ["delivery", "projectChannelEnabled(db, userId, task.projectId, \"email\", taskEvent.occurredAt),", "sql`1 = 1`,"],
     ["memberPush", "inArray(projectMember.role, [\"admin\", \"editor\"]),", "inArray(projectMember.role, [\"admin\", \"editor\", \"viewer\"]),"],
-    ["memberPush", "or(\n          ne(queue.topic, \"question\"),\n          isNull(userTaskSnooze.until),\n          lte(userTaskSnooze.until, new Date(now)),\n        ),", "sql`1 = 1`,"],
+    ["memberPush", "or(\n            ne(queue.topic, \"question\"),\n            isNull(userTaskSnooze.until),\n            lte(userTaskSnooze.until, new Date(now)),\n          ),", "sql`1 = 1`,"],
     ["memberPush", "const signalAt = job.topic === \"question\" ? null : now;", "const signalAt = now;"],
     ["eventPush", "projectChannelEnabled(db, queue.userId, task.projectId, \"push\", queue.dueAt),", "sql`1 = 1`,"],
     ["diagnostic", "const sharedAllowed = canEditProjectTasks(sharedProject.role)", "const sharedAllowed = true"],

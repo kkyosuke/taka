@@ -34,12 +34,13 @@ import {
   instructionLearningRun,
 } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
+import { boardPlan } from "../db/schema/plan.ts";
 import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskEvent } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
-import { accepted, consentStatus } from "../legal.ts";
-import { supportsInstructionLearning } from "../plans/policy.ts";
+import { consentStatus } from "../legal.ts";
+import { resolveBoardPlan, supportsInstructionLearning } from "../plans/policy.ts";
 import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
@@ -615,48 +616,52 @@ export async function runInstructionLearningOnComplete(
   let runCreated = false;
   let reservedMonth: string | null = null;
   try {
-    const [boardRow] = await db.select({ ownerId: board.ownerId })
-      .from(board)
-      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
-      .where(and(eq(board.id, boardId), isNull(userRestriction.userId)));
+    const [[boardRow], [planRow], [setting], [targetTask], changeReplies] = await db.batch([
+      db.select({ ownerId: board.ownerId })
+        .from(board)
+        .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+        .where(and(eq(board.id, boardId), isNull(userRestriction.userId))),
+      db.select({ planId: boardPlan.planId, tier: boardPlan.tier, planTier: boardPlan.planTier })
+        .from(boardPlan)
+        .where(eq(boardPlan.boardId, boardId)),
+      db.select({ mode: boardInstructionLearning.mode })
+        .from(boardInstructionLearning)
+        .where(eq(boardInstructionLearning.boardId, boardId)),
+      db.select({
+        id: task.id,
+        title: task.title,
+        projectId: task.projectId,
+        cancelledAt: task.cancelledAt,
+        ownerCompletedAt: task.ownerCompletedAt,
+      }).from(task).where(and(eq(task.id, taskId), eq(task.boardId, boardId))),
+      db.select({
+        id: taskEvent.id,
+        body: taskEvent.body,
+        questionId: taskEvent.questionId,
+        sequence: taskEvent.sequence,
+      }).from(taskEvent)
+        .where(and(
+          eq(taskEvent.taskId, taskId),
+          eq(taskEvent.kind, "reply"),
+          eq(taskEvent.reviewDecision, "request_changes"),
+          isNull(taskEvent.actedByUserId),
+        ))
+        .orderBy(asc(taskEvent.sequence))
+        .limit(MAX_FEEDBACK_EVENTS),
+    ]);
     if (!boardRow) return "ineligible";
-    if (!(await accepted(db, { boardId }))) return "ineligible";
+    // hasLearningPrivacyConsent checks consentStatus(db, ownerId), covering all current legal documents.
     if (!(await hasLearningPrivacyConsent(db, boardRow.ownerId))) return "ineligible";
 
-    const plan = await getBoardPlan(db, boardId);
+    const plan = resolveBoardPlan(planRow?.planTier ?? planRow?.tier ?? planRow?.planId);
     if (!supportsInstructionLearning(plan.id)) return "ineligible";
 
-    const [setting] = await db.select({ mode: boardInstructionLearning.mode })
-      .from(boardInstructionLearning)
-      .where(eq(boardInstructionLearning.boardId, boardId));
     const mode = setting && isInstructionLearningMode(setting.mode) ? setting.mode : defaultInstructionLearningMode;
     if (mode === "off") return "disabled";
 
     if (!hayateAvailable(env)) return "unavailable";
 
-    const [targetTask] = await db.select({
-      id: task.id,
-      title: task.title,
-      projectId: task.projectId,
-      cancelledAt: task.cancelledAt,
-      ownerCompletedAt: task.ownerCompletedAt,
-    }).from(task).where(and(eq(task.id, taskId), eq(task.boardId, boardId)));
     if (!targetTask || targetTask.cancelledAt || targetTask.ownerCompletedAt) return "no_changes_requested";
-
-    const changeReplies = await db.select({
-      id: taskEvent.id,
-      body: taskEvent.body,
-      questionId: taskEvent.questionId,
-      sequence: taskEvent.sequence,
-    }).from(taskEvent)
-      .where(and(
-        eq(taskEvent.taskId, taskId),
-        eq(taskEvent.kind, "reply"),
-        eq(taskEvent.reviewDecision, "request_changes"),
-        isNull(taskEvent.actedByUserId),
-      ))
-      .orderBy(asc(taskEvent.sequence))
-      .limit(MAX_FEEDBACK_EVENTS);
     if (!changeReplies.length) return "no_changes_requested";
 
     const [claimedRun] = await db.insert(instructionLearningRun).values({
@@ -751,8 +756,8 @@ export async function runInstructionLearningOnComplete(
       }
 
       if (mode === "confirm") {
-        for (const item of suggestions) {
-          await db.insert(instructionLearningProposal).values({
+        const inserts = suggestions.map((item) =>
+          db.insert(instructionLearningProposal).values({
             id: randomUUID(),
             boardId,
             taskId,
@@ -765,9 +770,13 @@ export async function runInstructionLearningOnComplete(
             baseVersion,
             status: "pending",
             createdAt: now,
-          });
-        }
-        await finishRun(db, taskId, "proposed", now);
+          }),
+        );
+        const finish = db
+          .update(instructionLearningRun)
+          .set({ status: "proposed", finishedAt: now })
+          .where(eq(instructionLearningRun.taskId, taskId));
+        await db.batch([...inserts, finish] as unknown as Parameters<TaskDatabase["batch"]>[0]);
         return "proposed";
       }
 
