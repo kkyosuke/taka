@@ -215,3 +215,71 @@ test("一覧から詳細を開くと統一スケルトンで履歴を待ち、�
   await expect(loader).toHaveCount(0);
   expect(await heading.boundingBox()).toEqual(before);
 });
+
+test("当日が期限のタスクを詳細画面で開くと PC・スマホともに「今日が期限」の強調ラベルを表示し、CLS が発生しない", async ({ page }) => {
+  const { origin } = await setup(page, "detail-due-today");
+  const headers = { origin };
+  const boardRes = await page.request.get("/api/tasks/board", { headers });
+  expect(boardRes.ok()).toBe(true);
+  const { today } = (await boardRes.json()) as { today: string };
+  expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  const created = await page.request.post("/api/tasks/requests", {
+    headers,
+    data: {
+      requestId: crypto.randomUUID(),
+      title: "検証用：当日締切の資料確認",
+      description: "架空データによる詳細画面の当日締切ラベル表示とレイアウト安定性の確認です。",
+      priority: "high",
+      dueOn: today,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+
+  await page.addInitScript(() => {
+    const entries: Array<{ value: number; hadRecentInput: boolean }> = [];
+    Object.defineProperty(window, "__takaDetailCls", { value: entries, configurable: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as unknown as { value: number; hadRecentInput: boolean };
+        entries.push({ value: shift.value, hadRecentInput: shift.hadRecentInput });
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto("/app?due-today#tasks/" + id);
+  const detail = page.locator("#w02");
+  const todayBadge = detail.locator(".detail-labels .plan-label.deadline.today");
+  const expectedText = `今日が期限 ${today.replaceAll("-", "/")}`;
+  await expect(todayBadge).toBeVisible();
+  await expect(todayBadge).toHaveText(expectedText);
+
+  const cls = await page.evaluate(async () => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const entries =
+      (window as unknown as { __takaDetailCls?: Array<{ value: number; hadRecentInput: boolean }> })
+        .__takaDetailCls ?? [];
+    return entries.filter((e) => !e.hadRecentInput).reduce((sum, e) => sum + e.value, 0);
+  });
+  expect(cls).toBeLessThan(0.001);
+
+  if (process.env.CAPTURE_FRONTEND_ROUND2_EVIDENCE === "1") {
+    await page.screenshot({
+      path: "../docs/pr-evidence/frontend-round2-fixes/detail-due-today-desktop-1280.png",
+    });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(todayBadge).toBeVisible();
+  await expect(todayBadge).toHaveText(expectedText);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.CAPTURE_FRONTEND_ROUND2_EVIDENCE === "1") {
+    await page.screenshot({
+      path: "../docs/pr-evidence/frontend-round2-fixes/detail-due-today-mobile-390.png",
+    });
+  }
+});

@@ -179,13 +179,13 @@ window.takaBoard = (() => {
       location.replace("/login");
       throw Error("再ログインしてください。");
     }
-    const json = await response.json();
-    if (json.code === "CONSENT_REQUIRED")
+    const json = await response.json().catch(() => null);
+    if (json?.code === "CONSENT_REQUIRED")
       location.replace("/consent" + location.hash);
-    if (!response.ok) {
-      const failure = Error(json.error || "操作に失敗しました。");
+    if (!response.ok || !json || typeof json !== "object") {
+      const failure = Error(json?.error || "操作に失敗しました。");
       failure.status = response.status;
-      failure.code = json.code;
+      failure.code = json?.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
     }
@@ -218,13 +218,13 @@ window.takaBoard = (() => {
       if (etag) lastBoardEtag = etag;
       return { notModified: true };
     }
-    const json = await response.json();
-    if (json.code === "CONSENT_REQUIRED")
+    const json = await response.json().catch(() => null);
+    if (json?.code === "CONSENT_REQUIRED")
       location.replace("/consent" + location.hash);
-    if (!response.ok) {
-      const failure = Error(json.error || "操作に失敗しました。");
+    if (!response.ok || !json || typeof json !== "object") {
+      const failure = Error(json?.error || "操作に失敗しました。");
       failure.status = response.status;
-      failure.code = json.code;
+      failure.code = json?.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
     }
@@ -734,10 +734,11 @@ window.takaBoard = (() => {
       try {
         await api("todo-notices","POST",{kind,taskId,eventId,read:false});
         noticeVersion++;
+        lastBoardEtag = "";
         dismiss();
         // Re-read eligibility. A resolved or expired notice must not reappear.
         await activeBoardRead?.result;
-        await sync();
+        await sync(true);
       } catch (error) {
         text.textContent = error.message;
         undo.disabled = false;
@@ -1397,6 +1398,7 @@ window.takaBoard = (() => {
       if (board !== data?.boardId) return;
       const hadFocus = document.activeElement === button || document.activeElement === document.body;
       noticeVersion++;
+      lastBoardEtag = "";
       renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
       if (location.hash === source) offerNoticeUndo(notice);
       if (hadFocus && document.activeElement === document.body) {
@@ -1588,8 +1590,11 @@ window.takaBoard = (() => {
     form.querySelector(".reply-options")?.remove();
     const options = row.raw.replyOptions;
     const previous = form.querySelector(".review-decision");
-    const focused = previous?.contains(document.activeElement)
-      ? document.activeElement.value : null;
+    const focused =
+      previous?.contains(document.activeElement) &&
+      document.activeElement.matches?.('input[name="reviewDecision"]')
+        ? document.activeElement.value
+        : null;
     previous?.remove();
     if (row.raw.latestKind !== "question") return;
     const choices = document.createElement("fieldset");
@@ -1660,9 +1665,11 @@ window.takaBoard = (() => {
     if (!standalone && decisions.request_changes && !row.raw.paused)
       revisionImages.bind(form, choices, field, row.raw.latestEventId);
     if (!standalone) enableVoice(field, choices);
-    if (focused !== null)
-      Array.from(form.elements.namedItem("reviewDecision"))
-        .find((radio) => radio.value === focused)?.focus({ preventScroll: true });
+    if (focused !== null) {
+      const radios = form.elements.namedItem("reviewDecision");
+      const radioList = radios ? ("length" in radios ? Array.from(radios) : [radios]) : [];
+      radioList.find((radio) => radio.value === focused)?.focus({ preventScroll: true });
+    }
     if (!options?.length) return;
     const group = document.createElement("div");
     group.className = "reply-options";
@@ -1747,9 +1754,15 @@ window.takaBoard = (() => {
           reviewDrafts.delete(row.raw.latestEventId);
           field.value = "";
           field.readOnly = false;
-          if (choices) choices.disabled = false;
+          if (choices) {
+            choices.disabled = false;
+            for (const radio of choices.querySelectorAll('input[name="reviewDecision"]'))
+              radio.checked = radio.value === "";
+            choices.dispatchEvent(new CustomEvent("taka-clear-review-decision", { bubbles: true }));
+          }
           if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "送信しています…");
           form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          field.dispatchEvent(new Event("input", { bubbles: true }));
           sending = false;
           return;
         }
@@ -1850,6 +1863,7 @@ window.takaBoard = (() => {
           field.readOnly = false;
           if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "完了を記録しています…");
           form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          field.dispatchEvent(new Event("input", { bubbles: true }));
           sending = false;
           return;
         }
@@ -2380,6 +2394,7 @@ window.takaBoard = (() => {
     currentUserId: () => data?.currentUserId,
     snoozed: () => data?.snoozed ?? [],
     boardId: () => data?.boardId,
+    today: () => data?.today,
     geminiBoardId: () => data?.geminiBoardId,
     initialPanel,
     showTodoLoading,

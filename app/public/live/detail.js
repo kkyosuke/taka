@@ -159,7 +159,7 @@ async function openTask(row, origin) {
     const pencil = waiting && !readOnly
       ? `<button type="button" class="icon-button" id="edit-request" aria-label="依頼を編集" title="依頼を編集">${actionIcons.edit}</button>`
       : "";
-    const tags = `<div class="detail-labels">${planLabels(task, true)}</div>`;
+    const tags = `<div class="detail-labels">${planLabels(task, true, liveBoard.today?.())}</div>`;
     const requestBody = titleOnly
       ? `<div class="w-compact">${tags}${pencil}</div>`
       : `<div class="w-caption">
@@ -503,7 +503,7 @@ function bindFollowups(task, root = dialog, onVote) {
         }
       }
       // The #tasks link uses the board cache. Sync before it is needed.
-      await liveBoard.sync();
+      await liveBoard.syncAfterSave();
     } catch (error) {
       if (!card.isConnected) return;
       errorText.textContent = error.message;

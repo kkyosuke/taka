@@ -370,10 +370,10 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
 
   let failedUpload = false;
   function discardPreview() {
-    if (!photos.childElementCount && !prompt.querySelector(".hayate-ctx-history")) return;
+    failedUpload = true;
+    if (!photos.childElementCount && !prompt.childElementCount && !prompt.textContent) return;
     photos.replaceChildren();
     prompt.replaceChildren();
-    failedUpload = true;
   }
 
   function start(text, retry, urls, sentContexts = []) {
@@ -887,6 +887,7 @@ function hayateAttachmentDraft(form) {
       list.append(row);
       list.hidden = false;
       revealLast();
+      preparing++;
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
@@ -899,6 +900,9 @@ function hayateAttachmentDraft(form) {
           if (!locked) remove(item);
         }
         return null;
+      }).finally(() => {
+        preparing--;
+        changed();
       });
     }
     changed();
@@ -1365,6 +1369,7 @@ function openHayate(orb = null, consultation = null, options = null) {
   function bindBoard(data) {
     board ??= data.boardId;
     dialog.dataset.boardId = board;
+    showProjects(data);
     feedback = hayateFeedback(dialog, board);
     quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
@@ -1546,9 +1551,14 @@ function openHayate(orb = null, consultation = null, options = null) {
     else feedback.show("ai_summary");
   }
   syncSubmit();
+  let waitingBoard = false;
   field.oninput = () => {
     generation++;
     question = undefined;
+    if (waitingBoard) {
+      waitingBoard = false;
+      chat.discardPreview();
+    }
     if (!field.value) delete field.dataset.dictated;
     if (answer.querySelector(".hayate-thinking")) {
       chat.stopMotion();
@@ -1581,21 +1591,19 @@ function openHayate(orb = null, consultation = null, options = null) {
     const ticket = ++generation;
     field.blur();
     contexts.closePicker(false);
-    if (!selectedProject) {
-      projectPicker.close();
-      selectedProject = projectPicker.value();
-      if (selectedProject.id) {
-        projectContext.replaceChildren(selectedProject.makeIcon(), selectedProject.name);
-        projectContext.title = selectedProject.name;
-        dialog.querySelector(".ask-data-info-panel").insertAdjacentHTML("beforeend",
-          "<p>プロジェクトを変えるには、この相談を閉じて新しく始めてください。</p>");
-        projectContext.hidden = false;
-      }
+    if (waitingBoard) {
+      waitingBoard = false;
+      chat.discardPreview();
     }
     chat.start(text, retry, selected.map(item => item.url), selectedContexts);
     if (!board && !liveBoard.boardId()) {
       answer.textContent = "ボードの読み込み後に送信できます。";
-      await liveBoard.initialRead();
+      waitingBoard = true;
+      try {
+        await liveBoard.initialRead();
+      } finally {
+        if (ticket === generation) waitingBoard = false;
+      }
       if (ticket !== generation || !dialog.open) return;
     }
     const data = liveBoard.overview();
@@ -1613,6 +1621,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       answer.textContent = "今は相棒 AI に接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
+    lockProjectForSession();
     // The existing Send action is the only trigger; the server checks the current legal versions.
     sending = true;
     field.value = "";
@@ -1802,8 +1811,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       const data = liveBoard.overview();
       if (!data) return;
       if (board && data.boardId !== board) return close();
-      lockProjectForSession();
       if (!quick) bindBoard(data);
+      lockProjectForSession();
       const targets = voiceSelection();
       if (result.tool === "propose_action" || result.tool === "propose_bulk") {
         if (!Array.isArray(result.taskIds) || result.taskIds.length !== targets.length ||
@@ -1850,8 +1859,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       const data = liveBoard.overview();
       if (!data) return;
       if (board && data.boardId !== board) return close();
-      lockProjectForSession();
       if (!quick) bindBoard(data);
+      lockProjectForSession();
       chat.start(spokenQ, false, [], []);
       const turn = { question: spokenQ, answer: "" };
       showResult({ answer: spokenA }, turn);
