@@ -8,8 +8,12 @@ import { board, project } from "../db/schema/board.ts";
 import { liveSession } from "../db/schema/live.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { Diagnostic } from "../diagnostics.ts";
-import { resolveLiveVoicePolicy, type BoardPlan } from "../plans/policy.ts";
-import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
+import { type BoardPlan } from "../plans/policy.ts";
+import {
+  releaseLiveSeconds,
+  reserveLiveSeconds,
+  settleLiveSessionUsage,
+} from "../plans/service.ts";
 import { githubSource } from "../tasks/github-reviews.ts";
 import { linkedChatTools } from "../tasks/hayate-tools.ts";
 import type { Actor } from "../tasks/identity.ts";
@@ -20,7 +24,7 @@ export const liveWsPath = "/api/tasks/live";
 export const LIVE_WS_SUBPROTOCOL = "taka-live.v1";
 export const LIVE_WS_TICKET_PREFIX = "taka-ticket.";
 export const LIVE_SESSION_TICKET_TTL_MS = 20_000;
-export const LIVE_SESSION_MAX_DURATION_SEC = 180;
+export const LIVE_SESSION_MAX_DURATION_SEC = 600;
 export const LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC = 20;
 export const LIVE_SESSION_IDLE_TIMEOUT_SEC = 30;
 export const LIVE_SCREENS = [
@@ -64,7 +68,8 @@ export type LiveSessionGrant = Readonly<{
   };
   maxDurationSec: number;
   idleTimeoutSec: number;
-  aiCallCost: number;
+  monthlyLimitSec: number | null;
+  remainingSec: number | null;
 }>;
 
 export type ConsumeLiveSessionResult =
@@ -266,7 +271,10 @@ export async function consumeLiveSession(
     .from(userRestriction)
     .where(eq(userRestriction.userId, ticket.uid))
     .limit(1);
-  if (restricted) return { ok: false, reason: "restricted" };
+  if (restricted) {
+    await settleLiveSessionUsage(db, ticket.sid, safeNow, 0).catch(() => {});
+    return { ok: false, reason: "restricted" };
+  }
 
   const [row] = await db
     .select({
@@ -301,7 +309,10 @@ export async function consumeLiveSession(
           and(eq(project.id, ticket.pid), eq(project.boardId, ticket.bid), isNull(project.archivedAt)),
         )
         .limit(1);
-      if (!selected) return { ok: false, reason: "project_unavailable" };
+      if (!selected) {
+        await settleLiveSessionUsage(db, ticket.sid, safeNow, 0).catch(() => {});
+        return { ok: false, reason: "project_unavailable" };
+      }
     }
   }
 
@@ -312,12 +323,9 @@ export async function releaseLiveSession(
   db: TaskDatabase,
   sessionId: string,
   nowMs = Date.now(),
+  options?: { actualSeconds?: number },
 ): Promise<void> {
-  const safeNow = Math.max(0, Math.floor(nowMs));
-  await db
-    .update(liveSession)
-    .set({ endedAt: safeNow })
-    .where(and(eq(liveSession.id, sessionId), isNull(liveSession.endedAt)));
+  await settleLiveSessionUsage(db, sessionId, nowMs, options?.actualSeconds);
 }
 
 export async function createLiveSession(
@@ -390,15 +398,12 @@ export async function createLiveSession(
     throw new TaskError(409, liveSessionConflictMessage);
   }
 
-  const activePlan = plan ?? (await getBoardPlan(db, actor.boardId));
-  const voicePolicy = resolveLiveVoicePolicy(activePlan.id);
-
-  const quota = await reserveAiCall(db, actor.boardId, now, plan, voicePolicy.aiCallCost);
+  const quota = await reserveLiveSeconds(db, actor.boardId, now, plan);
   if (!quota.ok) {
-    trace.reason = "AI_PLAN_LIMIT";
+    trace.reason = "LIVE_PLAN_LIMIT";
     throw new TaskError(
       429,
-      "今月の相棒 AI の利用上限に達しました。プラン画面からプランを変更すると上限を増やせます。",
+      "今月のリアルタイム音声会話の利用上限に達しました。プラン画面からプランを変更すると利用時間を増やせます。",
     );
   }
 
@@ -406,6 +411,7 @@ export async function createLiveSession(
     const gh = Boolean(await linkedChatTools(db, actor.userId, github));
     const sid = randomUUID();
     const expiresAt = nowMs + LIVE_SESSION_TICKET_TTL_MS;
+    const sessionMaxSec = Math.min(LIVE_SESSION_MAX_DURATION_SEC, quota.reservedSeconds);
     const ticket = signLiveTicket(
       {
         sid,
@@ -417,7 +423,7 @@ export async function createLiveSession(
         ...(input.workspace ? { workspace: true as const } : {}),
         ...(screen ? { sc: screen } : {}),
         gh,
-        dur: voicePolicy.maxDurationSec,
+        dur: sessionMaxSec,
         exp: expiresAt,
       },
       secret,
@@ -437,6 +443,10 @@ export async function createLiveSession(
             leaseUntil: sql<number | null>`NULL`.as("lease_until"),
             endedAt: sql<number | null>`NULL`.as("ended_at"),
             createdAt: sql<number>`${nowMs}`.as("created_at"),
+            usageMonth: sql<string>`${quota.month}`.as("usage_month"),
+            reservedSeconds: sql<number>`${quota.reservedSeconds}`.as("reserved_seconds"),
+            actualSeconds: sql<number | null>`NULL`.as("actual_seconds"),
+            settledAt: sql<number | null>`NULL`.as("settled_at"),
           })
           .from(board)
           .where(
@@ -467,12 +477,13 @@ export async function createLiveSession(
         voicePreset: companion.voice.preset,
         voiceLabel: companion.voice.label,
       },
-      maxDurationSec: voicePolicy.maxDurationSec,
+      maxDurationSec: sessionMaxSec,
       idleTimeoutSec: LIVE_SESSION_IDLE_TIMEOUT_SEC,
-      aiCallCost: voicePolicy.aiCallCost,
+      monthlyLimitSec: quota.monthlyLimitSec,
+      remainingSec: quota.remainingBeforeSec,
     };
   } catch (error) {
-    await releaseAiCall(db, actor.boardId, quota.month, now, voicePolicy.aiCallCost).catch(() => {});
+    await releaseLiveSeconds(db, actor.boardId, quota.month, quota.reservedSeconds, now).catch(() => {});
     throw error;
   }
 }

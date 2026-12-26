@@ -15,6 +15,7 @@ import {
   allowsCountAddition,
   releaseDiscount,
   discountedPriceYen,
+  formatDurationSeconds,
   formatPlanPriceYen,
   formatStorageBytes,
   hasPlanDiscount,
@@ -24,15 +25,21 @@ import {
   nextUpgradePlanId,
   planCatalog,
   planUsageStatus,
+  planVisualSpec,
   resolveBoardPlan,
   resolveLiveVoicePolicy,
   supportsInstructionLearning,
 } from "../../src/server/plans/policy.ts";
 import {
+  boardPlanLiveUsageQuery,
   boardPlanOverview,
   getBoardPlan,
+  reclaimExpiredLiveSessions,
   releaseAiCall,
+  releaseLiveSeconds,
   reserveAiCall,
+  reserveLiveSeconds,
+  settleLiveSessionUsage,
   updateBoardPlan,
 } from "../../src/server/plans/service.ts";
 import { generateDay, saveSchedule } from "../../src/server/schedules/service.ts";
@@ -96,8 +103,12 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     discount: null,
     attachmentStorageLimitBytes: 50 * 1024 * 1024,
     monthlyAiCallsLimit: 30,
+    monthlyLiveSecondsLimit: 180,
+    liveSessionMaxSeconds: 180,
     monthlyScheduledTasksLimit: 10,
     activeAgentLimit: 2,
+    sharedProjectsLimit: 1,
+    projectMembersLimit: 2,
   });
   const pro = resolveBoardPlan("pro");
   assert.deepEqual(pro, {
@@ -109,8 +120,12 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 300,
+    monthlyLiveSecondsLimit: 900,
+    liveSessionMaxSeconds: 180,
     monthlyScheduledTasksLimit: 30,
     activeAgentLimit: 5,
+    sharedProjectsLimit: 5,
+    projectMembersLimit: 5,
   });
   const premium = resolveBoardPlan("premium");
   assert.deepEqual(premium, {
@@ -122,8 +137,12 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
+    monthlyLiveSecondsLimit: 2700,
+    liveSessionMaxSeconds: 300,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
+    sharedProjectsLimit: 15,
+    projectMembersLimit: 15,
   });
   const apex = resolveBoardPlan("apex");
   assert.deepEqual(apex, {
@@ -135,8 +154,12 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 3000,
+    monthlyLiveSecondsLimit: 7200,
+    liveSessionMaxSeconds: 600,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 25,
+    sharedProjectsLimit: null,
+    projectMembersLimit: 50,
   });
 
   assert.equal(releaseDiscount.percentOff, 30);
@@ -147,6 +170,21 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
   assert.equal(formatPlanPriceYen(600), "¥600／月");
   assert.equal(formatPlanPriceYen(1000), "¥1,000／月");
   assert.equal(formatPlanPriceYen(2000), "¥2,000／月");
+
+  assert.equal(formatDurationSeconds(null), "無制限");
+  assert.equal(formatDurationSeconds(0), "0 分");
+  assert.equal(formatDurationSeconds(45), "45 秒");
+  assert.equal(formatDurationSeconds(60), "1 分");
+  assert.equal(formatDurationSeconds(90), "1 分 30 秒");
+  assert.equal(formatDurationSeconds(180), "3 分");
+  assert.equal(formatDurationSeconds(7200), "120 分");
+  assert.equal(formatDurationSeconds(-5), "0 分");
+  assert.equal(formatDurationSeconds(Number.NaN), "0 分");
+
+  assert.equal(planVisualSpec("free"), "標準");
+  assert.equal(planVisualSpec("pro"), "星バッジ・オーロラ演出");
+  assert.equal(planVisualSpec("premium"), "王冠バッジ・豪華オーロラ演出");
+  assert.equal(planVisualSpec("apex"), "頂点クレスト・プリズム最上位演出");
 
   assert.equal(discountedPriceYen(600, 50), 300);
   assert.equal(discountedPriceYen(1000, 50), 500);
@@ -239,9 +277,14 @@ test("プラン ID や上限値・使用量の不正な入力を拒否する", (
   for (const invalid of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => resolveBoardPlan("free", { attachmentStorageLimitBytes: invalid }), RangeError);
     assert.throws(() => resolveBoardPlan("free", { monthlyAiCallsLimit: invalid }), RangeError);
+    assert.throws(() => resolveBoardPlan("free", { monthlyLiveSecondsLimit: invalid }), RangeError);
+    assert.throws(() => resolveBoardPlan("free", { liveSessionMaxSeconds: invalid }), RangeError);
     assert.throws(() => resolveBoardPlan("free", { monthlyScheduledTasksLimit: invalid }), RangeError);
     assert.throws(() => resolveBoardPlan("free", { activeAgentLimit: invalid }), RangeError);
+    assert.throws(() => resolveBoardPlan("free", { sharedProjectsLimit: invalid }), RangeError);
+    assert.throws(() => resolveBoardPlan("free", { projectMembersLimit: invalid }), RangeError);
   }
+  assert.equal(resolveBoardPlan("free", { liveSessionMaxSeconds: 0 }).liveSessionMaxSeconds, 0);
   for (const [usage, added] of [[-1, 0], [0, Infinity], [0.5, 1], [0, -0.5]])
     assert.throws(() => allows(resolveBoardPlan(), usage, added), RangeError);
 });
@@ -264,9 +307,12 @@ test("ボードプランの取得と変更（無料・Pro・Premium・Apex）は
     attachmentStorageBytes: 0,
     monthlyAiCalls: 0,
     monthlyAiCallsMonth: "2026-06",
+    monthlyLiveSeconds: 0,
+    monthlyLiveSecondsMonth: "2026-06",
     monthlyScheduledTasks: 0,
     monthlyScheduledTasksMonth: "2026-06",
     activeAgents: 0,
+    sharedProjects: 0,
   });
 
   const ai = await addAgent(db, owner, "Codex");
@@ -727,44 +773,133 @@ test("DB の CHECK 制約で不正なプラン ID・tier・plan_tier（free/pro/
   );
 });
 
-test("プラン別リアルタイム音声上限ポリシーと重み付き AI 利用枠（cost=2）の予約・返還・境界値を検証する", async () => {
-  assert.deepEqual(liveVoicePlanPolicy.free, { maxDurationSec: 60, aiCallCost: 2 });
-  assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 120, aiCallCost: 2 });
-  assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 180, aiCallCost: 2 });
-  assert.deepEqual(liveVoicePlanPolicy.apex, { maxDurationSec: 180, aiCallCost: 2 });
-  assert.deepEqual(resolveLiveVoicePolicy("free"), { maxDurationSec: 60, aiCallCost: 2 });
-  assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 120, aiCallCost: 2 });
-  assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 180, aiCallCost: 2 });
-  assert.deepEqual(resolveLiveVoicePolicy("apex"), { maxDurationSec: 180, aiCallCost: 2 });
-  assert.deepEqual(resolveLiveVoicePolicy("unknown"), { maxDurationSec: 60, aiCallCost: 2 });
+test("プラン別リアルタイム音声時間ポリシー・秒数予約/精算/期限回収・AI利用枠の境界値とクエリ計画を検証する", async () => {
+  assert.deepEqual(liveVoicePlanPolicy.free, { maxDurationSec: 180, monthlySecondsLimit: 180 });
+  assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 180, monthlySecondsLimit: 900 });
+  assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 300, monthlySecondsLimit: 2700 });
+  assert.deepEqual(liveVoicePlanPolicy.apex, { maxDurationSec: 600, monthlySecondsLimit: 7200 });
+  assert.deepEqual(resolveLiveVoicePolicy("free"), { maxDurationSec: 180, monthlySecondsLimit: 180 });
+  assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 180, monthlySecondsLimit: 900 });
+  assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 300, monthlySecondsLimit: 2700 });
+  assert.deepEqual(resolveLiveVoicePolicy("apex"), { maxDurationSec: 600, monthlySecondsLimit: 7200 });
+  assert.deepEqual(resolveLiveVoicePolicy("unknown"), { maxDurationSec: 180, monthlySecondsLimit: 180 });
 
-  const { db } = setup();
+  const { sqlite, db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const now = new Date("2026-08-10T03:00:00Z");
 
-  // Initial weighted reservation fails when limit < cost (1 < 2) without creating a usage row.
+  // 1) Weighted AI call reservation & release remain sound for text/intake callers.
   const tooSmall = resolveBoardPlan("free", { monthlyAiCallsLimit: 1 });
   assert.equal((await reserveAiCall(db, owner.boardId, now, tooSmall, 2)).ok, false);
   assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 0);
 
-  // Limit = 3: first cost=2 succeeds (used=2), second cost=2 fails (2+2>3, stays 2), cost=1 still fits (used=3).
   const limit3 = resolveBoardPlan("free", { monthlyAiCallsLimit: 3 });
   const first = await reserveAiCall(db, owner.boardId, now, limit3, 2);
   assert.equal(first.ok, true);
   assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 2);
   assert.equal((await reserveAiCall(db, owner.boardId, now, limit3, 2)).ok, false);
-  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 2);
   assert.equal((await reserveAiCall(db, owner.boardId, now, limit3, 1)).ok, true);
   assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 3);
-
-  // Weighted release refunds exact cost and clamps safely at 0.
   await releaseAiCall(db, owner.boardId, first.month, now, 2);
   assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 1);
   await releaseAiCall(db, owner.boardId, first.month, now, 2);
   assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 0);
-
-  // Invalid cost bounds fail fast.
   await assert.rejects(reserveAiCall(db, owner.boardId, now, limit3, 0), RangeError);
   await assert.rejects(reserveAiCall(db, owner.boardId, now, limit3, 11), RangeError);
   await assert.rejects(releaseAiCall(db, owner.boardId, first.month, now, 0), RangeError);
+
+  // 2) Seconds-based live voice quota: reserve -> settle partial -> refund unused -> settle idempotent -> reclaim expired.
+  const freePlan = resolveBoardPlan("free");
+  const r1 = await reserveLiveSeconds(db, owner.boardId, now, freePlan);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.reservedSeconds, 180);
+  assert.equal(r1.remainingBeforeSec, 180);
+  assert.equal(r1.month, "2026-08");
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyLiveSeconds, 180);
+
+  // At 180/180, second reserve fails without mutating board_live_usage.
+  const r2 = await reserveLiveSeconds(db, owner.boardId, now, freePlan);
+  assert.equal(r2.ok, false);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyLiveSeconds, 180);
+
+  // Attach a live_session row for r1 and concurrently double-settle with 45s actual -> refunds 135s ONCE (never double-refund).
+  sqlite
+    .prepare(
+      "INSERT INTO live_session(id, user_id, board_id, expires_at, created_at, usage_month, reserved_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run("ls-1", "u", owner.boardId, now.getTime() + 20_000, now.getTime(), "2026-08", 180);
+  await Promise.all([
+    settleLiveSessionUsage(db, "ls-1", now.getTime() + 45_000, 45),
+    settleLiveSessionUsage(db, "ls-1", now.getTime() + 45_000, 45),
+  ]);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyLiveSeconds, 45);
+  await settleLiveSessionUsage(db, "ls-1", now.getTime() + 46_000, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyLiveSeconds, 45);
+
+  // Concurrent reserveLiveSeconds at 45/180 lets ONLY ONE win 135s (never overshooting 180s).
+  const [raceA, raceB] = await Promise.all([
+    reserveLiveSeconds(db, owner.boardId, now, freePlan),
+    reserveLiveSeconds(db, owner.boardId, now, freePlan),
+  ]);
+  assert.equal(Number(raceA.ok) + Number(raceB.ok), 1);
+  const winner = raceA.ok ? raceA : raceB;
+  assert.equal(winner.ok, true);
+  if (winner.ok) assert.equal(winner.reservedSeconds, 135);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyLiveSeconds, 180);
+
+  // Expired unconsumed ticket (expires_at <= nowMs) is hidden on read & reclaimed permanently by reclaimExpiredLiveSessions.
+  sqlite
+    .prepare(
+      "INSERT INTO live_session(id, user_id, board_id, expires_at, created_at, usage_month, reserved_seconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run("ls-exp", "u", owner.boardId, now.getTime() + 20_000, now.getTime(), "2026-08", 135);
+  const afterExpiry = new Date(now.getTime() + 20_001);
+  assert.equal((await boardPlanOverview(db, owner.boardId, afterExpiry)).usage.monthlyLiveSeconds, 45);
+  await reclaimExpiredLiveSessions(db, owner.boardId, afterExpiry.getTime());
+  const reclaimedRow = sqlite
+    .prepare("SELECT actual_seconds, settled_at FROM live_session WHERE id = 'ls-exp'")
+    .get() as { actual_seconds: number | null; settled_at: number | null };
+  assert.equal(reclaimedRow.actual_seconds, 0);
+  assert.ok(reclaimedRow.settled_at !== null);
+
+  // Consumed session that crashed past lease_until (< expires_at when remaining < 20s) settles at full reserved_seconds.
+  const rShort = await reserveLiveSeconds(db, owner.boardId, afterExpiry, resolveBoardPlan("free", { liveSessionMaxSeconds: 10 }));
+  assert.equal(rShort.ok, true);
+  assert.equal(rShort.reservedSeconds, 10);
+  sqlite
+    .prepare(
+      "INSERT INTO live_session(id, user_id, board_id, expires_at, consumed_at, lease_until, created_at, usage_month, reserved_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run("ls-crash", "u", owner.boardId, afterExpiry.getTime() + 20_000, afterExpiry.getTime(), afterExpiry.getTime() + 10_000, afterExpiry.getTime(), "2026-08", 10);
+  await reclaimExpiredLiveSessions(db, owner.boardId, afterExpiry.getTime() + 10_001);
+  const crashedRow = sqlite
+    .prepare("SELECT actual_seconds, settled_at FROM live_session WHERE id = 'ls-crash'")
+    .get() as { actual_seconds: number | null; settled_at: number | null };
+  assert.equal(crashedRow.actual_seconds, 10);
+  assert.ok(crashedRow.settled_at !== null);
+  assert.equal((await boardPlanOverview(db, owner.boardId, new Date(afterExpiry.getTime() + 10_001))).usage.monthlyLiveSeconds, 55);
+
+  // releaseLiveSeconds ignores non-positive values and clamps cleanly at 0.
+  await releaseLiveSeconds(db, owner.boardId, "2026-08", -1, afterExpiry);
+  assert.equal((await boardPlanOverview(db, owner.boardId, new Date(afterExpiry.getTime() + 10_001))).usage.monthlyLiveSeconds, 55);
+  await releaseLiveSeconds(db, owner.boardId, "2026-08", 1000, afterExpiry);
+  assert.equal((await boardPlanOverview(db, owner.boardId, afterExpiry)).usage.monthlyLiveSeconds, 0);
+
+  // 3) 0079 CHECK constraints on board_live_usage & live_session.
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_live_usage(board_id, month, used_seconds, updated_at) VALUES (?, '2026-13', 1, 1)").run(owner.boardId),
+    /CHECK/,
+  );
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_live_usage(board_id, month, used_seconds, updated_at) VALUES (?, '2026-08', -1, 1)").run(owner.boardId),
+    /CHECK/,
+  );
+
+  // 4) boardPlanLiveUsageQuery uses indexed lookups with zero full table scans.
+  const liveQuery = boardPlanLiveUsageQuery(db, owner.boardId, afterExpiry).toSQL();
+  const planRows = sqlite
+    .prepare("EXPLAIN QUERY PLAN " + liveQuery.sql)
+    .all(...(liveQuery.params as (string | number | null)[])) as { detail: string }[];
+  const planText = planRows.map((r) => r.detail).join("\n");
+  assert.doesNotMatch(planText, /\bSCAN\b/i, `Unexpected SCAN in boardPlanLiveUsageQuery:\n${planText}`);
 });

@@ -33,5 +33,10 @@ export default {
     ["siteHtml", "各自の Codex や Claude を共有プロジェクトへ持ち寄る", ""],
     ["siteHtml", "ボード全体および参加中の共有プロジェクト（役割に応じた範囲）", "ボード全体"],
     ["siteHtml", "プロジェクト単位の共有とメンバー AI 連携に対応しました", ""],
+    ["siteHtml", "<s>¥6,000／月</s>", "<s>¥9,999／月</s>"],
+    ["siteHtml", "data-plan-card=\"apex\"", "data-plan-card=\"missing\""],
+    ["siteHtml", "120 分／月", "10 分／月"],
+    ["siteHtml", "1 回あたり無料・Pro 最大 3 分／Premium 最大 5 分／Apex 最大 10 分", ""],
+    ["siteHtml", "最上位「Apex」プラン追加", ""],
   ],
 };

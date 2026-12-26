@@ -10,7 +10,7 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { project } from "../../src/server/db/schema/board.ts";
 import { liveSession } from "../../src/server/db/schema/live.ts";
 import { userRestriction } from "../../src/server/db/schema/operations.ts";
-import { boardAiUsage } from "../../src/server/db/schema/plan.ts";
+import { boardAiUsage, boardLiveUsage } from "../../src/server/db/schema/plan.ts";
 import { daily } from "../../src/server/db/schema/telemetry.ts";
 import type { LiveGatewayEnv, LiveSocket } from "../../src/server/live/gateway.ts";
 import {
@@ -316,50 +316,122 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
   );
 });
 
-test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン別上限を検証する", async (t) => {
+test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン別月間音声時間枠を検証する", async (t) => {
   const { db, actor, other } = await fixture(t);
   const ownedProject = await saveProject(db, actor, { name: "音声テストPJ", color: "#205bda" });
   const otherProject = await saveProject(db, other, { name: "他人のPJ", color: "#205bda" });
+  const baseTime = new Date("2026-08-10T03:00:00.000Z");
 
-  // Free plan board snapshot exposes 60s / cost=2 policy.
-  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 60, aiCallCost: 2 });
+  // Free plan board snapshot exposes 180s/session & 180s/month policy.
+  assert.deepEqual((await boardSnapshot(db, actor, baseTime)).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 0,
+    remainingSec: 180,
+  });
 
-  // Companion voice preset and plan duration (Free = 60s, cost = 2) are resolved server-side.
+  // Companion voice preset and plan duration (Free = 180s/session, 180s/month) are resolved server-side.
   const nagiGrant = await createLiveSession(
     db,
     actor,
     { consent: true, boardId: actor.boardId, companion: "nagi", projectId: ownedProject.id, screen: "Todo", workspace: true },
     liveEnv,
     fakeSecret,
+    undefined,
+    undefined,
+    undefined,
+    baseTime,
   );
   assert.equal(nagiGrant.wsPath, liveWsPath);
   assert.equal(nagiGrant.companion.id, "nagi");
   assert.equal(nagiGrant.companion.voicePreset, "Charon");
-  assert.equal(nagiGrant.maxDurationSec, 60);
-  assert.equal(nagiGrant.aiCallCost, 2);
-  const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret);
+  assert.equal(nagiGrant.maxDurationSec, 180);
+  assert.equal(nagiGrant.monthlyLimitSec, 180);
+  assert.equal(nagiGrant.remainingSec, 180);
+  const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret, baseTime.getTime());
   assert.ok(decoded);
   assert.equal(decoded.vp, "Charon");
   assert.equal(decoded.pid, ownedProject.id);
   assert.equal(decoded.workspace, true);
+  assert.equal(decoded.dur, 180);
   await assert.rejects(createLiveSession(db, actor, { consent: true, workspace: "true" }, liveEnv, fakeSecret), { status: 400 });
-  assert.equal(decoded.dur, 60);
-  const [usageAfterFirst] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
-  assert.equal(usageAfterFirst?.usedCount, 2);
 
-  // Unknown companion falls back safely to default hayate (Puck); consumes another 2 calls (total 4).
+  // Live voice uses board_live_usage (seconds), NOT board_ai_usage (text calls).
+  const aiRows = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(aiRows.length, 0);
+  const [liveAfterFirst] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterFirst?.usedSeconds, 180);
+
+  // While the Free ticket holds all 180s unconsumed, a simultaneous second ticket is rejected with 429 (no parallel bypass).
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, baseTime),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+
+  // Settling the first session after 42s refunds 138s cleanly, so the next session gets capped to remaining 138s.
+  await releaseLiveSession(db, nagiGrant.sessionId, baseTime.getTime() + 42_000, { actualSeconds: 42 });
+  assert.deepEqual((await boardSnapshot(db, actor, new Date(baseTime.getTime() + 42_000))).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 42,
+    remainingSec: 138,
+  });
+
+  // Unknown companion falls back safely to default hayate (Puck) and reserves the remaining 138s.
   const fallbackGrant = await createLiveSession(
     db,
     actor,
     { consent: true, companion: "unknown-id" },
     liveEnv,
     fakeSecret,
+    undefined,
+    undefined,
+    undefined,
+    new Date(baseTime.getTime() + 43_000),
   );
   assert.equal(fallbackGrant.companion.id, "hayate");
   assert.equal(fallbackGrant.companion.voicePreset, "Puck");
-  assert.equal(fallbackGrant.maxDurationSec, 60);
-  const [usageAfterSecond] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
-  assert.equal(usageAfterSecond?.usedCount, 4);
+  assert.equal(fallbackGrant.maxDurationSec, 138);
+  assert.equal(fallbackGrant.remainingSec, 138);
+  assert.equal(verifyLiveTicket(fallbackGrant.ticket, fakeSecret, baseTime.getTime() + 43_000)?.dur, 138);
+
+  // If the second ticket expires unconsumed (past 20s TTL), boardSnapshot immediately reflects 42s used,
+  // and issuing a new ticket reclaims the expired reservation cleanly.
+  const afterTtl = new Date(baseTime.getTime() + 43_000 + LIVE_SESSION_TICKET_TTL_MS + 1);
+  assert.deepEqual((await boardSnapshot(db, actor, afterTtl)).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 42,
+    remainingSec: 138,
+  });
+  const thirdGrant = await createLiveSession(
+    db,
+    actor,
+    { consent: true },
+    liveEnv,
+    fakeSecret,
+    undefined,
+    undefined,
+    undefined,
+    afterTtl,
+  );
+  assert.equal(thirdGrant.maxDurationSec, 138);
+  // Settle thirdGrant consuming all remaining 138s (total 180/180).
+  await releaseLiveSession(db, thirdGrant.sessionId, afterTtl.getTime() + 138_000, { actualSeconds: 138 });
+  assert.deepEqual((await boardSnapshot(db, actor, new Date(afterTtl.getTime() + 138_000))).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 180,
+    remainingSec: 0,
+  });
+
+  // Exhausted monthly quota (180/180) rejects with 429 without altering usage.
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, new Date(afterTtl.getTime() + 139_000)),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+  const [liveAfterExhausted] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterExhausted?.usedSeconds, 180);
 
   // Client cannot inject arbitrary voicePreset field.
   await assert.rejects(
@@ -391,7 +463,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     (err: unknown) => err instanceof TaskError && err.status === 404,
   );
 
-  // Unconfigured gateway / missing secret / rate limited / missing limiter / weighted plan limit.
+  // Unconfigured gateway / missing secret / rate limited / missing limiter.
   await assert.rejects(
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_GATEWAY_TOKEN: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
@@ -414,35 +486,71 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_LIMIT: undefined }, fakeSecret),
     (err: unknown) => err instanceof TaskError && err.status === 503,
   );
-  // 4 calls already used; with limit=5 only 1 call remains, so cost=2 session MUST be rejected (429) without changing usage.
+
+  // Pro plan -> 180s/session & 900s/month (180s already used -> 720s remaining).
+  const tPro = new Date(afterTtl.getTime() + 140_000);
+  await updateBoardPlan(db, actor, { planId: "pro" }, tPro);
+  assert.deepEqual((await boardSnapshot(db, actor, tPro)).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 900,
+    usedSec: 180,
+    remainingSec: 720,
+  });
+  const proGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, tPro);
+  assert.equal(proGrant.maxDurationSec, 180);
+  assert.equal(proGrant.monthlyLimitSec, 900);
+  assert.equal(proGrant.remainingSec, 720);
+  assert.equal(verifyLiveTicket(proGrant.ticket, fakeSecret, tPro.getTime())?.dur, 180);
+  await releaseLiveSession(db, proGrant.sessionId, tPro.getTime() + 1000, { actualSeconds: 0 });
+
+  // Premium -> 300s/session & 2700s/month; Apex -> 600s/session & 7200s/month.
+  await updateBoardPlan(db, actor, { planId: "premium" }, tPro);
+  assert.deepEqual((await boardSnapshot(db, actor, tPro)).liveVoicePolicy, {
+    maxDurationSec: 300,
+    monthlyLimitSec: 2700,
+    usedSec: 180,
+    remainingSec: 2520,
+  });
+  const premiumGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, tPro);
+  assert.equal(premiumGrant.maxDurationSec, 300);
+  assert.equal(verifyLiveTicket(premiumGrant.ticket, fakeSecret, tPro.getTime())?.dur, 300);
+  await releaseLiveSession(db, premiumGrant.sessionId, tPro.getTime() + 1000, { actualSeconds: 0 });
+
+  await updateBoardPlan(db, actor, { planId: "apex" }, tPro);
+  assert.deepEqual((await boardSnapshot(db, actor, tPro)).liveVoicePolicy, {
+    maxDurationSec: 600,
+    monthlyLimitSec: 7200,
+    usedSec: 180,
+    remainingSec: 7020,
+  });
+  const apexGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, tPro);
+  assert.equal(apexGrant.maxDurationSec, 600);
+  assert.equal(apexGrant.monthlyLimitSec, 7200);
+  assert.equal(verifyLiveTicket(apexGrant.ticket, fakeSecret, tPro.getTime())?.dur, 600);
+  // Consume 200s on Apex (total 380s used), then downgrade to Free (180s limit) -> over limit (0 remaining), blocked 429.
+  await releaseLiveSession(db, apexGrant.sessionId, tPro.getTime() + 200_000, { actualSeconds: 200 });
+  await updateBoardPlan(db, actor, { planId: "free" }, tPro);
+  assert.deepEqual((await boardSnapshot(db, actor, tPro)).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 380,
+    remainingSec: 0,
+  });
   await assert.rejects(
-    createLiveSession(
-      db,
-      actor,
-      { consent: true },
-      liveEnv,
-      fakeSecret,
-      undefined,
-      undefined,
-      resolveBoardPlan("free", { monthlyAiCallsLimit: 5 }),
-    ),
+    createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, tPro),
     (err: unknown) => err instanceof TaskError && err.status === 429,
   );
-  const [usageAfterRejected] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
-  assert.equal(usageAfterRejected?.usedCount, 4);
 
-  // Pro plan -> 120s max duration & boardSnapshot parity; Premium -> 180s max duration & boardSnapshot parity.
-  await updateBoardPlan(db, actor, { planId: "pro" });
-  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 120, aiCallCost: 2 });
-  const proGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
-  assert.equal(proGrant.maxDurationSec, 120);
-  assert.equal(verifyLiveTicket(proGrant.ticket, fakeSecret)?.dur, 120);
-
-  await updateBoardPlan(db, actor, { planId: "premium" });
-  assert.deepEqual((await boardSnapshot(db, actor)).liveVoicePolicy, { maxDurationSec: 180, aiCallCost: 2 });
-  const premiumGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret);
-  assert.equal(premiumGrant.maxDurationSec, 180);
-  assert.equal(verifyLiveTicket(premiumGrant.ticket, fakeSecret)?.dur, 180);
+  // Next JST month resets cleanly to 0/180 on Free.
+  const nextMonth = new Date("2026-08-31T15:00:00.000Z"); // 2026-09-01 00:00:00 JST
+  assert.deepEqual((await boardSnapshot(db, actor, nextMonth)).liveVoicePolicy, {
+    maxDurationSec: 180,
+    monthlyLimitSec: 180,
+    usedSec: 0,
+    remainingSec: 180,
+  });
+  const sepGrant = await createLiveSession(db, actor, { consent: true }, liveEnv, fakeSecret, undefined, undefined, undefined, nextMonth);
+  assert.equal(sepGrant.maxDurationSec, 180);
 });
 
 test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツール実行・割り込み・上限終了を安全に中継する", async (t) => {
@@ -895,7 +1003,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   );
 
   // Upstream failure returns generic 502 without leaking secrets, keeps ticket non-replayable,
-  // and releases the concurrency lease so a new ticket succeeds immediately.
+  // settles actualSeconds = 0 (refunding 100% of reserved seconds), and releases concurrency lease.
   const failed = await handleLiveWebSocket(makeReq(baseGrant.ticket), env, {
     createDb: () => db,
     now: nowFn,
@@ -908,12 +1016,18 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   const [failedRow] = await db.select().from(liveSession).where(eq(liveSession.id, baseGrant.sessionId));
   assert.ok(failedRow?.consumedAt !== null);
   assert.ok(failedRow?.endedAt !== null);
+  assert.equal(failedRow?.actualSeconds, 0);
+  assert.ok(failedRow?.settledAt !== null);
+  const [liveAfterFail] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterFail?.usedSeconds, 0);
   assert.equal(
     (await handleLiveWebSocket(makeReq(baseGrant.ticket), env, { createDb: () => db, now: nowFn })).status,
     401,
   );
 
-  // Pre-issue two tickets before either connects to verify atomic concurrency serialization.
+  // Upgrade actor to Pro (900s/month, 180s/session) so two pre-issued tickets can coexist while verifying
+  // atomic concurrency serialization (Free's 180s/month full-reserve rejection is verified above).
+  await updateBoardPlan(db, actor, { planId: "pro" }, new Date(clock));
   const grant1 = await issueTicket(actor, { workspace: true });
   const grant2 = await issueTicket();
   const pairClient1 = makeFakeSocket();
@@ -937,9 +1051,9 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   assert.equal(negotiatedHeaders?.["Sec-WebSocket-Protocol"], LIVE_WS_SUBPROTOCOL);
   assert.equal(pairServer1.accepted, true);
   assert.equal(pairServer1.binaryTypeAtAccept, "arraybuffer");
-  // Lease duration in D1 matches the Free plan's 60s signed ticket duration (not 180s).
+  // Lease duration in D1 matches the signed ticket's 180s max duration.
   const [activeRow1] = await db.select().from(liveSession).where(eq(liveSession.id, grant1.sessionId));
-  assert.equal(activeRow1!.leaseUntil! - activeRow1!.consumedAt!, 60_000);
+  assert.equal(activeRow1!.leaseUntil! - activeRow1!.consumedAt!, 180_000);
 
   // Replaying grant1 while active is rejected with 401.
   assert.equal(
@@ -955,7 +1069,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   assert.equal(conflictWs.status, 409);
 
   // Calling createLiveSession while active fails with 409 (even if monthly quota is 0) and does NOT burn quota.
-  const [usageBefore] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  const [liveBeforeConflict] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
   await assert.rejects(
     createLiveSession(
       db,
@@ -965,13 +1079,13 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
       fakeSecret,
       undefined,
       undefined,
-      resolveBoardPlan("free", { monthlyAiCallsLimit: 0 }),
+      resolveBoardPlan("free", { monthlyLiveSecondsLimit: 0 }),
       new Date(clock),
     ),
     (err: unknown) => err instanceof TaskError && err.status === 409,
   );
-  const [usageAfter] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
-  assert.equal(usageAfter?.usedCount, usageBefore?.usedCount);
+  const [liveAfterConflict] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterConflict?.usedSeconds, liveBeforeConflict?.usedSeconds);
 
   // Different user can still connect concurrently (isolation per user).
   const otherGrant = await issueTicket(other);
@@ -1007,9 +1121,13 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   await saveRequest(db, actor, { title: "通話中の追加依頼", requestId: crypto.randomUUID() });
   assert.equal(await lookup(1), 1);
 
-  // Closing session 1 persists telemetry and releases concurrency lease; replaying grant1 still fails 401.
+  // Closing session 1 after 12.5s settles actualSeconds=13 (refunding 167s), persists telemetry, and releases lease.
+  clock += 12_500;
   pairServer1.emitMessage({ type: "close" });
   await pendingFinish1;
+  const [settledRow1] = await db.select().from(liveSession).where(eq(liveSession.id, grant1.sessionId));
+  assert.equal(settledRow1?.actualSeconds, 13);
+  assert.ok(settledRow1?.settledAt !== null);
   const rows = await db.select().from(daily);
   assert.ok(rows.some((r) => r.channel === "live" && r.result === "client_close"));
   assert.equal(
@@ -1032,9 +1150,13 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   assert.equal(upgraded2.status, 101);
   assert.doesNotMatch(JSON.stringify(upstream2.sent[0].setup), /get_selected_tasks|propose_bulk/);
 
-  // Crash recovery: even if session 2 never wrote ended_at, once clock passes its 60s lease_until, a new session succeeds.
+  // Crash recovery: even if session 2 never wrote ended_at, once clock passes its lease_until,
+  // a new session succeeds and session 2 is settled at full reserved_seconds (180s), not double-refunded on late close.
   clock += grant2.maxDurationSec * 1000 + 1;
   const afterLeaseGrant = await issueTicket();
+  const [crashedRow2] = await db.select().from(liveSession).where(eq(liveSession.id, grant2.sessionId));
+  assert.equal(crashedRow2?.actualSeconds, 180);
+  assert.ok(crashedRow2?.settledAt !== null);
   const afterLeaseServer = makeFakeSocket();
   const afterLeaseUpstream = makeFakeSocket();
   let pendingAfterLease: Promise<unknown> | undefined;
@@ -1047,12 +1169,15 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
     ctx: { waitUntil(p) { pendingAfterLease = p; } },
   });
   assert.equal(afterLeaseRes.status, 101);
+  // Late close of crashed session 2 and pre-setup close of afterLeaseGrant (actualSeconds = 0).
   pairServer2.emitMessage({ type: "close" });
   afterLeaseServer.emitMessage({ type: "close" });
   await Promise.all([pendingFinish2, pendingAfterLease]);
-  await releaseLiveSession(db, afterLeaseGrant.sessionId, clock);
+  await releaseLiveSession(db, afterLeaseGrant.sessionId, clock, { actualSeconds: 0 });
+  const [liveAfterCrash] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterCrash?.usedSeconds, 13 + 180);
 
-  // Re-validation at WS upgrade: project archived after ticket issuance -> 404 PROJECT_NOT_FOUND.
+  // Re-validation at WS upgrade: project archived after ticket issuance -> 404 PROJECT_NOT_FOUND & 100% refund.
   const proj = await saveProject(db, actor, { name: "アーカイブ検証PJ", color: "#205bda" });
   const projGrant = await issueTicket(actor, { projectId: proj.id });
   await db.update(project).set({ archivedAt: new Date(clock) }).where(eq(project.id, proj.id));
@@ -1061,8 +1186,10 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
     now: nowFn,
   });
   assert.equal(archivedRes.status, 404);
+  const [liveAfterArchive] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterArchive?.usedSeconds, 193);
 
-  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403 (and refunds full 2-call cost).
+  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403 & 100% refund.
   const restrictGrant = await issueTicket();
   await db.insert(userRestriction).values({
     userId: actor.userId!,
@@ -1075,13 +1202,14 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
     now: nowFn,
   });
   assert.equal(restrictedWs.status, 403);
-  const [usageBeforeRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  const [liveBeforeRestrict] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveBeforeRestrict?.usedSeconds, 193);
   await assert.rejects(
     issueTicket(),
     (err: unknown) => err instanceof TaskError && err.status === 403,
   );
-  const [usageAfterRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
-  assert.equal(usageAfterRestrict?.usedCount, usageBeforeRestrict?.usedCount);
+  const [liveAfterRestrict] = await db.select().from(boardLiveUsage).where(eq(boardLiveUsage.boardId, actor.boardId));
+  assert.equal(liveAfterRestrict?.usedSeconds, 193);
 
   // DB CHECK constraints on live_session guard invariants at the schema level.
   assert.throws(
@@ -1140,14 +1268,30 @@ test("hayate-live.js のオーブ判定・サブプロトコル生成・背景�
     assert.equal(mod.shouldAutoStopLiveOnHidden(inactiveState, true), false);
   }
 
+  assert.equal(mod.formatLiveDurationJp(0), "0秒");
   assert.equal(mod.formatLiveDurationJp(60), "1分");
-  assert.equal(mod.formatLiveDurationJp(120), "2分");
+  assert.equal(mod.formatLiveDurationJp(95), "1分35秒");
   assert.equal(mod.formatLiveDurationJp(180), "3分");
+  assert.equal(mod.formatLiveDurationJp(600), "10分");
   assert.equal(mod.formatLiveDurationJp(45), "45秒");
-  assert.match(mod.formatLiveConfirmDisclosure(null), /最大1分（AI利用枠 2回分消費）/);
-  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 120, aiCallCost: 2 }), /最大2分（AI利用枠 2回分消費）/);
-  assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, aiCallCost: 2 }), /最大3分（AI利用枠 2回分消費）/);
+  assert.match(mod.formatLiveConfirmDisclosure(null), /1回あたり最大3分（今月の残り 3分 \/ 3分）/);
   assert.doesNotMatch(mod.formatLiveConfirmDisclosure(null), /Gemini|Cloudflare/i);
+  assert.match(
+    mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, monthlyLimitSec: 900, remainingSec: 720 }),
+    /1回あたり最大3分（今月の残り 12分 \/ 15分）/,
+  );
+  assert.match(
+    mod.formatLiveConfirmDisclosure({ maxDurationSec: 600, monthlyLimitSec: 7200, remainingSec: 7200 }),
+    /1回あたり最大10分（今月の残り 120分 \/ 120分）/,
+  );
+  assert.match(
+    mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, monthlyLimitSec: 180, remainingSec: 0 }),
+    /今月の利用時間（3分）の上限に達しています/,
+  );
+  assert.match(
+    mod.formatLiveConfirmDisclosure({ maxDurationSec: 600, monthlyLimitSec: null, remainingSec: null }),
+    /1回あたり最大10分・無音30秒で自動終了/,
+  );
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");

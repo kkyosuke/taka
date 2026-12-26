@@ -9,6 +9,7 @@ export {
   releaseDiscount,
   releaseHalfPriceDiscount,
   discountedPriceYen,
+  formatDurationSeconds,
   formatPlanPriceYen,
   hasPlanDiscount,
   isPaidPlanId,
@@ -20,6 +21,7 @@ export {
   planIds,
   planList,
   planUsageStatus,
+  planVisualSpec,
   resolveLiveVoicePolicy,
   resolvePlanId,
   formatStorageBytes,
@@ -82,6 +84,18 @@ export function resolveBoardPlan(
         : definition.limits.monthlyAiCallsLimit,
       "monthly AI calls",
     ),
+    monthlyLiveSecondsLimit: validateLimit(
+      overrides?.monthlyLiveSecondsLimit !== undefined
+        ? overrides.monthlyLiveSecondsLimit
+        : definition.limits.monthlyLiveSecondsLimit,
+      "monthly live seconds",
+    ),
+    liveSessionMaxSeconds: validateLimit(
+      overrides?.liveSessionMaxSeconds !== undefined
+        ? overrides.liveSessionMaxSeconds
+        : definition.limits.liveSessionMaxSeconds,
+      "live session max seconds",
+    ),
     monthlyScheduledTasksLimit: validateLimit(
       overrides?.monthlyScheduledTasksLimit !== undefined
         ? overrides.monthlyScheduledTasksLimit
@@ -93,6 +107,18 @@ export function resolveBoardPlan(
         ? overrides.activeAgentLimit
         : definition.limits.activeAgentLimit,
       "active agent",
+    ),
+    sharedProjectsLimit: validateLimit(
+      overrides?.sharedProjectsLimit !== undefined
+        ? overrides.sharedProjectsLimit
+        : definition.limits.sharedProjectsLimit,
+      "shared projects",
+    ),
+    projectMembersLimit: validateLimit(
+      overrides?.projectMembersLimit !== undefined
+        ? overrides.projectMembersLimit
+        : definition.limits.projectMembersLimit,
+      "project members",
     ),
   });
 }

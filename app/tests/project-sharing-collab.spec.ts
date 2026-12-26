@@ -82,6 +82,7 @@ test("共有プロジェクトの共同編集・Todo返信・スケジュール�
     expect(privTaskRes.status()).toBe(201);
     const privTask = (await privTaskRes.json()) as { id: string };
 
+    expect((await ctxA.request.patch("/api/account/plan", { headers, data: { planId: "pro" } })).status()).toBe(200);
     await joinViaLink(ctxA.request, ctxB.request, sharedProj.id, "editor", headers);
     await joinViaLink(ctxA.request, ctxC.request, sharedProj.id, "admin", headers);
     await joinViaLink(ctxA.request, ctxD.request, sharedProj.id, "viewer", headers);

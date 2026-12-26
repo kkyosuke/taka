@@ -12,6 +12,7 @@ import {
   listInstructionSummary,
   updateInstructions,
 } from "../../src/server/tasks/instructions.ts";
+import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
   boardSnapshot,
@@ -759,4 +760,171 @@ test("共有プロジェクト参加時の主要クエリも task 全件スキ�
     .map((q) => q.plan.join("\n"))
     .join("\n---\n");
   assert.doesNotMatch(plans, /\bSCAN (?:t|task)\b/, plans);
+});
+
+test("共有プロジェクト数・共有メンバー数上限は所有者ボードのプランで判定し、参加側無制限・原子的承諾保護・ダウングレード保護を満たす", async (t) => {
+  const { db, sqlite } = fixture(t);
+  sqlite.exec(`
+    INSERT INTO user(id,name,email,emailVerified) VALUES
+      ('u4','デイブ','dave@example.test',1),
+      ('u5','エリン','erin@example.test',1);
+    INSERT INTO board VALUES('b4','u4',0),('b5','u5',0);
+  `);
+  const userD = { boardId: "b4", userId: "u4" };
+  const userE = { boardId: "b5", userId: "u5" };
+  const now = new Date("2026-07-01T00:00:00.000Z");
+
+  const proj1 = await saveProject(db, ownerA, { name: "共有1号", color: "#205bda" });
+  const proj2 = await saveProject(db, ownerA, { name: "共有2号", color: "#0f766e" });
+
+  // Free initial state: 0/2 members, 0/1 shared projects, canInvite = true.
+  const initialSharing = await getProjectSharing(db, ownerA, proj1.id, now);
+  assert.deepEqual(initialSharing.limits, {
+    planId: "free",
+    planName: "無料",
+    projectMembers: 0,
+    projectMembersLimit: 2,
+    sharedProjects: 0,
+    sharedProjectsLimit: 1,
+    canInvite: true,
+  });
+
+  // Add 2 members (u2 as admin, u3 as editor) -> reaches Free's 2-member & 1-shared-project limits.
+  const invB = await createEmailInvitation(db, ownerA, proj1.id, { email: "bob@example.test", role: "admin" }, { origin: ORIGIN, now });
+  await acceptInviteToken(db, userB, { token: invB.inviteUrl.split("/invite/")[1]! }, { email: "bob@example.test", emailVerified: true }, now);
+  const invC = await createEmailInvitation(db, ownerA, proj1.id, { email: "carol@example.test", role: "editor" }, { origin: ORIGIN, now });
+  await acceptInviteToken(db, userC, { token: invC.inviteUrl.split("/invite/")[1]! }, { email: "carol@example.test", emailVerified: true }, now);
+
+  assert.equal((await boardPlanOverview(db, ownerA.boardId, now)).usage.sharedProjects, 1);
+  const fullSharing = await getProjectSharing(db, ownerA, proj1.id, now);
+  assert.deepEqual(fullSharing.limits, {
+    planId: "free",
+    planName: "無料",
+    projectMembers: 2,
+    projectMembersLimit: 2,
+    sharedProjects: 1,
+    sharedProjectsLimit: 1,
+    canInvite: false,
+  });
+
+  // 3rd member on proj1 (email & link) rejected with 429.
+  await assert.rejects(
+    () => createEmailInvitation(db, ownerA, proj1.id, { email: "dave@example.test", role: "viewer" }, { origin: ORIGIN, now }),
+    (err: unknown) => err instanceof TaskError && err.status === 429 && err.message.includes("2名"),
+  );
+  await assert.rejects(
+    () => createInviteLink(db, ownerA, proj1.id, { role: "viewer" }, { origin: ORIGIN, now }),
+    (err: unknown) => err instanceof TaskError && err.status === 429 && err.message.includes("2名"),
+  );
+
+  // Admin (u2) inviting on ownerA's Free project checks ownerA's board plan, even if u2's own board is Apex!
+  await updateBoardPlan(db, userB, { planId: "apex" }, now);
+  await assert.rejects(
+    () => createEmailInvitation(db, userB, proj1.id, { email: "dave@example.test", role: "viewer" }, { origin: ORIGIN, now }),
+    (err: unknown) => err instanceof TaskError && err.status === 429 && err.message.includes("プロジェクト所有者のプランの共有メンバー上限（2名）"),
+  );
+
+  // 2nd shared project on ownerA's Free board is blocked (email & link) with 429.
+  const proj2Sharing = await getProjectSharing(db, ownerA, proj2.id, now);
+  assert.equal(proj2Sharing.limits.canInvite, false);
+  await assert.rejects(
+    () => createEmailInvitation(db, ownerA, proj2.id, { email: "dave@example.test", role: "editor" }, { origin: ORIGIN, now }),
+    (err: unknown) => err instanceof TaskError && err.status === 429 && err.message.includes("1件"),
+  );
+  await assert.rejects(
+    () => createInviteLink(db, ownerA, proj2.id, { role: "editor" }, { origin: ORIGIN, now }),
+    (err: unknown) => err instanceof TaskError && err.status === 429 && err.message.includes("1件"),
+  );
+
+  // Invitee plan independence: Free user u4 can join multiple projects owned by other boards without restriction.
+  const b2p1 = await saveProject(db, userB, { name: "ApexPJ-1", color: "#205bda" });
+  const b2p2 = await saveProject(db, userB, { name: "ApexPJ-2", color: "#0f766e" });
+  const b3p1 = await saveProject(db, userC, { name: "FreePJ-C", color: "#b45309" });
+  for (const [ownerActor, targetProj] of [[userB, b2p1], [userB, b2p2], [userC, b3p1]] as const) {
+    const l = await createInviteLink(db, ownerActor, targetProj.id, { role: "editor" }, { origin: ORIGIN, now });
+    await acceptInviteToken(db, userD, { token: l.url.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now);
+  }
+  assert.equal((await listProjects(db, userD)).length, 3);
+
+  // Atomic acceptance guard: invites issued while ownerA is Pro cannot be accepted after downgrade to Free,
+  // and neither accepted_at nor use_count is consumed when rejected with 429.
+  await updateBoardPlan(db, ownerA, { planId: "pro" }, now);
+  const proEmailInv1 = await createEmailInvitation(db, ownerA, proj1.id, { email: "dave@example.test", role: "viewer" }, { origin: ORIGIN, now });
+  const proLink1 = await createInviteLink(db, ownerA, proj1.id, { role: "viewer", maxUses: 3 }, { origin: ORIGIN, now });
+  const proEmailInv2 = await createEmailInvitation(db, ownerA, proj2.id, { email: "dave@example.test", role: "editor" }, { origin: ORIGIN, now });
+
+  await updateBoardPlan(db, ownerA, { planId: "free" }, now);
+  await assert.rejects(
+    () => acceptInviteToken(db, userD, { token: proEmailInv1.inviteUrl.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+  await assert.rejects(
+    () => acceptInviteToken(db, userE, { token: proLink1.url.split("/invite/")[1]! }, { email: "erin@example.test", emailVerified: true }, now),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+  await assert.rejects(
+    () => acceptInviteToken(db, userD, { token: proEmailInv2.inviteUrl.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+  const inv1Row = sqlite.prepare("SELECT accepted_at FROM project_invitation WHERE id = ?").get(proEmailInv1.id) as { accepted_at: number | null };
+  const inv2Row = sqlite.prepare("SELECT accepted_at FROM project_invitation WHERE id = ?").get(proEmailInv2.id) as { accepted_at: number | null };
+  const link1Row = sqlite.prepare("SELECT use_count FROM project_invite_link WHERE id = ?").get(proLink1.id) as { use_count: number };
+  assert.equal(inv1Row.accepted_at, null);
+  assert.equal(inv2Row.accepted_at, null);
+  assert.equal(link1Row.use_count, 0);
+
+  // Downgrade protection: upgrade to Pro, grow to 3 members on proj1 & 2 shared projects, then downgrade to Free.
+  await updateBoardPlan(db, ownerA, { planId: "pro" }, now);
+  await acceptInviteToken(db, userD, { token: proEmailInv1.inviteUrl.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now);
+  await acceptInviteToken(db, userD, { token: proEmailInv2.inviteUrl.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now);
+  assert.equal((await boardPlanOverview(db, ownerA.boardId, now)).usage.sharedProjects, 2);
+
+  await updateBoardPlan(db, ownerA, { planId: "free" }, now);
+  // Existing shared projects remain readable/editable; role change, removal, and leaving remain allowed.
+  const createdOnOverLimit = await saveRequest(db, userD, { title: "ダウングレード後でも作業可能", projectId: proj2.id, requestId: crypto.randomUUID() });
+  assert.ok(createdOnOverLimit.id);
+  await updateMemberRole(db, ownerA, proj1.id, "u3", { role: "viewer" }, now);
+  await removeMember(db, ownerA, proj1.id, "u4", now); // proj1: 3 -> 2
+  await removeMember(db, ownerA, proj1.id, "u2", now); // proj1: 2 -> 1
+  await leaveProject(db, userD, proj2.id, now); // proj2: 1 -> 0 (sharedProjects: 2 -> 1)
+  assert.equal((await boardPlanOverview(db, ownerA.boardId, now)).usage.sharedProjects, 1);
+
+  // Back below Free limits (1/2 members on proj1, 1/1 shared project) -> concurrent email acceptance race on the last slot!
+  const raceEmailD = await createEmailInvitation(db, ownerA, proj1.id, { email: "dave@example.test", role: "viewer" }, { origin: ORIGIN, now });
+  const raceEmailE = await createEmailInvitation(db, ownerA, proj1.id, { email: "erin@example.test", role: "viewer" }, { origin: ORIGIN, now });
+  const emailRace = await Promise.allSettled([
+    acceptInviteToken(db, userD, { token: raceEmailD.inviteUrl.split("/invite/")[1]! }, { email: "dave@example.test", emailVerified: true }, now),
+    acceptInviteToken(db, userE, { token: raceEmailE.inviteUrl.split("/invite/")[1]! }, { email: "erin@example.test", emailVerified: true }, now),
+  ]);
+  assert.equal(emailRace.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(emailRace.filter((r) => r.status === "rejected" && (r.reason as { status?: number })?.status === 429).length, 1);
+  assert.equal((await getProjectSharing(db, ownerA, proj1.id, now)).limits.projectMembers, 2);
+
+  // Drop back to 1/2 members and run concurrent multi-use invite link acceptance race on the last slot!
+  const winnerUserId = emailRace[0]!.status === "fulfilled" ? "u4" : "u5";
+  await removeMember(db, ownerA, proj1.id, winnerUserId, now);
+  const raceLink = await createInviteLink(db, ownerA, proj1.id, { role: "viewer", maxUses: 5 }, { origin: ORIGIN, now });
+  const raceLinkToken = raceLink.url.split("/invite/")[1]!;
+  const linkRace = await Promise.allSettled([
+    acceptInviteToken(db, userD, { token: raceLinkToken }, { email: "dave@example.test", emailVerified: true }, now),
+    acceptInviteToken(db, userE, { token: raceLinkToken }, { email: "erin@example.test", emailVerified: true }, now),
+  ]);
+  assert.equal(linkRace.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(linkRace.filter((r) => r.status === "rejected" && (r.reason as { status?: number })?.status === 429).length, 1);
+  assert.equal((await getProjectSharing(db, ownerA, proj1.id, now)).limits.projectMembers, 2);
+  const raceLinkRow = sqlite.prepare("SELECT use_count FROM project_invite_link WHERE id = ?").get(raceLink.id) as { use_count: number };
+  assert.equal(raceLinkRow.use_count, 1);
+
+  // Apex plan exposes unlimited shared projects (null) and 50 members/project.
+  await updateBoardPlan(db, ownerA, { planId: "apex" }, now);
+  const apexLimits = (await getProjectSharing(db, ownerA, proj2.id, now)).limits;
+  assert.deepEqual(apexLimits, {
+    planId: "apex",
+    planName: "Apex",
+    projectMembers: 0,
+    projectMembersLimit: 50,
+    sharedProjects: 1,
+    sharedProjectsLimit: null,
+    canInvite: true,
+  });
 });

@@ -17,15 +17,33 @@ function shouldAutoStopLiveOnHidden(state, hidden) {
 }
 
 function formatLiveDurationJp(seconds) {
-  const safe = Math.max(1, Math.round(Number(seconds) || 60));
-  if (safe % 60 === 0) return `${safe / 60}分`;
-  return `${safe}秒`;
+  const num = Number(seconds);
+  if (!Number.isFinite(num) || num <= 0) return "0秒";
+  const safe = Math.max(1, Math.round(num));
+  const minutes = Math.floor(safe / 60);
+  const rem = safe % 60;
+  if (rem === 0) return `${minutes}分`;
+  if (minutes === 0) return `${rem}秒`;
+  return `${minutes}分${rem}秒`;
 }
 
 function formatLiveConfirmDisclosure(policy) {
-  const maxSec = Number(policy?.maxDurationSec) || 60;
-  const cost = Number(policy?.aiCallCost) || 2;
-  return `マイク音声と必要なタスク情報を相棒 AI とのリアルタイム音声会話のために送信します。1回あたり最大${formatLiveDurationJp(maxSec)}（AI利用枠 ${cost}回分消費）・無音30秒で自動終了します。`;
+  const intro = "マイク音声と必要なタスク情報を相棒 AI とのリアルタイム音声会話のために送信します。";
+  const maxSec = Number(policy?.maxDurationSec) || 180;
+  const hasMonthly = policy && policy.monthlyLimitSec !== undefined;
+  const monthlyLimitSec = hasMonthly
+    ? (policy.monthlyLimitSec === null ? null : Math.max(0, Math.floor(Number(policy.monthlyLimitSec) || 0)))
+    : 180;
+  if (monthlyLimitSec === null) {
+    return `${intro}1回あたり最大${formatLiveDurationJp(maxSec)}・無音30秒で自動終了します。`;
+  }
+  const remainingSec = typeof policy?.remainingSec === "number"
+    ? Math.max(0, Math.floor(policy.remainingSec))
+    : monthlyLimitSec;
+  if (remainingSec === 0) {
+    return `${intro}今月の利用時間（${formatLiveDurationJp(monthlyLimitSec)}）の上限に達しています。プラン画面からプランを変更すると利用時間を増やせます。`;
+  }
+  return `${intro}1回あたり最大${formatLiveDurationJp(maxSec)}（今月の残り ${formatLiveDurationJp(remainingSec)} / ${formatLiveDurationJp(monthlyLimitSec)}）・無音30秒で自動終了します。`;
 }
 
 function resolveOrbHoldAction(options) {
@@ -163,7 +181,7 @@ function createHayateLiveController({
   let muted = false;
   let isReady = false;
   let sessionId = "";
-  let voicePolicy = { maxDurationSec: 60, aiCallCost: 2 };
+  let voicePolicy = { maxDurationSec: 180, monthlyLimitSec: 180, remainingSec: 180 };
   let maxDurationSec = voicePolicy.maxDurationSec;
   let elapsedSec = 0;
   let clockTimer = null;
@@ -357,6 +375,10 @@ function createHayateLiveController({
       ? `${companion.name} · ${currentVoiceLabel} (${currentVoicePreset})`
       : companion.name;
     if (state === "confirm") {
+      const exhausted =
+        voicePolicy.monthlyLimitSec !== null &&
+        typeof voicePolicy.remainingSec === "number" &&
+        voicePolicy.remainingSec <= 0;
       stage.innerHTML = `<div class="hayate-live-card hayate-live-confirm">
         <div class="hayate-live-top">
           <span class="hayate-live-voice-pill"></span>
@@ -367,12 +389,15 @@ function createHayateLiveController({
           <button type="button" class="hayate-live-primary" data-live-start>音声会話を開始</button>
           <button type="button" class="hayate-live-secondary" data-live-cancel>文字入力に戻る</button>
         </div>
+        ${exhausted ? '<a href="#plan" class="hayate-live-plan-link">プランを確認する</a>' : ""}
         ${onFallbackPtt ? '<button type="button" class="hayate-live-link" data-live-ptt>音声テキスト入力を使う</button>' : ""}
       </div>`;
       stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
       stage.querySelector(".hayate-live-disclosure").textContent = formatLiveConfirmDisclosure(voicePolicy);
       stage.querySelector("[data-live-start]").onclick = () => void start();
       stage.querySelector("[data-live-cancel]").onclick = () => stop();
+      const confirmPlanLink = stage.querySelector(".hayate-live-plan-link");
+      if (confirmPlanLink) confirmPlanLink.onclick = () => dialog.close();
       const pttBtn = stage.querySelector("[data-live-ptt]");
       if (pttBtn) {
         pttBtn.onclick = () => {
@@ -725,14 +750,26 @@ function createHayateLiveController({
     });
   }
 
+  function normalizePolicy(raw) {
+    const maxSec = Number(raw?.maxDurationSec) || 180;
+    const monthlyLimitSec =
+      raw && raw.monthlyLimitSec !== undefined
+        ? (raw.monthlyLimitSec === null ? null : Math.max(0, Math.floor(Number(raw.monthlyLimitSec) || 0)))
+        : 180;
+    const remainingSec =
+      monthlyLimitSec === null
+        ? null
+        : typeof raw?.remainingSec === "number"
+          ? Math.max(0, Math.floor(raw.remainingSec))
+          : monthlyLimitSec;
+    return { maxDurationSec: maxSec, monthlyLimitSec, remainingSec };
+  }
+
   function open({ skipConfirm = false } = {}) {
     if (state !== "idle") return;
     const overviewPolicy = typeof liveBoard !== "undefined" ? liveBoard.overview?.()?.liveVoicePolicy : null;
     if (overviewPolicy?.maxDurationSec) {
-      voicePolicy = {
-        maxDurationSec: Number(overviewPolicy.maxDurationSec) || 60,
-        aiCallCost: Number(overviewPolicy.aiCallCost) || 2,
-      };
+      voicePolicy = normalizePolicy(overviewPolicy);
       maxDurationSec = voicePolicy.maxDurationSec;
     }
     if (skipConfirm || hasLiveVoiceConsent()) {
@@ -746,13 +783,9 @@ function createHayateLiveController({
       void Promise.resolve(getBoard?.())
         .then((boardData) => {
           if (state !== "confirm" || !boardData?.liveVoicePolicy?.maxDurationSec) return;
-          voicePolicy = {
-            maxDurationSec: Number(boardData.liveVoicePolicy.maxDurationSec) || 60,
-            aiCallCost: Number(boardData.liveVoicePolicy.aiCallCost) || 2,
-          };
+          voicePolicy = normalizePolicy(boardData.liveVoicePolicy);
           maxDurationSec = voicePolicy.maxDurationSec;
-          const disclosure = stage.querySelector(".hayate-live-disclosure");
-          if (disclosure) disclosure.textContent = formatLiveConfirmDisclosure(voicePolicy);
+          render();
         })
         .catch(() => {});
     }

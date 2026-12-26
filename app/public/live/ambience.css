@@ -576,9 +576,18 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   background:linear-gradient(135deg, #6ee7b7, #38bdf8, #c084fc);
   clip-path:polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
 }
+:is(.todo-confetti, .todo-react-burst) i.apex-star {
+  width:17px; height:17px; border-radius:0;
+  background:linear-gradient(135deg, #fde047, #fb923c, #f472b6, #a78bfa);
+  clip-path:polygon(50% 0, 64% 34%, 100% 50%, 64% 66%, 50% 100%, 36% 66%, 0 50%, 36% 34%);
+}
 .todo-confetti i.feather {
   width:13px; height:7px; border-radius:9999px 0 9999px 0;
   background:linear-gradient(120deg, #fff, #93c5fd);
+}
+.todo-confetti i.apex-feather {
+  width:15px; height:8px; border-radius:9999px 0 9999px 0;
+  background:linear-gradient(120deg, #fef08a, #f9a8d4, #c4b5fd);
 }
 .todo-react-burst i.bubble {
   width:11px; height:11px; border-radius:50%;
@@ -594,6 +603,11 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   width:52px; height:52px; border-radius:50%; background:transparent;
   border:2.5px solid #6ee7b7;
   box-shadow:0 0 16px #a78bfacc, inset 0 0 10px #38bdf899;
+}
+:is(.todo-confetti, .todo-react-burst) i:is(.celebrate-apex-ring, .react-apex-ring) {
+  width:56px; height:56px; border-radius:50%; background:transparent;
+  border:2.5px solid #fde047;
+  box-shadow:0 0 18px #f59e0bcc, 0 0 10px #ec4899b3, inset 0 0 12px #a78bfa99;
 }
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
   body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; will-change:transform; }

@@ -140,6 +140,8 @@ export function buildLiveSystemInstruction(
 export type LiveSessionSummary = Readonly<{
   outcome: string;
   elapsedMs: number;
+  connectedMs: number;
+  setupDone: boolean;
   usage?: { input: number; output: number };
 }>;
 
@@ -198,8 +200,11 @@ function safeSend(socket: LiveSocket, payload: unknown): boolean {
 
 function formatLiveDurationLabel(seconds: number): string {
   const safe = Math.max(1, Math.round(seconds));
-  if (safe % 60 === 0) return `${safe / 60}分`;
-  return `${safe}秒`;
+  const minutes = Math.floor(safe / 60);
+  const rem = safe % 60;
+  if (rem === 0) return `${minutes}分`;
+  if (minutes === 0) return `${rem}秒`;
+  return `${minutes}分${rem}秒`;
 }
 
 export function bridgeLiveSession(options: BridgeLiveOptions) {
@@ -231,6 +236,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
 
   const companion = catalog.resolve(ticket.cid);
   const startedAt = now();
+  let setupDoneAt: number | undefined;
   let closed = false;
   let setupDone = false;
   let hasDialogueActivity = false;
@@ -271,9 +277,12 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     } catch {
       /* Ignore close error on already-closed client socket. */
     }
+    const finishedAt = now();
     void onFinish?.({
       outcome,
-      elapsedMs: Math.max(0, now() - startedAt),
+      elapsedMs: Math.max(0, finishedAt - startedAt),
+      connectedMs: setupDone && setupDoneAt !== undefined ? Math.max(0, finishedAt - setupDoneAt) : 0,
+      setupDone,
       ...(latestUsage ? { usage: latestUsage } : {}),
     });
   };
@@ -356,6 +365,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
 
     if (parsed.kind === "setupComplete" && !setupDone) {
       setupDone = true;
+      setupDoneAt = now();
       clearTimeout(setupTimer);
       setupTimer = undefined;
       armIdleTimer(initialIdleTimeoutMs);
@@ -871,8 +881,11 @@ export async function handleLiveWebSocket(
       maxDurationMs,
       now,
       onFinish: (summary) => {
+        const actualSeconds = summary.setupDone
+          ? Math.max(1, Math.ceil(summary.connectedMs / 1000))
+          : 0;
         const finish = Promise.allSettled([
-          releaseLiveSession(db, ticket.sid, now()),
+          releaseLiveSession(db, ticket.sid, now(), { actualSeconds }),
           sampleServer(db, {
             channel: "live",
             result: summary.outcome,
@@ -888,7 +901,7 @@ export async function handleLiveWebSocket(
     return response;
   } finally {
     if (!handedOff) {
-      await releaseLiveSession(db, ticket.sid, now()).catch(() => {});
+      await releaseLiveSession(db, ticket.sid, now(), { actualSeconds: 0 }).catch(() => {});
     }
   }
 }

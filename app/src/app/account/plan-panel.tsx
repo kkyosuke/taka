@@ -12,6 +12,7 @@ import {
   type BillingPortalFlow,
 } from "@/shared/billing";
 import {
+  formatDurationSeconds,
   formatPlanPriceYen,
   formatStorageBytes,
   hasPlanDiscount,
@@ -24,6 +25,7 @@ import {
   introMonths,
   releaseDiscount,
   planUsageStatus,
+  planVisualSpec,
   supportsInstructionLearning,
   type PlanDiscount,
   type PlanId,
@@ -41,9 +43,12 @@ export type PlanUsageData = Readonly<{
   attachmentStorageBytes: number;
   monthlyAiCalls: number;
   monthlyAiCallsMonth: string;
+  monthlyLiveSeconds?: number;
+  monthlyLiveSecondsMonth?: string;
   monthlyScheduledTasks: number;
   monthlyScheduledTasksMonth: string;
   activeAgents: number;
+  sharedProjects?: number;
 }>;
 
 export type PlanBillingMode = BillingMode;
@@ -128,9 +133,24 @@ export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
   const { usage } = plan;
   const nextId = nextUpgradePlanId(plan.id);
   const nextLimits = nextId ? planCatalog[nextId].limits : null;
+  const fallbackLimits = planCatalog[plan.id].limits;
+
+  const liveSecondsUsed = usage.monthlyLiveSeconds ?? 0;
+  const liveSecondsMonth = usage.monthlyLiveSecondsMonth ?? usage.monthlyAiCallsMonth;
+  const liveSecondsLimit =
+    plan.monthlyLiveSecondsLimit !== undefined
+      ? plan.monthlyLiveSecondsLimit
+      : fallbackLimits.monthlyLiveSecondsLimit;
+  const sharedProjectsUsed = usage.sharedProjects ?? 0;
+  const sharedProjectsLimit =
+    plan.sharedProjectsLimit !== undefined
+      ? plan.sharedProjectsLimit
+      : fallbackLimits.sharedProjectsLimit;
 
   const ai = planUsageStatus(usage.monthlyAiCalls, plan.monthlyAiCallsLimit);
+  const live = planUsageStatus(liveSecondsUsed, liveSecondsLimit);
   const agents = planUsageStatus(usage.activeAgents, plan.activeAgentLimit);
+  const shared = planUsageStatus(sharedProjectsUsed, sharedProjectsLimit);
   const scheduled = planUsageStatus(
     usage.monthlyScheduledTasks,
     plan.monthlyScheduledTasksLimit,
@@ -150,6 +170,17 @@ export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
     }
     if (status.remaining === 0) return `上限到達（残り 0 ${unit}）`;
     return `上限まであと ${status.remaining.toLocaleString("ja-JP")} ${unit}`;
+  }
+
+  function durationRemaining(
+    status: ReturnType<typeof planUsageStatus>,
+  ): string {
+    if (status.remaining === null) return "上限なし";
+    if (status.overBy > 0) {
+      return `${formatDurationSeconds(status.overBy)}超過中`;
+    }
+    if (status.remaining === 0) return "上限到達（残り 0 秒）";
+    return `上限まで残り ${formatDurationSeconds(status.remaining)}`;
   }
 
   function storageRemaining(
@@ -179,6 +210,20 @@ export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
       state: ai.state,
     },
     {
+      key: "monthlyLiveSecondsLimit",
+      label: `リアルタイム音声会話（${liveSecondsMonth}）`,
+      shortLabel: "リアルタイム音声会話",
+      usedText: formatDurationSeconds(liveSecondsUsed),
+      limitText: formatDurationSeconds(liveSecondsLimit),
+      nextLimitText: nextLimits
+        ? formatDurationSeconds(nextLimits.monthlyLiveSecondsLimit)
+        : null,
+      remainingText: durationRemaining(live),
+      percent: live.percent,
+      unlimited: liveSecondsLimit === null,
+      state: live.state,
+    },
+    {
       key: "activeAgentLimit",
       label: "有効な AI エージェント",
       shortLabel: "AI エージェント",
@@ -191,6 +236,20 @@ export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
       percent: agents.percent,
       unlimited: plan.activeAgentLimit === null,
       state: agents.state,
+    },
+    {
+      key: "sharedProjectsLimit",
+      label: "共有中のプロジェクト",
+      shortLabel: "共有プロジェクト",
+      usedText: `${sharedProjectsUsed.toLocaleString("ja-JP")} 件`,
+      limitText: formatCountLimit(sharedProjectsLimit, "件"),
+      nextLimitText: nextLimits
+        ? formatCountLimit(nextLimits.sharedProjectsLimit, "件")
+        : null,
+      remainingText: countRemaining(shared, "件"),
+      percent: shared.percent,
+      unlimited: sharedProjectsLimit === null,
+      state: shared.state,
     },
     {
       key: "monthlyScheduledTasksLimit",
@@ -598,10 +657,15 @@ export default function BoardPlanPanel({
     ) ||
       isOverLimit(usage.monthlyAiCalls, targetLimits.monthlyAiCallsLimit) ||
       isOverLimit(
+        usage.monthlyLiveSeconds ?? 0,
+        targetLimits.monthlyLiveSecondsLimit,
+      ) ||
+      isOverLimit(
         usage.monthlyScheduledTasks,
         targetLimits.monthlyScheduledTasksLimit,
       ) ||
-      isOverLimit(usage.activeAgents, targetLimits.activeAgentLimit));
+      isOverLimit(usage.activeAgents, targetLimits.activeAgentLimit) ||
+      isOverLimit(usage.sharedProjects ?? 0, targetLimits.sharedProjectsLimit));
 
   const freeLimits = planCatalog.free.limits;
   const exceedsFreeLimits =
@@ -611,10 +675,15 @@ export default function BoardPlanPanel({
     ) ||
     isOverLimit(usage.monthlyAiCalls, freeLimits.monthlyAiCallsLimit) ||
     isOverLimit(
+      usage.monthlyLiveSeconds ?? 0,
+      freeLimits.monthlyLiveSecondsLimit,
+    ) ||
+    isOverLimit(
       usage.monthlyScheduledTasks,
       freeLimits.monthlyScheduledTasksLimit,
     ) ||
-    isOverLimit(usage.activeAgents, freeLimits.activeAgentLimit);
+    isOverLimit(usage.activeAgents, freeLimits.activeAgentLimit) ||
+    isOverLimit(usage.sharedProjects ?? 0, freeLimits.sharedProjectsLimit);
 
   const actionBusy = busy || saving || portalOpening || syncing;
   const anyDialogOpen = dialogOpen || cancelDialogOpen || Boolean(activeInvoice);
@@ -1052,7 +1121,7 @@ export default function BoardPlanPanel({
         )}
         {showUsageStats && (
           <p className="plan-reset-note">
-            相棒 AI と定期タスクの自動作成数は毎月1日 0:00（日本時間）にリセットされます。
+            相棒 AI・リアルタイム音声会話・定期タスクの自動作成数は毎月1日 0:00（日本時間）にリセットされます。
           </p>
         )}
         {isPastDue && (
@@ -1102,7 +1171,7 @@ export default function BoardPlanPanel({
                 : "新規追加を行うには不要な項目を整理してください。有料プランのお申し込みは現在準備中です。"
               : hasCurrentOverage
                 ? `既存データは引き続き閲覧・削除できますが、上限未満になるまで新規追加できません。${nextPlan.name} プランにアップグレードすると上限を拡張できます。`
-                : `このまま新規追加や自動作成、相棒 AI の利用を続けるには、${nextPlan.name} プランにアップグレードしてください。`}
+                : `このまま新規追加や自動作成、相棒 AI・音声会話の利用を続けるには、${nextPlan.name} プランにアップグレードしてください。`}
           </p>
           <ul className="plan-upgrade-items">
             {reachedOrOver.map((item) => (
@@ -1260,7 +1329,7 @@ export default function BoardPlanPanel({
                           ? "上限超過中の項目があります"
                           : reachedOrOver.length > 0
                             ? "上限到達の項目があります"
-                            : "相棒 AI・エージェント・定期タスク・容量を確認"}
+                            : "相棒 AI・音声会話・エージェント・共有・容量を確認"}
                       </small>
                     </div>
                     <svg
@@ -1500,11 +1569,30 @@ export default function BoardPlanPanel({
                             回／月
                           </li>
                           <li>
+                            音声会話{" "}
+                            {formatDurationSeconds(
+                              option.limits.monthlyLiveSecondsLimit,
+                            )}
+                            ／月（1回最大{" "}
+                            {formatDurationSeconds(
+                              option.limits.liveSessionMaxSeconds,
+                            )}
+                            ）
+                          </li>
+                          <li>
+                            共有プロジェクト{" "}
+                            {option.limits.sharedProjectsLimit === null
+                              ? "無制限"
+                              : `${option.limits.sharedProjectsLimit}件`}
+                            （1件あたり{option.limits.projectMembersLimit}名まで）
+                          </li>
+                          <li>
                             保存容量{" "}
                             {formatStorageBytes(
                               option.limits.attachmentStorageLimitBytes,
                             )}
                           </li>
+                          <li>プラン演出 {planVisualSpec(option.id)}</li>
                           {supportsInstructionLearning(option.id) && (
                             <li>修正依頼からのAIへの指示 自動学習</li>
                           )}

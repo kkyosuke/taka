@@ -57,6 +57,21 @@ test("プロジェクト詳細の3タブ構成とインライン共有パネル�
     /& #project-detail\s*\{\s*--tint:var\(--header-shortcut-tint\);\s*color-scheme:dark;\s*\}/,
     "夜空ダークモードで #project-detail の --tint と color-scheme が暗色トークンへ切り替わること",
   );
+  assert.match(
+    settingsJs,
+    /data-share-quota/,
+    "共有パネルに共有メンバー数・共有プロジェクト数の利用枠表示があること",
+  );
+  assert.match(
+    settingsJs,
+    /s-share-limit-banner/,
+    "共有上限到達時の案内バナーとプラン画面導線があること",
+  );
+  assert.match(
+    boardCss,
+    /^\.s-share-quota \{[\s\S]*?^\.s-share-limit-banner \{/m,
+    "共有利用枠と上限バナーのスタイル定義が board.css にあること",
+  );
 });
 
 test("招待承諾フォームはクライアントハイドレーション完了まで参加ボタンを無効化し早期クリック取りこぼしを防ぐ", () => {

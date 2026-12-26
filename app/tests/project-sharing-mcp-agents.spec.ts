@@ -161,6 +161,7 @@ test("共有プロジェクトでのメンバー AI (MCP / Bearer) の権限・�
       ).status(),
     ).toBe(200);
 
+    expect((await ctxOwner.request.patch("/api/account/plan", { headers, data: { planId: "pro" } })).status()).toBe(200);
     await joinViaLink(ctxOwner.request, ctxEditor.request, sharedProj.id, "editor", headers);
     await joinViaLink(ctxOwner.request, ctxAdmin.request, sharedProj.id, "admin", headers);
     await joinViaLink(ctxOwner.request, ctxViewer.request, sharedProj.id, "viewer", headers);

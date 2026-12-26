@@ -2994,9 +2994,9 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 .profile-plan-badge { display:none; }
 .profile-avatar-frame { position:relative; display:grid; place-items:center; flex:none; isolation:isolate; }
 
-/* Aurora plan badge ring for Pro and Premium accounts.
+/* Aurora plan badge ring for Pro, Premium, and Apex accounts.
    Keeps #profile at exact 44x44 and leaves ::after free for the release dot. */
-body[data-authenticated]:is([data-plan="pro"], [data-plan="premium"]) {
+body[data-authenticated]:is([data-plan="pro"], [data-plan="premium"], [data-plan="apex"]) {
   & #profile,
   & #account-controls .account-avatar {
     position:relative;
@@ -3096,12 +3096,30 @@ body[data-authenticated][data-plan="premium"] {
     clip-path:polygon(8% 84%, 14% 24%, 38% 52%, 50% 12%, 62% 52%, 86% 24%, 92% 84%);
   }
 }
+body[data-authenticated][data-plan="apex"] {
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    background:conic-gradient(from 0deg, #fde047, #fb923c, #f472b6, #a78bfa, #38bdf8, #34d399, #fde047);
+    box-shadow:0 0 16px #f59e0b80, 0 0 8px #a78bfa7a;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge {
+    background:linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6);
+    box-shadow:0 1px 7px #d9770680;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge::before {
+    width:10px;
+    height:10px;
+    clip-path:polygon(50% 4%, 72% 38%, 98% 28%, 82% 76%, 50% 96%, 18% 76%, 2% 28%, 28% 38%);
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   body[data-authenticated][data-plan="pro"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     animation:profile-aurora-spin 12s linear infinite;
   }
   body[data-authenticated][data-plan="premium"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     animation:profile-aurora-spin 6.5s linear infinite;
+  }
+  body[data-authenticated][data-plan="apex"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    animation:profile-aurora-spin 4.8s linear infinite;
   }
   body[data-authenticated]:has(dialog[open]) #profile::before {
     animation-play-state:paused;
@@ -3966,6 +3984,29 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   margin: 0;
   font-size: 14px;
 }
+.s-share-quota {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.s-share-limit-banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #f5d0a9;
+  background: #fff8eb;
+  color: #8a4b08;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.s-share-limit-banner a {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .s-share-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4140,6 +4181,21 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   }
   body:has(#mobile-sky[data-light=night]) .project-pref-detail-link:hover {
     background: rgba(163, 200, 255, 0.14);
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-role-line,
+  body:has(#mobile-sky[data-light=night]) .s-share-quota {
+    color: #b7c9e6;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-limit-banner {
+    background: #332515;
+    border-color: #7c5628;
+    color: #ffe2b3;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-limit-banner a {
+    color: #93c5fd;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-skeleton-block {
+    background: #1a2d4c;
   }
   body:has(#mobile-sky[data-light=night]) .project-detail-tabs,
   body:has(#mobile-sky[data-light=night]) .s-share-tabs {

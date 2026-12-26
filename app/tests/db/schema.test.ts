@@ -69,7 +69,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -877,7 +877,7 @@ test("D1 の認証済みボードは同じデータを1往復で取得する", a
   assert.equal(agent?.recentlyActive, true);
   assert.ok(Array.isArray(snap.schedules));
   assert.ok(Array.isArray(snap.todoNotices));
-  assert.deepEqual(snap.liveVoicePolicy, { maxDurationSec: 60, aiCallCost: 2 });
+  assert.deepEqual(snap.liveVoicePolicy, { maxDurationSec: 180, monthlyLimitSec: 180, usedSec: 0, remainingSec: 180 });
   assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 12, batches: [12] });
 
   const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
@@ -2443,3 +2443,38 @@ test("D1 のバッチ化により主要読取・詳細・コンテキスト・�
   assert.equal(meter.stats().calls, 4);
 });
 
+test("D1 0079 は既存の live_session 行を引き継ぎつつ board_live_usage と精算カラムの制約・インデックスを追加する", async () => {
+  const binding = await mf.getD1Database("LIVE_QUOTA_UPGRADE");
+  await migrate(binding, 0, 78);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','live-upgrade@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO live_session(id,user_id,board_id,expires_at,created_at) VALUES('legacy-ls','u','b',2000,1000)");
+  await migrate(binding, 79, Infinity);
+
+  const legacy = await binding
+    .prepare("SELECT id, usage_month, reserved_seconds, actual_seconds, settled_at FROM live_session WHERE id='legacy-ls'")
+    .first<{ id: string; usage_month: string | null; reserved_seconds: number | null; actual_seconds: number | null; settled_at: number | null }>();
+  assert.deepEqual(legacy, {
+    id: "legacy-ls",
+    usage_month: null,
+    reserved_seconds: null,
+    actual_seconds: null,
+    settled_at: null,
+  });
+
+  // CHECK constraints reject invalid months, negative seconds, and non-positive reservations.
+  await assert.rejects(exec("INSERT INTO board_live_usage(board_id,month,used_seconds,updated_at) VALUES('b','2026-13',10,1)"));
+  await assert.rejects(exec("INSERT INTO board_live_usage(board_id,month,used_seconds,updated_at) VALUES('b','2026-06',-1,1)"));
+  await assert.rejects(exec("INSERT INTO live_session(id,user_id,board_id,expires_at,created_at,usage_month) VALUES('bad-m','u','b',2000,1000,'2026-00')"));
+  await assert.rejects(exec("INSERT INTO live_session(id,user_id,board_id,expires_at,created_at,reserved_seconds) VALUES('bad-r','u','b',2000,1000,-1)"));
+  await assert.rejects(exec("INSERT INTO live_session(id,user_id,board_id,expires_at,created_at,actual_seconds) VALUES('bad-a','u','b',2000,1000,-1)"));
+  await assert.rejects(exec("INSERT INTO live_session(id,user_id,board_id,expires_at,created_at,settled_at) VALUES('bad-s','u','b',2000,1000,-1)"));
+
+  // Valid board_live_usage row succeeds and is returned by boardPlanOverview.
+  await exec("INSERT INTO board_live_usage(board_id,month,used_seconds,updated_at) VALUES('b','2026-08',95,1000)");
+  const store = createAppDatabase(binding);
+  const overview = await boardPlanOverview(store, "b", new Date("2026-08-10T03:00:00Z"));
+  assert.equal(overview.usage.monthlyLiveSeconds, 95);
+  assert.equal(overview.usage.monthlyLiveSecondsMonth, "2026-08");
+});

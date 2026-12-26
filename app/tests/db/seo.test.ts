@@ -200,6 +200,26 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
       ),
       `${id} card missing monthlyAiCallsLimit`,
     );
+    const liveMinutes = plan.limits.monthlyLiveSecondsLimit === null
+      ? "無制限"
+      : `${Math.round(plan.limits.monthlyLiveSecondsLimit / 60)} 分／月`;
+    assert.ok(card.includes(liveMinutes), `${id} card missing monthlyLiveSecondsLimit (${liveMinutes})`);
+    assert.ok(
+      card.includes(
+        plan.limits.sharedProjectsLimit === null
+          ? "無制限"
+          : `${plan.limits.sharedProjectsLimit} 件`,
+      ),
+      `${id} card missing sharedProjectsLimit`,
+    );
+    assert.ok(
+      card.includes(
+        plan.limits.projectMembersLimit === null
+          ? "無制限"
+          : `${plan.limits.projectMembersLimit} 名`,
+      ),
+      `${id} card missing projectMembersLimit`,
+    );
     assert.ok(
       card.includes(
         plan.limits.monthlyScheduledTasksLimit === null
@@ -213,6 +233,14 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
       `${id} card missing attachmentStorageLimitBytes`,
     );
   }
+  assert.ok(
+    html.includes("1 回あたり無料・Pro 最大 3 分／Premium 最大 5 分／Apex 最大 10 分"),
+    "Missing live voice per-session duration note",
+  );
+  assert.ok(
+    html.includes("無料プランを含むすべてのプランで制限なく利用できます"),
+    "Missing invitee unlimited joining note",
+  );
 
   // Refund & cancellation policy disclosure inside #plans and footer.
   assert.ok(html.includes('id="refund-policy"'), "Missing #refund-policy callout");
@@ -231,7 +259,7 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
     "Missing footer link to /tokushoho#refund-policy",
   );
 
-  // Project sharing & member AI collaboration highlights on landing page.
+  // Project sharing, live voice duration, & Apex plan highlights on landing page.
   assert.ok(html.includes("複数 AI とメンバーでプロジェクト共有"), "Missing project sharing feature heading");
   assert.ok(html.includes("メール招待・リンク共有で必要なプロジェクトだけ協働"), "Missing project sharing use case 05");
   assert.ok(html.includes("各自の Codex や Claude を共有プロジェクトへ持ち寄る"), "Missing member AI use case 06");
@@ -242,5 +270,9 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
   assert.ok(
     html.includes("プロジェクト単位の共有とメンバー AI 連携に対応しました"),
     "Missing project sharing news announcement",
+  );
+  assert.ok(
+    html.includes("最上位「Apex」プラン追加"),
+    "Missing Apex plan news announcement",
   );
 });

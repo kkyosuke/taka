@@ -175,6 +175,18 @@ test("完了祝いはプラン別に段階的に豪華になり、無料と飛�
     assert.ok(premBird.animations[0].keyframes.some((f) => String(f.transform).includes("720deg")));
     assert.equal(premBird.animations[0].options.duration, 1120);
 
+    // Apex spin adds 4 apex rings + 54 pieces (14 apex-star, 14 aurora-star, 13 apex-feather, 13 confetti) + 1080deg triple spin.
+    const apexBird = makeFakeElement("svg");
+    const apexBurst = makeFakeElement("div");
+    const apexAnims = spin(apexBird as unknown as SVGSVGElement, apexBurst as unknown as HTMLElement, "apex");
+    assert.equal(apexAnims.length, 59);
+    assert.equal(apexBurst.children.filter((c) => c.className === "celebrate-apex-ring").length, 4);
+    assert.equal(apexBurst.children.filter((c) => c.className === "apex-star").length, 14);
+    assert.equal(apexBurst.children.filter((c) => c.className === "aurora-star").length, 14);
+    assert.equal(apexBurst.children.filter((c) => c.className === "apex-feather").length, 13);
+    assert.ok(apexBird.animations[0].keyframes.some((f) => String(f.transform).includes("1080deg")));
+    assert.equal(apexBird.animations[0].options.duration, 1340);
+
     // SpreadWings (Nagi) keeps additive wing animation and scales burst by plan.
     const freeWings = [makeFakeElement("use"), makeFakeElement("use")];
     const nagiFreeBird = makeFakeElement("svg", freeWings);
@@ -192,6 +204,17 @@ test("完了祝いはプラン別に段階的に豪華になり、無料と飛�
     assert.equal(nagiPremBurst.children.filter((c) => c.className === "bubble").length, 14);
     assert.equal(premWings[0].animations[0].options.composite, "add");
     assert.equal(nagiPremBird.animations[0].options.duration, 1680);
+
+    const apexWings = [makeFakeElement("use"), makeFakeElement("use")];
+    const nagiApexBird = makeFakeElement("svg", apexWings);
+    const nagiApexBurst = makeFakeElement("div");
+    spreadWings(nagiApexBird as unknown as SVGSVGElement, nagiApexBurst as unknown as HTMLElement, "apex");
+    assert.equal(nagiApexBurst.children.filter((c) => c.className === "celebrate-apex-ring").length, 4);
+    assert.equal(nagiApexBurst.children.filter((c) => c.className === "apex-star").length, 14);
+    assert.equal(nagiApexBurst.children.filter((c) => c.className === "aurora-star").length, 14);
+    assert.equal(nagiApexBurst.children.filter((c) => c.className === "bubble").length, 13);
+    assert.equal(apexWings[0].animations[0].options.composite, "add");
+    assert.equal(nagiApexBird.animations[0].options.duration, 1840);
 
     // Takeoff trails remain unchanged.
     const trailLayer = makeFakeElement("div");
@@ -251,6 +274,31 @@ test("タップ反応はプラン別に演出が変わり、個別transformプ�
     assert.ok(apexFrame, "Premium hop should reach -30px apex");
     assert.equal(apexFrame.rotate, undefined);
     assert.equal(apexFrame.easing, "ease-in");
+
+    // Apex: smooth continuous 720deg double spin-hop + 2 apex rings + 18 sparkles (6 apex-star, 6 aurora-star, 6 star/bubble).
+    const apexImg = makeFakeElement("span");
+    const apexLayer = makeFakeElement("div");
+    const apexRes = reactTap(apexImg as unknown as Element, apexLayer as unknown as HTMLElement, "wave", "apex");
+    assert.equal(apexRes.animations.length, 21);
+    assert.equal(apexRes.duration, 1080);
+    assert.equal(apexLayer.children.filter((c) => c.className === "react-apex-ring").length, 2);
+    assert.equal(apexLayer.children.filter((c) => c.className === "apex-star").length, 6);
+    assert.equal(apexLayer.children.filter((c) => c.className === "aurora-star").length, 6);
+    assert.equal(apexLayer.children.filter((c) => c.className === "star").length, 6);
+    assert.ok(apexImg.animations[0].keyframes.every((k) => k.transform === undefined));
+    const apexFrames = apexImg.animations[0].keyframes;
+    assert.deepEqual(
+      apexFrames.filter((k) => k.rotate !== undefined).map((k) => k.rotate),
+      ["0deg", "0deg", "720deg", "720deg", "720deg"],
+    );
+    const apexPeak = apexFrames.find((k) => k.translate === "0 -36px");
+    assert.ok(apexPeak, "Apex hop should reach -36px peak");
+    assert.equal(apexPeak.rotate, undefined);
+    assert.equal(apexPeak.easing, "ease-in");
+
+    const apexNagiLayer = makeFakeElement("div");
+    reactTap(makeFakeElement("span") as unknown as Element, apexNagiLayer as unknown as HTMLElement, "sway", "apex");
+    assert.equal(apexNagiLayer.children.filter((c) => c.className === "bubble").length, 6);
   });
 });
 
@@ -332,6 +380,7 @@ test("飛行機・羽つき気球・小鷹の群れは時間帯と天気に応�
 
 test("オーロラバッジと空演出のCSS・JSはGPU合成・動きを減らす設定・夜間点灯・キーフレーム一意性を満たす", () => {
   const boardCss = readFileSync("public/live/board.css", "utf8");
+  const ambienceCss = readFileSync("public/live/ambience.css", "utf8");
   const mobileSkyCss = readFileSync("public/live/mobile-sky.css", "utf8");
   const mobileSkyJs = readFileSync("public/live/mobile-sky.js", "utf8");
   const appRouteSource = readFileSync("src/app/app/route.ts", "utf8");
@@ -342,6 +391,11 @@ test("オーロラバッジと空演出のCSS・JSはGPU合成・動きを減ら
   // Aurora badge ring rotates only under prefers-reduced-motion: no-preference and never overwrites #profile::after.
   assert.match(boardCss, /@keyframes profile-aurora-spin \{\s*to \{ transform:rotate\(360deg\); \}\s*\}/);
   assert.doesNotMatch(boardCss, /#profile::after\s*\{/);
+  // Apex aurora ring & winged crest badge rules + ambience particles.
+  assert.match(boardCss, /body\[data-authenticated\]\[data-plan="apex"\] \{[\s\S]*?#profile[\s\S]*?::before/);
+  assert.match(boardCss, /body\[data-authenticated\]\[data-plan="apex"\] \{[\s\S]*?\.profile-plan-badge::before/);
+  assert.match(boardCss, /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?body\[data-authenticated\]\[data-plan="apex"\]/);
+  assert.match(ambienceCss, /\.apex-star\b[\s\S]*?\.apex-feather\b[\s\S]*?\.celebrate-apex-ring\b[\s\S]*?\.react-apex-ring\b/);
 
   // Proposal D visitors use time-of-day custom properties, reset global SVG stroke inheritance, and gate night lights.
   assert.match(mobileSkyCss, /--sky-plane-line:\s*#1850b8;/);

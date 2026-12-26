@@ -68,6 +68,8 @@ async function setupFixture(t: TestContext) {
       ('b3', 'u3', 1000),
       ('b4', 'u4', 1000),
       ('b5', 'u5', 1000);
+    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES
+      ('b1', 'pro', 'pro', 'pro', 1000);
     INSERT INTO agent(id, board_id, name, created_at) VALUES
       ('a1', 'b1', 'Alpha AI', 1000),
       ('a2', 'b2', 'Bob AI', 1000);
