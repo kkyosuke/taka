@@ -1,11 +1,16 @@
 export default {
   files: {
+    "pricingTermsV6": "drizzle/0076_plan_pricing_revision.sql",
     "apexLegalV5": "drizzle/0074_apex_legal_revision.sql",
     "billingTermsV4": "drizzle/0067_billing_terms_v4_revision.sql",
     "domainMigrate": "scripts/domain.ts",
     "legal": "src/server/legal.ts",
   },
   cases: [
+    ["domainMigrate", "    [\"0076_plan_pricing_revision\", read(\"0076_plan_pricing_revision.sql\")],\n", ""],
+    ["pricingTermsV6", "30%OFFの特別割引", "50%OFFの特別割引"],
+    ["pricingTermsV6", "Premium：月額1,400円", "Premium：月額500円"],
+    ["pricingTermsV6", "変更や解約予約の取り消し後も旧料金と割引", "変更後は新料金"],
     ["domainMigrate", "    [\"0074_apex_legal_revision\", read(\"0074_apex_legal_revision.sql\")],\n", ""],
     ["billingTermsV4", "通常価格 Pro：月額600円（税込）、Premium：月額1,000円（税込）", "Pro：月額300円（税込）、Premium：月額500円（税込）"],
     ["billingTermsV4", "返金には原則として応じられません", "いつでも全額返金します"],

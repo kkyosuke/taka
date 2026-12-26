@@ -2,12 +2,11 @@ import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { billingEnv, getAuth, getTaskDatabase } from "@/lib/auth";
 import { resolveBillingConfig } from "@/server/billing/config";
-import { getBoardBillingSummary } from "@/server/billing/service";
+import { getBoardPlanAndBilling } from "@/server/billing/service";
 import { board } from "@/server/db/schema/board";
 import { userRestriction } from "@/server/db/schema/operations";
 import { consentHistoryQuery } from "@/server/legal";
-import { jstMonth, planList, resolveBoardPlan } from "@/server/plans/policy";
-import { boardPlanOverview } from "@/server/plans/service";
+import { jstMonth, resolveBoardPlan } from "@/server/plans/policy";
 import { resolveActor } from "@/server/tasks/identity";
 import { profileIconRevisionQuery } from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
@@ -50,34 +49,28 @@ export async function accountData(user: {
     }
   }
   const env = billingEnv();
-  const [overview, billing] = boardId
-    ? await Promise.all([
-        boardPlanOverview(db, boardId),
-        getBoardBillingSummary(db, boardId, env),
-      ])
-    : [
-        {
-          plan: resolveBoardPlan("free"),
-          usage: {
-            attachmentStorageBytes: 0,
-            monthlyAiCalls: 0,
-            monthlyAiCallsMonth: jstMonth(),
-            monthlyScheduledTasks: 0,
-            monthlyScheduledTasksMonth: jstMonth(),
-            activeAgents: 0,
-          },
-          updatedAt: null,
-          plans: planList,
+  const overview = boardId
+    ? await getBoardPlanAndBilling(db, boardId, env)
+    : {
+        plan: resolveBoardPlan("free"),
+        usage: {
+          attachmentStorageBytes: 0,
+          monthlyAiCalls: 0,
+          monthlyAiCallsMonth: jstMonth(),
+          monthlyScheduledTasks: 0,
+          monthlyScheduledTasksMonth: jstMonth(),
+          activeAgents: 0,
         },
-        {
+        billing: {
           mode: resolveBillingConfig(env).mode,
           status: null,
           currentPeriodEnd: null,
           cancelAtPeriodEnd: false,
           hasCustomer: false,
           managedByStripe: false,
+          usesPreviousPricing: false,
         },
-      ];
+      };
   return {
     boardId,
     email: user.email,
@@ -86,7 +79,7 @@ export async function accountData(user: {
     plan: {
       ...overview.plan,
       usage: overview.usage,
-      billing,
+      billing: overview.billing,
     },
     history: history.map(({ kind, version, acceptedAt }) => ({
       kind,

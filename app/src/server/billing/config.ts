@@ -11,6 +11,10 @@ export type BillingEnv = Readonly<{
   STRIPE_PRICE_PRO_MONTHLY?: string;
   STRIPE_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_PRICE_APEX_MONTHLY?: string;
+  STRIPE_PREVIOUS_PRICE_PRO_MONTHLY?: string;
+  STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY?: string;
+  STRIPE_PREVIOUS_PRICE_APEX_MONTHLY?: string;
+  STRIPE_PREVIOUS_RELEASE_COUPON_ID?: string;
   STRIPE_LEGACY_PRICE_PRO_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_APEX_MONTHLY?: string;
@@ -29,7 +33,11 @@ export type StripeBillingConfig = Readonly<{
   legacyProMonthlyPriceIds: readonly string[];
   legacyPremiumMonthlyPriceIds: readonly string[];
   legacyApexMonthlyPriceIds: readonly string[];
-  releaseCouponId: string | null;
+  releaseCouponId: string;
+  previousPricing: Readonly<{
+    prices: Readonly<Record<PaidPlanId, string>>;
+    couponId: string;
+  }> | null;
   legacyReleaseCouponIds: readonly string[];
   portalConfigurationId: string | null;
   apiBase: string;
@@ -60,6 +68,12 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
   const proMonthlyPriceId = env.STRIPE_PRICE_PRO_MONTHLY?.trim() || "";
   const premiumMonthlyPriceId = env.STRIPE_PRICE_PREMIUM_MONTHLY?.trim() || "";
   const apexMonthlyPriceId = env.STRIPE_PRICE_APEX_MONTHLY?.trim() || "";
+  const previousPrices = {
+    pro: env.STRIPE_PREVIOUS_PRICE_PRO_MONTHLY?.trim() || "",
+    premium: env.STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY?.trim() || "",
+    apex: env.STRIPE_PREVIOUS_PRICE_APEX_MONTHLY?.trim() || "",
+  };
+  const previousCouponId = env.STRIPE_PREVIOUS_RELEASE_COUPON_ID?.trim() || "";
   const legacyProRaw = env.STRIPE_LEGACY_PRICE_PRO_MONTHLY?.trim() || "";
   const legacyPremiumRaw = env.STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?.trim() || "";
   const legacyApexRaw = env.STRIPE_LEGACY_PRICE_APEX_MONTHLY?.trim() || "";
@@ -68,17 +82,18 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
     env.STRIPE_LEGACY_RELEASE_COUPON_ID?.trim() || "";
   const portalConfigurationId =
     env.STRIPE_PORTAL_CONFIGURATION_ID?.trim() || null;
+  const hasPrevious = Boolean(
+    Object.values(previousPrices).some(Boolean) || previousCouponId ||
+      legacyProRaw || legacyPremiumRaw || legacyApexRaw || legacyReleaseCouponRaw,
+  );
   const anyStripeVar = Boolean(
     secretKey ||
       webhookSecret ||
       proMonthlyPriceId ||
       premiumMonthlyPriceId ||
       apexMonthlyPriceId ||
-      legacyProRaw ||
-      legacyPremiumRaw ||
-      legacyApexRaw ||
       releaseCouponId ||
-      legacyReleaseCouponRaw,
+      hasPrevious,
   );
 
   if (
@@ -86,8 +101,21 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
     webhookSecret &&
     proMonthlyPriceId &&
     premiumMonthlyPriceId &&
-    apexMonthlyPriceId
+    apexMonthlyPriceId &&
+    releaseCouponId
   ) {
+    // A partial rollout must never silently switch an existing subscriber to
+    // the new tariff or send Checkout a full-price line without its coupon.
+    const priceIds = [proMonthlyPriceId, premiumMonthlyPriceId, apexMonthlyPriceId];
+    if (hasPrevious) {
+      if (!previousCouponId || previousCouponId === releaseCouponId) {
+        return { mode: "unavailable", config: null };
+      }
+      priceIds.push(...Object.values(previousPrices));
+    }
+    if (priceIds.includes("") || new Set(priceIds).size !== priceIds.length) {
+      return { mode: "unavailable", config: null };
+    }
     const apiBase = (
       env.STRIPE_API_BASE?.trim() || "https://api.stripe.com"
     ).replace(/\/+$/, "");
@@ -99,16 +127,17 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
         proMonthlyPriceId,
         premiumMonthlyPriceId,
         apexMonthlyPriceId,
+        previousPricing: hasPrevious ? { prices: previousPrices, couponId: previousCouponId } : null,
         legacyProMonthlyPriceIds: parseLegacyIds(
-          legacyProRaw,
+          `${previousPrices.pro},${legacyProRaw}`,
           proMonthlyPriceId,
         ),
         legacyPremiumMonthlyPriceIds: parseLegacyIds(
-          legacyPremiumRaw,
+          `${previousPrices.premium},${legacyPremiumRaw}`,
           premiumMonthlyPriceId,
         ),
         legacyApexMonthlyPriceIds: parseLegacyIds(
-          legacyApexRaw,
+          `${previousPrices.apex},${legacyApexRaw}`,
           apexMonthlyPriceId,
         ),
         releaseCouponId,

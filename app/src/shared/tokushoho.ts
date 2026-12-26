@@ -1,7 +1,7 @@
 // Single source of truth for the Specified Commercial Transactions Act disclosure (/tokushoho).
 // Keep this module free of ORM/SDK dependencies so server, UI, and tests share one definition.
 
-import { formatPlanPriceYen, hasPlanDiscount, planList } from "./plans.ts";
+import { formatPlanPriceYen, hasPlanDiscount, planList, releaseDiscount } from "./plans.ts";
 
 export const TOKUSHOHO_CONTACT_URL =
   "https://kyosuke.dev/about?service=taka#contact";
@@ -49,7 +49,8 @@ const planPriceLines: readonly string[] = Object.freeze([
         ? `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）（リリース記念特典 ${plan.discount.shortLabel}／通常 ${formatPlanPriceYen(plan.regularMonthlyPriceYen)}）`
         : `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）`,
   ),
-  "表示価格はすべて消費税込みの月額料金です。リリース記念特典として通常価格から50%OFFの特別割引（継続適用）が Stripe 決済時に自動適用されます。各プランの利用上限はログイン後の「プラン」画面に表示します。",
+  `表示価格はすべて消費税込みの月額料金です。リリース記念特典として通常価格から${releaseDiscount.percentOff}%OFFの特別割引（継続適用）が Stripe 決済時に自動適用されます。各プランの利用上限はログイン後の「プラン」画面に表示します。`,
+  "旧料金で有料プランをご契約中の場合は、有料プラン間の変更後も旧料金と割引が続きます。解約後に再度お申し込みの場合は上記の料金が適用されます。",
 ]);
 
 export const tokushohoRows: readonly TokushohoRow[] = Object.freeze([

@@ -65,6 +65,7 @@ test(
       cancelAtPeriodEnd: false,
       hasCustomer: false,
       managedByStripe: false,
+      usesPreviousPricing: false,
     });
 
     const invoicesRes = await request.get("/api/billing/invoices");
@@ -214,7 +215,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     id: "pro",
     name: "Pro",
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
-    monthlyPriceYen: 300,
+    monthlyPriceYen: 420,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 300,
     monthlyScheduledTasksLimit: 30,
@@ -224,7 +225,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     id: "premium",
     name: "Premium",
     summary: "大規模な自動化と大容量の添付・相棒 AI を使い切るプラン",
-    monthlyPriceYen: 500,
+    monthlyPriceYen: 1400,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
     monthlyScheduledTasksLimit: null,
@@ -234,8 +235,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     id: "apex",
     name: "Apex",
     summary: "複数プロジェクトの共有や音声会話、多数の AI 連携を余裕をもって運用する最上位プラン",
-    regularMonthlyPriceYen: 2000,
-    monthlyPriceYen: 1000,
+    regularMonthlyPriceYen: 6000,
+    monthlyPriceYen: 4200,
     attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 3000,
     monthlyScheduledTasksLimit: null,
@@ -274,12 +275,12 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
         number: "TAKA-2026-0001",
         status: "paid",
         currency: "jpy",
-        amountDue: 300,
-        amountPaid: 300,
-        total: 300,
+        amountDue: 420,
+        amountPaid: 420,
+        total: 420,
         subtotal: 600,
-        discountAmount: 300,
-        tax: 27,
+        discountAmount: 180,
+        tax: 38,
         createdAt: "2026-12-24T00:00:00.000Z",
         periodStart: "2026-12-24T00:00:00.000Z",
         periodEnd: "2027-01-24T00:00:00.000Z",
@@ -457,14 +458,14 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   const premiumOption = dialog.locator(".plan-option", { hasText: /^Premium/ });
   const apexOption = dialog.locator(".plan-option", { hasText: /^Apex/ });
   await expect(proOption.getByText("¥600／月")).toBeVisible();
-  await expect(proOption.getByText("¥300／月")).toBeVisible();
-  await expect(premiumOption.getByText("¥1,000／月")).toBeVisible();
-  await expect(premiumOption.getByText("¥500／月")).toBeVisible();
-  await expect(apexOption.getByText("¥2,000／月")).toBeVisible();
-  await expect(apexOption.getByText("¥1,000／月")).toBeVisible();
-  await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(3);
+  await expect(proOption.getByText("¥420／月")).toBeVisible();
+  await expect(premiumOption.getByText("¥2,000／月")).toBeVisible();
+  await expect(premiumOption.getByText("¥1,400／月")).toBeVisible();
+  await expect(apexOption.getByText("¥6,000／月")).toBeVisible();
+  await expect(apexOption.getByText("¥4,200／月")).toBeVisible();
+  await expect(dialog.getByText("30% OFF", { exact: true })).toHaveCount(3);
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
-  await expect(dialog.getByText(/リリース記念特典（50% OFF）が自動適用/)).toBeVisible();
+  await expect(dialog.getByText(/リリース記念特典（30% OFF）が自動適用/)).toBeVisible();
   await expect(
     dialog.getByText(/決済完了後のキャンセルおよび日割りを含む返金は原則行いません/),
   ).toBeVisible();
@@ -472,6 +473,10 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     dialog.getByRole("link", { name: "返金ポリシー" }),
   ).toHaveAttribute("href", "/tokushoho#refund-policy");
   await capture(page, "stripe-plan-chooser-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(apexOption.getByText("¥4,200／月")).toBeVisible();
+  await capture(page, "stripe-plan-chooser-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(
     dialog.getByRole("link", { name: "特定商取引法に基づく表記" }),
   ).toHaveAttribute("href", "/tokushoho");
@@ -523,8 +528,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   ).toBeVisible();
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.locator(".plan-price").getByText("通常 ¥600／月")).toBeVisible();
-  await expect(content.locator(".plan-price").getByText("50% OFF", { exact: true })).toBeVisible();
-  await expect(content.locator(".plan-price").getByText("¥300／月（税込）")).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("30% OFF", { exact: true })).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("¥420／月（税込）")).toBeVisible();
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
   await expect(content.getByRole("button", { name: "最新の状態に同期" })).toBeVisible();
   // #plan stays uncluttered: usage metrics live in #usage, linked via shortcut.
@@ -545,7 +550,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(invoiceDialog.getByText("TAKA-2026-0001")).toBeVisible();
   await expect(invoiceDialog.getByText("1 × TAKA Pro（月額・通常価格）")).toBeVisible();
   await expect(invoiceDialog.getByText("割引")).toBeVisible();
-  await expect(invoiceDialog.getByText("-￥300")).toBeVisible();
+  await expect(invoiceDialog.getByText("-￥180")).toBeVisible();
   await expect(invoiceDialog.getByText("消費税")).toBeVisible();
   await expect(
     invoiceDialog.getByRole("link", { name: "PDF をダウンロード" }),
@@ -568,8 +573,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     "「Premium」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
-  await expect(content.getByText("通常 ¥1,000／月")).toBeVisible();
-  await expect(content.getByText("¥500／月（税込）")).toBeVisible();
+  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
+  await expect(content.getByText("¥1,400／月（税込）")).toBeVisible();
   expect(subscriptionRequests[0]).toEqual({
     action: "change_plan",
     planId: "premium",
@@ -585,8 +590,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     "「Apex」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
-  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
-  await expect(content.getByText("¥1,000／月（税込）")).toBeVisible();
+  await expect(content.getByText("通常 ¥6,000／月")).toBeVisible();
+  await expect(content.getByText("¥4,200／月（税込）")).toBeVisible();
   await capture(page, "stripe-plan-apex-1280");
   expect(subscriptionRequests[1]).toEqual({
     action: "change_plan",
@@ -709,10 +714,10 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
         number: "TAKA-2026-0002",
         status: "open",
         currency: "jpy",
-        amountDue: 300,
+        amountDue: 420,
         amountPaid: 0,
-        total: 300,
-        subtotal: 300,
+        total: 420,
+        subtotal: 420,
         tax: null,
         createdAt: "2026-12-24T00:00:00.000Z",
         periodStart: "2026-12-24T00:00:00.000Z",
@@ -722,7 +727,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
         lines: [
           {
             description: "1 × TAKA Pro（月額）",
-            amount: 300,
+            amount: 420,
             currency: "jpy",
             periodStart: "2026-12-24T00:00:00.000Z",
             periodEnd: "2027-01-24T00:00:00.000Z",
@@ -818,7 +823,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   expect(patchPlanCalls).toBe(0);
 });
 
-test("「プラン・お支払い」画面で価格表示が整理され、「プランを変更」「プランを解約」がスマホでも左右に並ぶ", async ({
+test("既存契約の旧料金が現在のプランと変更先に表示され、「プランを変更」「プランを解約」がスマホでも左右に並ぶ", async ({
   page,
 }) => {
   await loginByAPI(page.request, "billing-layout-ui@example.test");
@@ -843,6 +848,7 @@ test("「プラン・お支払い」画面で価格表示が整理され、「�
       cancelAtPeriodEnd: false,
       hasCustomer: true,
       managedByStripe: true,
+      usesPreviousPricing: true,
     },
   };
   await page.route("**/api/account/plan*", async (route) => {
@@ -929,6 +935,14 @@ test("「プラン・お支払い」画面で価格表示が整理され、「�
     if (process.env.TAKA_EVIDENCE_DIR) {
       await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/${label}.png` });
     }
+    await changeBtn.click();
+    const dialog = content.getByRole("dialog", { name: "プランを選択" });
+    await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(3);
+    await expect(dialog).toContainText("解約後の再申込には新料金");
+    await expect(dialog.locator(".plan-option", { hasText: /^Premium/ })).toContainText("¥500／月");
+    await expect(dialog.locator(".plan-option", { hasText: /^Apex/ })).toContainText("¥1,000／月");
+    await expect(dialog).not.toContainText("30% OFF");
+    if (theme === "light") await capture(page, `previous-prices-${width}`);
   };
 
   await verifyLayout("plan-billing-mobile-light-390", 390, 844, "light");

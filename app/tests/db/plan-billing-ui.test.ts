@@ -40,7 +40,7 @@ test("「プラン・お支払い」画面は構造化された価格表示と�
     assert.match(
       css,
       /\.plan-discount-pill\s*\{[\s\S]*?border-radius:\s*999px;/,
-      `${label}: 50% OFF バッジをピル形状で装飾すること`,
+      `${label}: 30% OFF バッジをピル形状で装飾すること`,
     );
   }
 });

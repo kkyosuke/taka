@@ -22,6 +22,7 @@ export type StripeSubscriptionObject = Readonly<{
   itemId: string | null;
   priceId: string | null;
   couponIds: readonly string[];
+  hasUnresolvedDiscount?: boolean;
   createdSec: number | null;
   currentPeriodEndMs: number | null;
   cancelAtPeriodEnd: boolean;
@@ -189,8 +190,13 @@ export function parseStripeSubscription(
       : null;
 
   const couponIds: string[] = [];
+  let hasUnresolvedDiscount = false;
   const collectDiscount = (entry: unknown) => {
-    if (!entry || typeof entry !== "object") return;
+    if (!entry) return;
+    if (typeof entry !== "object") {
+      hasUnresolvedDiscount = true;
+      return;
+    }
     const disc = entry as Record<string, unknown>;
     const extractCouponId = (rawCoupon: unknown): string | null => {
       if (typeof rawCoupon === "string" && rawCoupon) return rawCoupon;
@@ -210,7 +216,8 @@ export function parseStripeSubscription(
         : null;
     const couponId =
       extractCouponId(disc.coupon) ?? extractCouponId(source?.coupon);
-    if (couponId && !couponIds.includes(couponId)) {
+    if (!couponId) hasUnresolvedDiscount = true;
+    else if (!couponIds.includes(couponId)) {
       couponIds.push(couponId);
     }
   };
@@ -226,6 +233,7 @@ export function parseStripeSubscription(
     itemId,
     priceId,
     couponIds: Object.freeze(couponIds),
+    hasUnresolvedDiscount,
     createdSec,
     currentPeriodEndMs: topPeriodEnd ?? itemPeriodEnd,
     cancelAtPeriodEnd: obj.cancel_at_period_end === true,
@@ -388,11 +396,13 @@ export async function retrieveSubscription(
   config: StripeBillingConfig,
   subscriptionId: string,
   fetchImpl: typeof fetch = fetch,
+  options?: { expandDiscounts: boolean },
 ): Promise<StripeSubscriptionObject> {
+  const query = options?.expandDiscounts ? "?expand[]=discounts" : "";
   const raw = await stripeRequest<unknown>(
     config,
     "GET",
-    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}${query}`,
     undefined,
     undefined,
     fetchImpl,

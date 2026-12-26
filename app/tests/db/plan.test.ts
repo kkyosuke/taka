@@ -13,7 +13,7 @@ import { accept, consentStatus } from "../../src/server/legal.ts";
 import {
   allowsAttachmentStorageChange as allows,
   allowsCountAddition,
-  releaseHalfPriceDiscount,
+  releaseDiscount,
   discountedPriceYen,
   formatPlanPriceYen,
   formatStorageBytes,
@@ -105,8 +105,8 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     name: "Pro",
     summary: planCatalog.pro.summary,
     regularMonthlyPriceYen: 600,
-    monthlyPriceYen: 300,
-    discount: releaseHalfPriceDiscount,
+    monthlyPriceYen: 420,
+    discount: releaseDiscount,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 300,
     monthlyScheduledTasksLimit: 30,
@@ -117,9 +117,9 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     id: "premium",
     name: "Premium",
     summary: planCatalog.premium.summary,
-    regularMonthlyPriceYen: 1000,
-    monthlyPriceYen: 500,
-    discount: releaseHalfPriceDiscount,
+    regularMonthlyPriceYen: 2000,
+    monthlyPriceYen: 1400,
+    discount: releaseDiscount,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
     monthlyScheduledTasksLimit: null,
@@ -130,15 +130,17 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     id: "apex",
     name: "Apex",
     summary: planCatalog.apex.summary,
-    regularMonthlyPriceYen: 2000,
-    monthlyPriceYen: 1000,
-    discount: releaseHalfPriceDiscount,
+    regularMonthlyPriceYen: 6000,
+    monthlyPriceYen: 4200,
+    discount: releaseDiscount,
     attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 3000,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 25,
   });
 
+  assert.equal(releaseDiscount.percentOff, 30);
+  assert.equal(releaseDiscount.shortLabel, "30% OFF");
   assert.equal(formatPlanPriceYen(0), "無料");
   assert.equal(formatPlanPriceYen(300), "¥300／月");
   assert.equal(formatPlanPriceYen(500), "¥500／月");

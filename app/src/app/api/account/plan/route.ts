@@ -1,8 +1,8 @@
 import { billingEnv, getSession, getTaskDatabase } from "@/lib/auth";
 import { resolveBillingConfig } from "@/server/billing/config";
-import { getBoardBillingSummary } from "@/server/billing/service";
+import { getBoardBillingSummary, getBoardPlanAndBilling } from "@/server/billing/service";
 import { accepted, consentRequired } from "@/server/legal";
-import { boardPlanOverview, updateBoardPlan } from "@/server/plans/service";
+import { updateBoardPlan } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
 import { forbidden, parseBody, TaskError } from "@/server/tasks/validation";
 
@@ -31,15 +31,7 @@ async function handle(request: Request) {
     const actor = await resolveActor(db, null, async () => session.user.id);
     const env = billingEnv();
     if (request.method === "GET") {
-      const [overview, billing] = await Promise.all([
-        boardPlanOverview(db, actor.boardId),
-        getBoardBillingSummary(db, actor.boardId, env),
-      ]);
-      return json({
-        boardId: actor.boardId,
-        ...overview,
-        billing,
-      });
+      return json(await getBoardPlanAndBilling(db, actor.boardId, env));
     }
     if (request.method === "PATCH") {
       const resolved = resolveBillingConfig(env);

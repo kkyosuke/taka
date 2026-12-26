@@ -323,8 +323,8 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(dialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("「Apex」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
-  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
-  await expect(content.getByText("¥1,000／月（税込）")).toBeVisible();
+  await expect(content.getByText("通常 ¥6,000／月")).toBeVisible();
+  await expect(content.getByText("¥4,200／月（税込）")).toBeVisible();
   await capture(page, "plan-apex-1280");
 
   await content.getByRole("button", { name: "プランを選択" }).click();

@@ -9,6 +9,9 @@ export default {
     "schedules": "src/server/schedules/service.ts",
   },
   cases: [
+    ["planShared", "releaseDiscount = releaseOffer(30)", "releaseDiscount = releaseOffer(50)"],
+    ["planShared", "monthlyPricing(2000, releaseDiscount)", "monthlyPricing(1000, releaseDiscount)"],
+    ["planShared", "monthlyPricing(6000, releaseDiscount)", "monthlyPricing(2000, releaseDiscount)"],
     ["planShared", "overBy > 0", "overBy > 1"],
     ["planShared", "remaining === 0", "remaining < 0"],
     ["planShared", "percent >= 80", "percent > 80"],

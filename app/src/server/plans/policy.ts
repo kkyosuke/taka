@@ -6,6 +6,7 @@ import {
 } from "../../shared/plans.ts";
 
 export {
+  releaseDiscount,
   releaseHalfPriceDiscount,
   discountedPriceYen,
   formatPlanPriceYen,

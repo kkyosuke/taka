@@ -242,7 +242,7 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
   await expect(page.locator(".prompt-status")).toHaveText("コピーしました。");
 });
 
-test("公開トップで導入デモ動画・最新機能・事例・初回設定・リリース記念50%OFFプランを閲覧・操作できる", async ({
+test("公開トップで導入デモ動画・最新機能・事例・初回設定・リリース記念30%OFFプランを閲覧・操作できる", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -319,18 +319,25 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
   );
   await expect(page.locator("#client-panel-apikey")).toBeVisible();
 
-  // 5. Pricing plans show リリース記念特典 50% OFF matching plans.ts SSOT.
+  // 5. Pricing plans show リリース記念特典 30% OFF matching plans.ts SSOT.
   const plans = page.locator("#plans");
   await plans.scrollIntoViewIfNeeded();
-  await expect(plans.getByText("リリース記念特典 · 有料プラン 50% OFF")).toBeVisible();
+  await expect(plans.getByText("リリース記念特典 · 有料プラン 30% OFF")).toBeVisible();
   await expect(plans.locator('[data-plan-card="free"]')).toContainText("¥0");
   await expect(plans.locator('[data-plan-card="pro"]')).toContainText("通常 ¥600／月");
-  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("50% OFF");
-  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("¥300");
-  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("通常 ¥1,000／月");
-  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("50% OFF");
-  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("¥500");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("30% OFF");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("¥420");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("通常 ¥2,000／月");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("30% OFF");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("¥1,400");
   await expect(plans.locator('[data-plan-card="premium"]')).toContainText("無制限");
+  const apexCard = plans.locator('[data-plan-card="apex"]');
+  await expect(apexCard).toContainText("通常 ¥6,000／月");
+  await expect(apexCard).toContainText("30% OFF");
+  await expect(apexCard).toContainText("¥4,200");
+  await expect(apexCard).toContainText("3,000 回／月");
+  await expect(plans.locator("[data-plan-card]")).toHaveCount(4);
+  await expect(plans).not.toContainText("半額");
   await expect(plans.getByRole("link", { name: "特定商取引法に基づく表記" })).toHaveAttribute(
     "href",
     "/tokushoho",
@@ -405,6 +412,7 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
         await page.locator("#setup").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-setup-1280.png` });
         await page.locator("#plans").scrollIntoViewIfNeeded();
+        await plans.locator(".plans-grid").evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
         await page.screenshot({ path: `${dir}/home-plans-1280.png` });
         await page.locator("#refund-policy").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-refund-1280.png` });
@@ -417,6 +425,7 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
         await page.screenshot({ path: `${dir}/home-setup-390.png` });
         await page.locator("#plans").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-plans-390.png` });
+        await plans.locator(".plans-grid").screenshot({ path: `${dir}/home-cards-390.png` });
         await page.locator("#refund-policy").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-refund-390.png` });
       } else {

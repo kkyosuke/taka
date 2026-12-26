@@ -30,10 +30,31 @@ export type PlanDefinition = Readonly<{
   limits: PlanLimits;
 }>;
 
-export const releaseHalfPriceDiscount: PlanDiscount = Object.freeze({
-  percentOff: 50,
-  label: "リリース記念特典（50% OFF）",
-  shortLabel: "50% OFF",
+function releaseOffer(percentOff: number): PlanDiscount {
+  const shortLabel = `${percentOff}% OFF`;
+  return Object.freeze({
+    percentOff,
+    label: `リリース記念特典（${shortLabel}）`,
+    shortLabel,
+  });
+}
+
+export const releaseDiscount = releaseOffer(30);
+export const releaseHalfPriceDiscount = releaseOffer(50);
+
+function monthlyPricing(regularMonthlyPriceYen: number, discount: PlanDiscount) {
+  return Object.freeze({
+    regularMonthlyPriceYen,
+    monthlyPriceYen: discountedPriceYen(regularMonthlyPriceYen, discount.percentOff),
+    discount,
+  });
+}
+
+// Active subscriptions keep these prices, even when switching paid tiers.
+export const previousPlanPrices = Object.freeze({
+  pro: monthlyPricing(600, releaseHalfPriceDiscount),
+  premium: monthlyPricing(1000, releaseHalfPriceDiscount),
+  apex: monthlyPricing(2000, releaseHalfPriceDiscount),
 });
 
 export const stripeWebhookEvents = [
@@ -67,9 +88,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "pro",
     name: "Pro",
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
-    regularMonthlyPriceYen: 600,
-    monthlyPriceYen: 300,
-    discount: releaseHalfPriceDiscount,
+    ...monthlyPricing(600, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 1 * GiB,
       monthlyAiCallsLimit: 300,
@@ -81,9 +100,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "premium",
     name: "Premium",
     summary: "多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン",
-    regularMonthlyPriceYen: 1000,
-    monthlyPriceYen: 500,
-    discount: releaseHalfPriceDiscount,
+    ...monthlyPricing(2000, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
       monthlyAiCallsLimit: 1000,
@@ -95,9 +112,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "apex",
     name: "Apex",
     summary: "大人数の共有プロジェクトや長時間の音声会話、多数の AI を本格運用する最上位プラン",
-    regularMonthlyPriceYen: 2000,
-    monthlyPriceYen: 1000,
-    discount: releaseHalfPriceDiscount,
+    ...monthlyPricing(6000, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 20 * GiB,
       monthlyAiCallsLimit: 3000,
@@ -127,6 +142,12 @@ export function resolveLiveVoicePolicy(planId: unknown = "free"): LiveVoicePlanP
 
 export const planList: readonly PlanDefinition[] = Object.freeze(
   planIds.map((id) => planCatalog[id]),
+);
+
+export const previousPlanList: readonly PlanDefinition[] = Object.freeze(
+  planList.map((plan) =>
+    plan.id === "free" ? plan : Object.freeze({ ...plan, ...previousPlanPrices[plan.id] }),
+  ),
 );
 
 export function isPlanId(value: unknown): value is PlanId {

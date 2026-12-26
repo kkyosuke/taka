@@ -129,6 +129,10 @@ try {
     assert.match(preview, /cloudflare:index:AccountToken\s+ai-gateway-live-token/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price\b/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price-all\b/);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-30-off\b/);
+    for (const id of ["pro", "premium", "apex"]) {
+      assert.match(preview, new RegExp(`stripe:index:Price\\s+taka-price-${id}-monthly-v3\\b`));
+    }
     assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly-regular/);
     assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly-regular/);
     assert.match(preview, /stripe:index:Price\s+taka-price-apex-monthly-regular/);

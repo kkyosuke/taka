@@ -51,23 +51,23 @@ test("特定商取引法に基づく表記の必須12項目が揃い、販売価
   assert.match(
     priceText,
     new RegExp(
-      `Proプラン：¥${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 50% OFF／通常 ¥${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+      `Proプラン：¥${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 30% OFF／通常 ¥${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
   assert.match(
     priceText,
     new RegExp(
-      `Premiumプラン：¥${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 50% OFF／通常 ¥${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+      `Premiumプラン：¥${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 30% OFF／通常 ¥${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
   assert.match(
     priceText,
     new RegExp(
-      `Apexプラン：¥${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 50% OFF／通常 ¥${planCatalog.apex.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+      `Apexプラン：¥${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（リリース記念特典 30% OFF／通常 ¥${planCatalog.apex.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
   assert.match(priceText, /消費税込み/);
-  assert.match(priceText, /リリース記念特典として通常価格から50%OFFの特別割引（継続適用）/);
+  assert.match(priceText, /リリース記念特典として通常価格から30%OFFの特別割引（継続適用）/);
 
   assert.match(byId.paymentMethod.lines.join("\n"), /Stripe Checkout/);
   assert.match(byId.paymentTiming.lines.join("\n"), /継続課金/);
