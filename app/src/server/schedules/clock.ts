@@ -145,7 +145,6 @@ export function resolveStepStartAt(
     hour: stepStart.hour ?? 0,
     minute: stepStart.minute ?? 0,
   });
-  return new Date(
-    wall.toZonedDateTime(zone, { disambiguation: "compatible" }).epochMilliseconds,
-  );
+  const resolvedMs = wall.toZonedDateTime(zone, { disambiguation: "compatible" }).epochMilliseconds;
+  return new Date(Math.max(resolvedMs, parentScheduledAtMs));
 }

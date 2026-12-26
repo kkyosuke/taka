@@ -486,6 +486,12 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     })).structuredContent.workflow,
     timedWorkflow,
   );
+  const badLen = await call("create_schedule", {
+    ...daily19,
+    workflow: { ...timedWorkflow, step_starts: [{ day_offset: 1 }] },
+  });
+  assert.equal(badLen.isError, true);
+  assert.match(badLen.content[0].text, /件数が工程数と一致していません/);
   for (const badStarts of [
     [{ day_offset: 1 }],
     [null, { day_offset: -1 }, null, null],

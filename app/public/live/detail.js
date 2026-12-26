@@ -119,7 +119,8 @@ async function openTask(row, origin) {
       task.ownerCompletedAt !== row.raw.ownerCompletedAt ||
       task.hayate !== row.raw.hayate ||
       task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
-      task.requestUpdatedAt !== row.raw.requestUpdatedAt
+      task.requestUpdatedAt !== row.raw.requestUpdatedAt ||
+      task.stepStartAt !== row.raw.stepStartAt
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
@@ -175,7 +176,9 @@ async function openTask(row, origin) {
                 : "自分担当のタスクです。作業が終わったら完了を記録できます。")
             : `${escapeHtml(task.assignedUserName || "所有者")}担当のタスクです。`
         : task.status === "pending" && task.stepStartAt && Date.parse(task.stepStartAt) > Date.now()
-          ? "開始時刻になると担当 AI が引き受けられます。"
+          ? (task.assignedAgentId
+              ? "開始時刻になると担当 AI が引き受けられます。"
+              : "開始時刻になると着手できます。担当 AI を指定しておけます。")
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"
