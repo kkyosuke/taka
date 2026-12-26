@@ -89,7 +89,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
   function syncAttachmentNote() {
     // Keep the sheet and its action buttons stationary while files are saved.
     const card = answer.querySelector(".hayate-task-confirm");
-    if (pending || !card || card.hasAttribute("data-review")) return;
+    if (pending || !card || card.hasAttribute("data-review") || card.hasAttribute("data-live")) return;
     const note = card.querySelector(".hayate-task-attachment-note");
     const images = card.querySelector(".hayate-confirm-images");
     const choices = attachments.choices();
@@ -105,8 +105,11 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     field.placeholder = placeholder;
     registration = undefined;
   }
-  function propose({ title, description }, turn, project, review) {
-    if (!review) field.placeholder = "修正点を返信";
+  function propose({ title, description }, turn, project, review, output = answer) {
+    // A live card is independent of any text draft, attachments and retry key.
+    const isLive = output !== answer;
+    let liveRegistration;
+    if (!review && !isLive) field.placeholder = "修正点を返信";
     const text = "タイトル：" + title + "\n概要：" + description;
     const paper = icon("M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M14 3v5h5M9 14l2 2 4-4");
     // Keep the document icon, title and dimensions in all three states.
@@ -165,11 +168,12 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       card.addEventListener("close", () => card.remove(), { once:true });
       answer.append(card);
     } else {
-      answer.replaceChildren(preview, card);
-      syncAttachmentNote();
+      if (isLive) card.dataset.live = "";
+      output.replaceChildren(preview, card);
+      if (!isLive) syncAttachmentNote();
     }
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
-      answer.contains(card) && !field.value.trim();
+      answer.contains(card) && (isLive || !field.value.trim());
     function openProposal() {
       if (current() && !pending && !attachments.busy() && !card.open) card.showModal();
       else if (review) card.remove();
@@ -196,17 +200,18 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       card.close();
       // Draft buttons are reused. Release their link to the previous proposal and saved files.
       card.querySelector(".hayate-confirm-images").replaceChildren();
-      answer.replaceChildren(result);
+      output.replaceChildren(result);
     }
     cancel.onclick = () => {
       if (!current() || !card.open || pending || savedTask) return;
       if (review) return card.close();
       feedback.creation("cancel");
-      attachments.deferAll();
+      if (!isLive) attachments.deferAll();
       clear();
       const skipped = taskRow("div", "作成を見送りました", actionIcons.close);
       skipped.dataset.outcome = "skipped";
       finish(skipped);
+      turn.notify?.("画面でタスクの作成を見送りました。");
       turn.answer = "利用者が作成を見送りました。再提案は不要です。 " + text;
     };
     create.onclick = async () => {
@@ -223,17 +228,18 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
             boardId: board, id, title: original, url, ...(project?.id ? { projectId: project.id } : {}),
           });
         } else if (!savedTask) {
-          registration ??= {
+          const newRegistration = () => ({
             requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
             ...(project?.id ? { projectId: project.id } : {}),
-          };
-          savedTask = await liveBoard.api("requests", "POST", { ...registration, title, quickText: description });
+          });
+          const request = isLive ? (liveRegistration ??= newRegistration()) : (registration ??= newRegistration());
+          savedTask = await liveBoard.api("requests", "POST", { ...request, title, quickText: description });
           clear();
           turn.answer = "タスクを作成しました。 " + text;
         }
         if (!current()) return;
         const saved = savedTask;
-        if (!review && attachments.count()) {
+        if (!review && !isLive && attachments.count()) {
           showHayateThinking(status, companion, "画像を保存中");
           const pendingImages = attachments.count();
           try {
@@ -263,6 +269,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
           : "/app" + link(saved, "tasks");
         finish(detail);
+        turn.notify?.("画面での操作結果：" + heading);
       } catch (cause) {
         if (current()) {
           if (review && (cause.status === 403 || cause.status === 409)) {

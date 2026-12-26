@@ -59,6 +59,7 @@ const schemas = {
     ...conditions,
     by: z.enum(["status", "agent", "project", "priority", "morning"]).optional(),
   }).describe("全対象の件数と内訳を集計。朝のレポート（おはよう）はby=morning。"),
+  get_selected_tasks: z.strictObject({}).describe("音声会話の画面で現在選択されている仕事だけを確認する。"),
   get_task: z.strictObject({ number }).describe("1件の詳しい状況や理由を確認し、結果を読んで回答する。"),
   ask_user: z.strictObject({
     question: line(500),
@@ -136,7 +137,7 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
 // Only server-owned names in schema order enter the key.
 // No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
-const workspaceOnly = (name: Name) => name === "propose_action" || name === "propose_bulk" || name === "show_calendar";
+const workspaceOnly = (name: Name) => name === "get_selected_tasks" || name === "propose_action" || name === "propose_bulk" || name === "show_calendar";
 export function selectHayateTools(enabled?: readonly Name[]) {
   return profile(declarations.filter(d => !workspaceOnly(d.name) && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
 }
@@ -144,6 +145,11 @@ export function selectHayateTools(enabled?: readonly Name[]) {
 // No explicit list of names can grant access to a personal integration.
 export async function linkedChatTools(db: TaskDatabase, userId: string, github: GithubSource) {
   if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => !workspaceOnly(d.name)));
+}
+
+// Live declarations are fixed at setup. Selection and scope are checked on every call.
+export function withLiveWorkspace(tools: ReturnType<typeof buildProfile>) {
+  return profile(declarations.filter(d => tools.allows(d.name) || workspaceOnly(d.name)));
 }
 
 // Calendar entries are loaded by the browser. Only the display date goes through the model.
@@ -316,7 +322,15 @@ export function boardTools(
     });
   }
 
-  return async function execute(call: Call) {
+  const browserItem = (t: Item) => ({ id: t.id, ...publicItem(t), artifactCount: t.artifactCount });
+  function liveView(label: string, items: Item[], filter: Filter = {}) {
+    return {
+      label, tool: "search_tasks" as const, filter, offset: 0, total: items.length,
+      counts: [], segments: undefined, more: false, moreGroups: false, items: items.map(browserItem),
+    };
+  }
+
+  return async function execute(call: Call, live?: { taskIds: readonly string[] }) {
     // Gemini may omit the args object for an empty search or count.
     const { name, args = {} } = call;
     if (name === "list_github_reviews") {
@@ -341,6 +355,36 @@ export function boardTools(
       if (date < "2000-01-01" || date > "2100-12-31") return;
       return { card: { tool: name, date } as const };
     }
+    if (live && (name === "get_selected_tasks" || name === "propose_action" || name === "propose_bulk")) {
+      const params = parse(name, args);
+      if (!params) return;
+      const scoped = new Map((await tasks()).map(t => [t.id, t]));
+      const selected: Item[] = [];
+      for (const id of live.taskIds) {
+        const item = scoped.get(id);
+        if (!item) return { data: { error: "selection_unavailable" } };
+        selected.push(item);
+      }
+      if (name === "get_selected_tasks") {
+        return {
+          data: { total: selected.length, items: selected.map(publicItem) },
+          view: liveView("相談中", selected),
+          message: selected.length ? "選択中のタスクを確認しました。" : "タスクを選択してください。",
+        };
+      }
+      if (name === "propose_action" ? selected.length !== 1 : selected.length < 2)
+        return { data: { error: "select_tasks_first" } };
+      const task = selected[0]!;
+      const reply = "action" in params && params.action === "reply";
+      if (reply && task.latestKind !== "question") return { data: { error: "question_unavailable" } };
+      return {
+        card: {
+          tool: name, ...params, taskIds: [...live.taskIds],
+          ...(reply ? { questionId: task.latestEventId } : {}),
+        } as const,
+        data: { displayed: true, requiresUserConfirmation: true, numbers: selected.map(t => t.number) },
+      };
+    }
     if (name === "propose_action" || name === "propose_bulk") {
       const proposal = parse(name, args);
       return proposal && { card: { tool: name, ...proposal } as const };
@@ -360,7 +404,15 @@ export function boardTools(
       if (!request) return;
       const n = request.number;
       if (!details.has(n)) details.set(n, await readDetail(n));
-      return { data: details.get(n)! };
+      const data = details.get(n)!;
+      if (live) {
+        const item = (await tasks()).find(t => t.number === n);
+        return {
+          data, view: liveView("タスク詳細", item ? [item] : [], { number: n }),
+          message: item ? "#" + n + " の状況を確認しました。" : "指定のタスクは見つかりません。",
+        };
+      }
+      return { data };
     }
     if (name !== "search_tasks" && name !== "aggregate_tasks") return;
     const f: Filter | undefined = parse(name, args);
@@ -396,7 +448,7 @@ export function boardTools(
       message: lookupMessage(f, summary.total, !!projectId),
       data: { ...summary, items: page.map(publicItem) },
       view: { ...summary, tool: name, filter: f, ...(by && { segments }),
-        items: page.map(t => ({ id: t.id, ...publicItem(t), artifactCount: t.artifactCount })) },
+        items: page.map(browserItem) },
       explain,
     };
   };

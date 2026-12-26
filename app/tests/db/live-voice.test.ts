@@ -45,10 +45,10 @@ import {
 } from "../../src/server/live/session.ts";
 import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
 import { updateBoardPlan } from "../../src/server/plans/service.ts";
-import { boardTools, selectHayateTools } from "../../src/server/tasks/hayate-tools.ts";
-import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { boardTools, selectHayateTools, withLiveWorkspace } from "../../src/server/tasks/hayate-tools.ts";
+import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
-import { boardSnapshot, saveRequest } from "../../src/server/tasks/service.ts";
+import { boardSnapshot, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 import { TaskError } from "../../src/server/tasks/validation.ts";
 import { akane, hayate, nagi } from "../../src/ui/companions.ts";
 
@@ -328,7 +328,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   const nagiGrant = await createLiveSession(
     db,
     actor,
-    { consent: true, boardId: actor.boardId, companion: "nagi", projectId: ownedProject.id, screen: "Todo" },
+    { consent: true, boardId: actor.boardId, companion: "nagi", projectId: ownedProject.id, screen: "Todo", workspace: true },
     liveEnv,
     fakeSecret,
   );
@@ -341,6 +341,8 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   assert.ok(decoded);
   assert.equal(decoded.vp, "Charon");
   assert.equal(decoded.pid, ownedProject.id);
+  assert.equal(decoded.workspace, true);
+  await assert.rejects(createLiveSession(db, actor, { consent: true, workspace: "true" }, liveEnv, fakeSecret), { status: 400 });
   assert.equal(decoded.dur, 60);
   const [usageAfterFirst] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
   assert.equal(usageAfterFirst?.usedCount, 2);
@@ -912,7 +914,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   );
 
   // Pre-issue two tickets before either connects to verify atomic concurrency serialization.
-  const grant1 = await issueTicket();
+  const grant1 = await issueTicket(actor, { workspace: true });
   const grant2 = await issueTicket();
   const pairClient1 = makeFakeSocket();
   const pairServer1 = makeFakeSocket();
@@ -989,8 +991,23 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
   otherServer.emitMessage({ type: "close" });
   await pendingOther;
 
-  // Closing session 1 persists telemetry and releases concurrency lease; replaying grant1 still fails 401.
+  // Use the actual upgrade handler to ensure the signed opt-in selects the extended
+  // profile, and that a second call sees a task created after the first response.
+  const declarations = (upstream1.sent[0].setup as { tools: { functionDeclarations: { name: string }[] }[] })
+    .tools[0].functionDeclarations.map(tool => tool.name);
+  assert.ok(declarations.includes("get_selected_tasks"));
+  assert.ok(declarations.includes("propose_bulk"));
+  assert.ok(!declarations.includes("list_github_reviews"));
   upstream1.emitMessage({ setupComplete: {} });
+  const lookup = async (i: number) => {
+    upstream1.emitMessage({ toolCall: { functionCalls: [{ id: "lookup-" + i, name: "search_tasks", args: {} }] } });
+    return (await liveReplies(upstream1, i))[0].response.total;
+  };
+  assert.equal(await lookup(0), 0);
+  await saveRequest(db, actor, { title: "通話中の追加依頼", requestId: crypto.randomUUID() });
+  assert.equal(await lookup(1), 1);
+
+  // Closing session 1 persists telemetry and releases concurrency lease; replaying grant1 still fails 401.
   pairServer1.emitMessage({ type: "close" });
   await pendingFinish1;
   const rows = await db.select().from(daily);
@@ -1013,6 +1030,7 @@ test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIM
     ctx: { waitUntil(p) { pendingFinish2 = p; } },
   });
   assert.equal(upgraded2.status, 101);
+  assert.doesNotMatch(JSON.stringify(upstream2.sent[0].setup), /get_selected_tasks|propose_bulk/);
 
   // Crash recovery: even if session 2 never wrote ended_at, once clock passes its 60s lease_until, a new session succeeds.
   clock += grant2.maxDurationSec * 1000 + 1;
@@ -1446,4 +1464,154 @@ test("bridgeLiveSession はツール回数・送信帯域・テキストター�
     assert.equal(fOutcome, "upstream_send_failed", `mode=${mode}`);
     assert.equal(fClient.closed, true, `mode=${mode}`);
   }
+});
+
+test("Liveの相談対象は重複なしで最大5件。クライアントによる関数応答や結果の注入を拒否する", () => {
+  const parse = (taskIds: unknown) => parseLiveClientMessage(JSON.stringify({ type: "selection", taskIds }));
+  for (const taskIds of [[], ["a-1", "b", "c", "d", "e"]])
+    assert.deepEqual(parse(taskIds), { type: "selection", taskIds });
+  for (const invalid of [["a", "a"], ["a", "b", "c", "d", "e", "f"], [null], [""], ["x".repeat(129)], ["a b"], {}])
+    assert.equal(parse(invalid), undefined);
+  for (const type of ["result", "toolResponse", "functionResponses"])
+    assert.equal(parseLiveClientMessage(JSON.stringify({ type, response: { ok: true } })), undefined);
+  const base = selectHayateTools();
+  const voice = withLiveWorkspace(base);
+  for (const tool of ["get_selected_tasks", "show_calendar", "propose_action", "propose_bulk"]) {
+    assert.equal(base.allows(tool), false);
+    assert.equal(voice.allows(tool), true);
+  }
+  assert.equal(voice.allows("list_github_reviews"), false);
+});
+
+type LiveReply = { id: string; name: string; response: Record<string, unknown> };
+async function liveReplies(upstream: FakeSocket, index: number) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const replies = upstream.sent.filter(frame => frame.toolResponse)[index]?.toolResponse as
+      { functionResponses: LiveReply[] } | undefined;
+    if (replies) return replies.functionResponses;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail("Live functionResponses が返らなかった");
+}
+
+test("Liveの検索・選択・詳細・返信案を画面とモデルに返し、確定前に更新しない", async t => {
+  const { db, actor, other } = await fixture(t);
+  const project = await saveProject(db, actor, { name: "会場", color: "#205bda" });
+  const add = (title: string, projectId?: string) =>
+    saveRequest(db, actor, { title, ...(projectId && { projectId }), requestId: crypto.randomUUID() });
+  const first = await add("机を調達", project.id);
+  const second = await add("椅子を調達", project.id);
+  const elsewhere = await add("別の仕事");
+  const foreign = await saveRequest(db, other, { title: "他人の仕事", requestId: crypto.randomUUID() });
+  const agent = await manage(db, actor, ["agents"], "POST", { name: "作業係" });
+  assert.ok("id" in agent);
+  const worker = { agentId: agent.id, boardId: actor.boardId };
+  await recordEvent(db, worker, first.id, "claim", { assignedOnly: false });
+  const question = await recordEvent(db, worker, first.id, "questions", { version: 1, message: "机は何台？" });
+  const ticket = { sid: "sid-cards", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck",
+    pid: project.id, gh: false, dur: 60, workspace: true as const, exp: Date.now() + 60000 };
+  const client = makeFakeSocket(), upstream = makeFakeSocket();
+  bridgeLiveSession({
+    client, upstream, model: liveGatewayModel, ticket,
+    toolsProfile: withLiveWorkspace(selectHayateTools()),
+    executeTool: (call, live) => boardTools(db, actor, new Date(), ticket.sid, ticket.pid)(call, live),
+    limits: { maxToolCallsPerSession: 18 },
+  });
+  t.after(() => client.emitClose());
+  upstream.emitMessage({ setupComplete: {} });
+  assert.equal(client.sent[0].workspace, true);
+  const select = (...taskIds: string[]) => client.emitMessage({ type: "selection", taskIds });
+  let index = 0;
+  const call = (...functionCalls: { name: string; id: string; args?: object }[]) => {
+    upstream.emitMessage({ toolCall: { functionCalls } });
+    return liveReplies(upstream, index++);
+  };
+  const cards = () => client.sent.filter(frame => frame.type === "result");
+  const search = await call({ name: "search_tasks", id: "q1", args: { keyword: "調達" } },
+    { name: "aggregate_tasks", id: "q2", args: { by: "status" } });
+  assert.deepEqual(search.map(r => [r.id, r.name, r.response.total]), [["q1", "search_tasks", 2], ["q2", "aggregate_tasks", 2]]);
+  assert.deepEqual(cards().map(r => r.callId), ["q1", "q2"]);
+  assert.match(JSON.stringify(cards()), new RegExp(first.id));
+  assert.ok(!JSON.stringify(search).includes(first.id));
+  assert.equal((await call({ name: "propose_action", id: "no", args: { action: "reply" } }))[0].response.error, "select_tasks_first");
+  select(first.id);
+  const answers = await call({ name: "get_selected_tasks", id: "s" },
+    { name: "get_task", id: "d", args: { number: 1 } },
+    { name: "propose_action", id: "a", args: { action: "reply", message: "5台で" } });
+  assert.equal(answers[0].response.total, 1);
+  assert.match(JSON.stringify(answers[1].response), /机は何台/);
+  assert.deepEqual(answers[2].response, { displayed: true, requiresUserConfirmation: true, numbers: [1] });
+  assert.equal(cards().at(-2)?.callId, "d");
+  assert.deepEqual(cards().at(-1)?.result, { tool: "propose_action", taskIds: [first.id], questionId: question.latestEventId,
+    action: "reply", message: "5台で" });
+  for (const secret of [first.id, question.latestEventId!, "5台で"]) assert.ok(!JSON.stringify(answers).includes(secret));
+  assert.equal((await boardSnapshot(db, actor)).tasks.find(t => t.id === first.id)?.latestKind, "question");
+  const invalid = await call({ name: "propose_action", id: "fake", args: { action: "reply", questionId: "from-model" } },
+    { name: "propose_bulk", id: "one", args: { action: "pause" } });
+  assert.deepEqual(invalid.map(r => r.response.error), ["invalid_arguments", "select_tasks_first"]);
+  select(second.id);
+  const wrong = await call({ name: "propose_action", id: "reply", args: { action: "reply" } },
+    { name: "propose_action", id: "forged", args: { action: "edit", taskIds: [first.id] } });
+  assert.deepEqual(wrong.map(r => r.response.error), ["question_unavailable", "invalid_arguments"]);
+  select(first.id, second.id);
+  assert.equal((await call({ name: "propose_action", id: "many", args: { action: "edit" } }))[0].response.error, "select_tasks_first");
+  const batch = await call({ name: "propose_bulk", id: "b", args: { action: "assign" } },
+    { name: "show_calendar", id: "day", args: { date: "2027-02-01" } },
+    { name: "ask_user", id: "ask", args: { question: "どちら？", options: ["机", "椅子"] } });
+  assert.deepEqual(batch.map(r => r.response), [
+    { displayed: true, requiresUserConfirmation: true, numbers: [1, 2] },
+    { displayed: true, date: "2027-02-01" }, { displayed: true, awaitingUserAnswer: true },
+  ]);
+  const count = cards().length;
+  for (const invalid of [foreign, elsewhere]) {
+    select(first.id, invalid.id);
+    const result = await call({ name: "get_selected_tasks", id: "foreign" + index });
+    assert.deepEqual(result[0].response, { error: "selection_unavailable" });
+  }
+  assert.equal(cards().length, count);
+  assert.doesNotMatch(JSON.stringify(upstream.sent), /他人の仕事|別の仕事/);
+});
+
+test("同じLiveバッチ内のキャンセルと選択の差し替えは、画面への配信直前にも確認する", async t => {
+  const { db, actor } = await fixture(t);
+  const task = await saveRequest(db, actor, { title: "確認対象", requestId: crypto.randomUUID() });
+  const client = makeFakeSocket(), upstream = makeFakeSocket();
+  const ticket = { sid: "sid-race", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck",
+    gh: false, dur: 60, workspace: true as const, exp: Date.now() + 60000 };
+  const run = boardTools(db, actor, new Date());
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const inSecond = new Promise<void>(resolve => { started = resolve; });
+  bridgeLiveSession({
+    client, upstream, ticket, model: liveGatewayModel, toolsProfile: withLiveWorkspace(selectHayateTools()),
+    async executeTool(call, selection) {
+      if (call.id === "second") { started(); await paused; }
+      return run(call, selection);
+    },
+  });
+  t.after(() => client.emitClose());
+  upstream.emitMessage({ setupComplete: {} });
+  client.emitMessage({ type: "selection", taskIds: [task.id] });
+  upstream.emitMessage({ toolCall: { functionCalls: [
+    { id: "first", name: "search_tasks", args: {} },
+    { id: "second", name: "propose_action", args: { action: "edit" } },
+  ] } });
+  await inSecond;
+  upstream.emitMessage({ toolCallCancellation: { ids: ["first"] } });
+  client.emitMessage({ type: "selection", taskIds: [] });
+  release();
+  assert.deepEqual(await liveReplies(upstream, 0), [
+    { id: "second", name: "propose_action", response: { error: "selection_changed" } },
+  ]);
+  assert.equal(client.sent.some(f => f.type === "result"), false);
+  const send = client.send;
+  client.send = data => {
+    if (JSON.parse(data).type === "result") throw new Error("closed");
+    send(data);
+  };
+  upstream.emitMessage({ toolCall: { functionCalls: [{ id: "calendar", name: "show_calendar", args: {} }] } });
+  assert.deepEqual(await liveReplies(upstream, 1), [
+    { id: "calendar", name: "show_calendar", response: { error: "display_failed" } },
+  ]);
 });

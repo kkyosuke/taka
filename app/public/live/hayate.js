@@ -375,8 +375,8 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
       const reply = answer.cloneNode(true);
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
-      const proposal = reply.querySelector("button.hayate-task-row");
-      if (proposal) proposal.replaceWith(proposal.querySelector("strong").textContent);
+      for (const proposal of reply.querySelectorAll("button.hayate-task-row"))
+        proposal.replaceWith(proposal.querySelector("strong").textContent);
       // History keeps readable text/links, not stale approval or retry actions.
       reply.querySelectorAll(".hayate-calendar, .hayate-suggestions, button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
@@ -429,6 +429,7 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
     }
     prior = true;
     bottom();
+    return prompt;
   }
   return { start, discardPreview, lift, stopMotion };
 }
@@ -1254,6 +1255,7 @@ function openHayate(orb = null, consultation = null, options = null) {
   measure.observe(field);
   dialog.addEventListener("close", () => measure.disconnect(), { once:true });
   function draftPrompt(prompt) {
+    if (live?.isActive()) return live.suggest(prompt);
     if (field.value || sending || field.readOnly) return field.focus();
     field.value = prompt;
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1288,6 +1290,7 @@ function openHayate(orb = null, consultation = null, options = null) {
   }
   form.addEventListener("hayate:contexts", () => {
     highlightSelection();
+    live?.syncSelection();
     syncSubmit();
   });
   field.addEventListener("keydown", event => {
@@ -1318,6 +1321,9 @@ function openHayate(orb = null, consultation = null, options = null) {
     quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
   function showResult(result, turn, sentContexts = []) {
+    renderResult(answer, result, turn, sentContexts);
+  }
+  function renderResult(answer, result, turn, sentContexts) {
     answer.replaceChildren();
     if (result.tool === "list_github_reviews") {
       quick.clear();
@@ -1335,7 +1341,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       reviews = undefined;
     }
     if (result.tool === "propose_task") {
-      quick.propose(result, turn, selectedProject);
+      quick.propose(result, turn, selectedProject, undefined, answer);
       feedback.show("ai_create");
       return;
     }
@@ -1366,6 +1372,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       button.textContent = targets.length + "件の操作を確認（" + action + "）";
       button.onclick = () => openHayateBulk(dialog, targets, result, saved => {
         turn.answer = label.textContent = action + "・" + saved + "/" + targets.length + "件を保存";
+        turn.notify?.("画面での操作結果：" + turn.answer);
         button.remove();
       });
       answer.append(label, button);
@@ -1389,7 +1396,12 @@ function openHayate(orb = null, consultation = null, options = null) {
         pick.type = "button";
         pick.textContent = option;
         pick.onclick = () => {
-          if (!dialog.open || !answer.contains(pick) || field.value || liveBoard.boardId() !== board) return;
+          if (!dialog.open || !answer.contains(pick) || liveBoard.boardId() !== board) return;
+          if (live?.isActive()) {
+            if (live.sendText(option)) for (const button of choices.querySelectorAll("button")) button.disabled = true;
+            return;
+          }
+          if (field.value) return;
           field.value = option;
           field.dispatchEvent(new Event("input"));
           form.requestSubmit();
@@ -1692,6 +1704,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       projectContext.hidden = false;
     }
   }
+  // Only explicit selections follow the voice session. Unsent @ references and images stay in the composer.
+  const voiceSelection = () => contexts.pending().filter(item => item.kind === "task" && item.pinned);
   live = window.takaHayateLive?.createHayateLiveController({
     dialog,
     companion,
@@ -1703,18 +1717,55 @@ function openHayate(orb = null, consultation = null, options = null) {
       return liveBoard.overview();
     },
     getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
-    onResult(result, captions) {
+    getSelection: voiceSelection,
+    unpin: item => contexts.pin(item, true),
+    onResult(result, captions, group) {
       if (!dialog.open) return;
       const data = liveBoard.overview();
       if (!data) return;
       if (board && data.boardId !== board) return close();
       lockProjectForSession();
       if (!quick) bindBoard(data);
-      const spokenQ = captions?.userText || "（音声会話）";
-      chat.start(spokenQ, false, [], []);
-      const turn = { question: spokenQ, answer: "" };
-      showResult(result, turn);
-      history.push(turn);
+      const targets = voiceSelection();
+      if (result.tool === "propose_action" || result.tool === "propose_bulk") {
+        if (!Array.isArray(result.taskIds) || result.taskIds.length !== targets.length ||
+          targets.some((t, i) => t.taskId !== result.taskIds[i]) ||
+          (result.tool === "propose_action" ? targets.length !== 1 : targets.length < 2)) {
+          result = { answer: "選択が変わりました。対象を確認してもう一度お話しください。" };
+        }
+      }
+      // A single spoken turn can trigger several calls, followed by a late transcript.
+      // Keep every card and record the question and spoken explanation only once.
+      if (!group.parts) {
+        const parts = group.parts = [];
+        let transcript;
+        const turn = {
+          question: captions.userText || "（音声会話）",
+          get answer() {
+            return [transcript, ...parts.map(part => part.answer)].filter(Boolean).join("\n");
+          },
+        };
+        const prompt = chat.start(turn.question, false, [], targets);
+        history.push(turn);
+        group.finish = (question, spoken) => {
+          turn.question = question.slice(0, 10000);
+          const text = prompt.querySelector(".hayate-prompt-text") || prompt;
+          setChatText(text, turn.question);
+          if (!spoken || parts.some(part => part.answer === spoken)) return;
+          transcript = spoken;
+          const summary = document.createElement("div");
+          summary.className = "hayate-text hayate-live-summary";
+          setChatText(summary, spoken);
+          answer.prepend(summary);
+        };
+      }
+      const part = { answer: "" };
+      group.parts.push(part);
+      if (result.tool?.startsWith("propose_")) part.notify = captions.notify;
+      const output = document.createElement("div");
+      output.className = "hayate-live-result";
+      answer.append(output);
+      renderResult(output, result, part, targets);
     },
     onTurn({ question: spokenQ, answer: spokenA }) {
       if (!dialog.open) return;

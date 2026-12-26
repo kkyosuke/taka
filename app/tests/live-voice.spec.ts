@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "./task-client";
+import { DatabaseSync } from "node:sqlite";
+import { localDatabase } from "../src/server/db/local.ts";
+import { bridgeLiveSession } from "../src/server/live/relay.ts";
+import type { LiveSocket } from "../src/server/live/gateway.ts";
+import { liveGatewayModel } from "../src/server/ai-usage.ts";
+import { boardTools, selectHayateTools, withLiveWorkspace } from "../src/server/tasks/hayate-tools.ts";
+import { capture, setup } from "./workflow";
+import { openHayate, openProposal } from "./hayate-quick";
 
 const evidenceDir = "../docs/pr-evidence/live-voice";
 const captureEvidence = process.env.CAPTURE_PR_EVIDENCE === "1";
@@ -584,4 +592,230 @@ test("通話中にタブが非表示（visibilitychange）になると自動で�
     };
   });
   expect(bgState).toEqual({ wsClosed: true, sentClose: true, micStopped: 1 });
+});
+
+// Wire the actual browser controller to the production relay and board tools. Only audio
+// hardware, the Upgrade transport and the provider's sequence of calls are simulated.
+interface TestLiveWindow {
+  __liveTest: { sockets: { sent: string[]; emit(frame: unknown): void }[] };
+}
+
+async function workspaceSession(page: Page, name: string, width: number, draft = false) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await installLiveVoiceMocks(page);
+  await enableLiveVoiceRoutes(page);
+  const fixture = await setup(page, name);
+  const textPosts: unknown[] = [];
+  await page.route("**/api/tasks/ask", async route => {
+    textPosts.push(route.request().postDataJSON());
+    await route.fulfill({ json: { answer: "履歴を確認しました" } });
+  });
+  await page.goto("/app");
+  const chat = await openHayate(page, false);
+  if (draft) {
+    const file = await page.evaluate(() => document.createElement("canvas").toDataURL("image/png"));
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"), chat.getByRole("button", { name: "ファイルを添付", exact: true }).click(),
+    ]);
+    await chooser.setFiles({ name: "別件.png", mimeType: "image/png", buffer: Buffer.from(file.split(",")[1], "base64") });
+    await expect(chat.locator(".hayate-attach-list")).toContainText("別件.png");
+    await chat.locator(".ask-message textarea").fill("未送信の依頼");
+  }
+  await chat.locator(".hayate-live-trigger").click();
+  const sessionRequest = page.waitForRequest(req => req.url().endsWith("/api/tasks/live/session"));
+  await chat.locator("[data-live-start]").click();
+  const body = (await sessionRequest).postDataJSON();
+  expect(body.workspace).toBe(true);
+  await page.waitForFunction(() => (window as unknown as TestLiveWindow).__liveTest.sockets.length === 1);
+  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite", { timeout: 5000 });
+  const db = localDatabase(sqlite);
+  const boardId = body.boardId;
+  const userId = String(sqlite.prepare("SELECT owner_id FROM board WHERE id=?").get(boardId)!.owner_id);
+  function peer() {
+    const events = new EventTarget();
+    const frames: Record<string, unknown>[] = [];
+    const socket = Object.assign(events, {
+      send(data: string) { frames.push(JSON.parse(data)); },
+      close() {},
+    });
+    return {
+      socket: socket as unknown as LiveSocket, frames,
+      emit(frame: unknown) { events.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) })); },
+    };
+  }
+  const client = peer(), upstream = peer();
+  const bridge = bridgeLiveSession({
+    client: client.socket, upstream: upstream.socket, model: liveGatewayModel,
+    ticket: { bid: boardId, uid: userId, sid: "voice", cid: "hayate", vp: "Puck",
+      workspace: true, gh: false, dur: 120, exp: Date.now() + 20000 },
+    toolsProfile: withLiveWorkspace(selectHayateTools()),
+    executeTool: (call, selection) => boardTools(db, { boardId, userId }, new Date(), "voice")(call, selection),
+  });
+  const drain = async () => {
+    const outgoing = await page.evaluate(frames => {
+      const ws = (window as unknown as TestLiveWindow).__liveTest.sockets[0];
+      for (const frame of frames) ws.emit(frame);
+      return ws.sent.splice(0);
+    }, client.frames.splice(0));
+    for (const text of outgoing) client.emit(JSON.parse(text));
+    return outgoing.map(text => JSON.parse(text));
+  };
+  upstream.emit({ setupComplete: {} });
+  await drain();
+  const stage = chat.locator(".hayate-live-stage");
+  await expect(stage).toHaveAttribute("data-live-state", "listening");
+  let calls = 0;
+  const call = async (question: string, name: string, args: object, spoken: string) => {
+    await drain();
+    upstream.emit({ serverContent: { inputTranscription: { text: question } } });
+    const id = "call-" + ++calls;
+    upstream.emit({ toolCall: { functionCalls: [{ name, args, id }] } });
+    await expect.poll(() => upstream.frames.filter(f => f.toolResponse).length).toBe(calls);
+    const frame = upstream.frames.at(-1)?.toolResponse as { functionResponses: { id: string; name: string; response: unknown }[] };
+    expect(frame.functionResponses).toMatchObject([{ id, name }]);
+    await drain();
+    upstream.emit({ serverContent: { outputTranscription: { text: spoken }, turnComplete: true } });
+    await drain();
+    return frame.functionResponses[0].response;
+  };
+  return { ...fixture, chat, stage, drain, call, textPosts, upstream, async close() {
+    bridge.close();
+    sqlite.close();
+    await page.unrouteAll({ behavior: "wait" });
+  } };
+}
+
+for (const width of [390, 1280]) {
+  test("Liveの検索、選択、返信案、本人の保存、再検索と文字への引き継ぎ " + width, async ({ page }) => {
+    const session = await workspaceSession(page, "workspace-live-" + width, width);
+    const { api, chat, stage, drain, call, textPosts } = session;
+    try {
+      const id = await session.ask("公開前の内容を確認");
+      const answer = chat.locator(".hayate-answer");
+      const summary = await call("判断待ちを見せて", "aggregate_tasks", { group: "判断待ち" }, "確認が必要な仕事は1件です。");
+      expect(summary).toMatchObject({ total: 1 });
+      expect(JSON.stringify(summary)).not.toContain(id);
+      await expect(answer).toContainText("確認が必要な仕事は1件です。");
+      await answer.locator(".hayate-result").click();
+      const panel = chat.locator(".hayate-workspace[open]");
+      await expect(panel).toContainText("この内容で公開してもよいですか？");
+      await panel.getByText("チャットに戻る").click();
+      await expect(stage.locator("[data-live-selection]")).toContainText("公開前の内容を確認");
+      expect(await drain()).toContainEqual({ type: "selection", taskIds: [id] });
+      const detail = await call("これはどんな質問？", "get_task", { number: 1 }, "公開してよいか聞いています。");
+      expect(JSON.stringify(detail)).toContain("この内容で公開してもよいですか？");
+      await expect(answer.locator(".hayate-result")).toHaveCount(1);
+      await capture(page, "live-detail-" + width);
+      const ack = await call("公開は明日と伝えて", "propose_action", { action: "reply", message: "明日公開してください" }, "返信案を確認してください。");
+      expect(ack).toEqual({ displayed: true, requiresUserConfirmation: true, numbers: [1] });
+      await expect(answer.locator(".hayate-action-proposal")).toBeVisible();
+      await capture(page, "live-proposal-" + width);
+      await answer.locator(".hayate-action-proposal").click();
+      const form = page.locator(".hayate-action-dialog[open]");
+      await expect(form.locator("textarea")).toHaveValue("明日公開してください");
+      expect((await api("/" + id)).latestKind).toBe("question");
+      await form.locator("textarea").fill("あす午前に公開してください");
+      await form.getByText("この内容で返信").click();
+      await expect(answer).toContainText("保存済み");
+      const messages = await drain();
+      expect(messages).toContainEqual({ type: "text", text: "画面での操作結果：#1 質問に返信・保存済み" });
+      expect(JSON.stringify(messages)).not.toContain("あす午前");
+      expect((await api("/" + id)).events.at(-1)).toMatchObject({ kind: "reply", body: "あす午前に公開してください" });
+      expect(await call("残っている？", "search_tasks", { group: "判断待ち" }, "残りは0件です。")).toMatchObject({ total: 0 });
+      await stage.locator("[data-live-selection] button").click();
+      expect(await drain()).toContainEqual({ type: "selection", taskIds: [] });
+      await stage.locator("[data-live-end]").click();
+      expect(textPosts).toHaveLength(0);
+      const field = chat.locator(".ask-message textarea");
+      await field.fill("直前のやりとりを教えて");
+      await field.press("Control+Enter");
+      await expect(answer).toHaveText("履歴を確認しました");
+      expect(textPosts[0]).toMatchObject({ history: [
+        { question: "判断待ちを見せて", answer: expect.stringContaining("確認が必要な仕事は1件です。") },
+        { question: "これはどんな質問？" }, { question: "公開は明日と伝えて", answer: expect.stringContaining("保存済み") },
+        { question: "残っている？", answer: expect.stringContaining("残りは0件です。") },
+      ] });
+    } finally { await session.close(); }
+  });
+}
+
+test("Liveの選択肢を同じ通話へ返し、予定表と作成案を表示して本人の確定後だけ登録する", async ({ page }) => {
+  const session = await workspaceSession(page, "live-followup", 390, true);
+  const { chat, stage, call, drain, textPosts, api, upstream } = session;
+  const uploads: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/attachments")) uploads.push(r.url()); });
+  try {
+    await call("どちらを見よう", "ask_user", { question: "何を確認しますか？", options: ["予定表", "成果物"] }, "どちらにしますか？");
+    await chat.locator(".hayate-options").getByText("予定表").click();
+    expect(await drain()).toContainEqual({ type: "text", text: "予定表" });
+    expect(upstream.frames.at(-1)).toEqual({ realtimeInput: { text: "予定表" } });
+    await call("", "show_calendar", { date: "2027-02-02" }, "2月2日の予定表を出しました。");
+    await expect(chat.locator(".hayate-calendar")).toContainText("2027/02/02");
+    await capture(page, "live-calendar");
+    await call("会場の確保をお願い", "propose_task", { title: "会場の確保", description: "空きを調べる" }, "確認をお願いします。");
+    await openProposal(chat);
+    expect((await api("")).tasks).toHaveLength(0);
+    await chat.getByRole("button", { name: "タスクを作成", exact: true }).click();
+    await expect(chat.locator("[data-outcome=created]")).toBeVisible();
+    expect((await api("")).tasks).toHaveLength(1);
+    expect(JSON.stringify(await drain())).toContain("タスクを作成しました");
+    expect(textPosts).toHaveLength(0);
+    expect(uploads).toHaveLength(0);
+    expect(JSON.stringify(upstream.frames)).not.toContain("未送信の依頼");
+    await stage.locator("[data-live-end]").click();
+    await expect(chat.locator(".ask-message textarea")).toHaveValue("未送信の依頼");
+    await expect(chat.locator(".hayate-attach-list")).toContainText("別件.png");
+  } finally { await session.close(); }
+});
+
+test("Liveで質問候補を確認して送信し、選択確認と一括操作案を同じ発話にまとめて表示する", async ({ page }) => {
+  const session = await workspaceSession(page, "live-bulk", 390);
+  const { chat, stage, api, agent, drain, call, upstream } = session;
+  try {
+    const tasks = [await api("", { title: "原稿を確認" }, 201), await api("", { title: "図版を用意" }, 201)];
+    await call("一覧を見せて", "search_tasks", {}, "仕事は2件です。");
+    const answer = chat.locator(".hayate-answer");
+    const suggest = answer.getByText("担当を相談", { exact: true });
+    await suggest.click();
+    const draft = stage.locator("[data-live-draft]");
+    await expect(draft).toContainText("割り振り");
+    await draft.locator("[data-live-cancel]").click();
+    await expect(draft).toBeHidden();
+    expect(await drain()).toHaveLength(0);
+    await suggest.click();
+    await draft.locator("[data-live-send]").click();
+    expect(await drain()).toEqual([{ type: "text", text: expect.stringContaining("割り振り") }]);
+    upstream.emit({ serverContent: { outputTranscription: { text: "対象を選んでください。" }, turnComplete: true } });
+    await drain();
+    await call("その一覧をもう一度", "search_tasks", {}, "選べます。");
+    for (const n of [1, 2]) await answer.getByRole("button", { name: "タスク #" + n + " を選択" }).click();
+    expect((await drain()).at(-1)).toEqual({ type: "selection", taskIds: [tasks[1].id, tasks[0].id] });
+    upstream.emit({ toolCall: { functionCalls: [
+      { id: "picked", name: "get_selected_tasks", args: {} },
+      { id: "change", name: "propose_bulk", args: { action: "assign", agent: "Codex" } },
+    ] } });
+    await expect.poll(() => upstream.frames.filter(f => f.toolResponse).length).toBe(3);
+    expect(upstream.frames.at(-1)).toMatchObject({ toolResponse: { functionResponses: [
+      { id: "picked", name: "get_selected_tasks", response: { total: 2 } },
+      { id: "change", name: "propose_bulk", response: { numbers: [2, 1], requiresUserConfirmation: true } },
+    ] } });
+    await drain();
+    upstream.emit({ serverContent: { inputTranscription: { text: "この2件はCodexに" },
+      outputTranscription: { text: "担当の変更案を出しました。" }, turnComplete: true } });
+    await drain();
+    await expect(chat.locator("section > .hayate-chat-prompt")).toContainText("この2件はCodexに");
+    await expect(chat.locator(".hayate-chat-history .hayate-chat-prompt").first()).toHaveText("一覧を見せて");
+    await expect(answer.locator(".hayate-live-result")).toHaveCount(2);
+    await expect(answer.locator(".hayate-live-summary")).toHaveText("担当の変更案を出しました。");
+    await expect(answer.locator(".hayate-action-proposal")).toBeVisible();
+    await capture(page, "live-bulk");
+    await answer.locator(".hayate-action-proposal").click();
+    const box = page.locator(".hayate-bulk-dialog[open]");
+    for (const t of tasks) expect((await api("/" + t.id)).assignedAgentId).toBeFalsy();
+    await box.getByRole("button", { name: "2件の担当を変更" }).click();
+    await expect(box).toContainText("2件中2件を保存");
+    for (const t of tasks) expect((await api("/" + t.id)).assignedAgentId).toBe(agent.id);
+    expect(await drain()).toContainEqual({ type: "text", text: expect.stringContaining("2/2件を保存") });
+  } finally { await session.close(); }
 });
