@@ -34,7 +34,7 @@ function hayateActionControls(host, task) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = hayateActions[action];
-    button.onclick = () => openHayateAction(host, task, { action }, button);
+    button.onclick = () => openHayateAction(host, task, { action, questionId: task.latestEventId }, button);
     controls.append(button);
   }
   return controls;
@@ -78,6 +78,10 @@ function refreshHayateTask(host, id, board) {
   host.dispatchEvent(new CustomEvent("hayate:updated", { detail: item }));
 }
 
+function hayateSameQuestion(task, questionId) {
+  return Boolean(questionId) && questionId === task.latestEventId;
+}
+
 async function openHayateAction(host, { id, number }, proposal, trigger, onSaved) {
   const board = liveBoard.boardId();
   if (!board || host.dataset.boardId !== board || !host.open || !trigger.isConnected || trigger.disabled) return;
@@ -101,6 +105,10 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onSaved
   if (!alive() || !trigger.isConnected) return box.close();
   if (task.id !== id || !hayateAvailableActions(task).includes(action)) {
     body.textContent = "このタスクは現在その操作ができません。最新の状態と権限を確認してください。";
+    return;
+  }
+  if (action === "reply" && !hayateSameQuestion(task, proposal.questionId)) {
+    body.textContent = "質問が変わりました。タスクを開き直して、新しい質問を確認してください。";
     return;
   }
   if (action === "assign") {

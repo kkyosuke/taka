@@ -251,6 +251,8 @@ test.describe("Todo の画像に手描き", () => {
       await field.press("Control+Enter");
       await expect(chat.locator(".hayate-answer")).toContainText("確認しました");
       expect(sent[0].question).toBe("確認\n① 見出しを変更");
+      // The answer can appear before the board refresh finishes in stubHayate.
+      await page.unrouteAll({ behavior: "wait" });
       return;
     }
     if (width === 390) {

@@ -7,6 +7,8 @@ export default {
     "tools": "src/server/tasks/hayate-tools.ts",
   },
   cases: [
+    ["diagnostic", "return { ...tool.card, questionId, ...extra };", "return { ...tool.card, ...extra };"],
+    ["diagnostic", "{ attachedContexts } : {}", "{ attachedContexts, questionId } : {}"],
     ["diagnostic", "question && input.workspace &&", "question &&"],
     ["tools", 'date > "2100-12-31"', 'false'],
     ["tools", "f.hasArtifacts !== Boolean(t.artifactCount)", "false"],
