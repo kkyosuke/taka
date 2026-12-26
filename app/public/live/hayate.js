@@ -2171,20 +2171,23 @@ function openHayate(orb = null, consultation = null, options = null) {
 }
 
 if (typeof document !== "undefined") {
-  const ask = document.createElement("button");
-  ask.id = "ask-hayate";
-  ask.type = "button";
-  ask.className = "header-shortcut";
-  ask.setAttribute("aria-haspopup", "dialog");
-  ask.dataset.companionLabel = "{name}に聞く";
-  ask.dataset.companionTitle = "{name}に聞く";
-  const questionLabel = `${window.takaCompanion.current.name}に聞く`;
-  ask.setAttribute("aria-label", questionLabel);
-  ask.title = questionLabel;
-  ask.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  const existingAsk = document.querySelector("#ask-hayate");
+  const ask = existingAsk || document.createElement("button");
+  if (!existingAsk) {
+    ask.id = "ask-hayate";
+    ask.type = "button";
+    ask.className = "header-shortcut";
+    ask.setAttribute("aria-haspopup", "dialog");
+    ask.dataset.companionLabel = "{name}に聞く";
+    ask.dataset.companionTitle = "{name}に聞く";
+    ask.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="9"/>
     <path d="M9.4 9a2.6 2.6 0 1 1 4.35 1.92c-1.03.9-1.75 1.1-1.75 2.58M12 16.75h.01"/>
   </svg>`;
+  }
+  const questionLabel = `${window.takaCompanion.current.name}に聞く`;
+  ask.setAttribute("aria-label", questionLabel);
+  ask.title = questionLabel;
   ask.onclick = () => openHayate();
   const orb = document.querySelector("nav .home-icon");
   orb.dataset.companionTitle = "長押しで{name}に聞く（押し続けて音声入力）";
@@ -2192,7 +2195,13 @@ if (typeof document !== "undefined") {
   orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
     <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
   </svg>`);
-  document.querySelector(".header-actions #profile").before(ask);
+  if (!existingAsk) {
+    document.querySelector(".header-actions #profile").before(ask);
+  }
+  if (window.__takaPendingAskHayate) {
+    delete window.__takaPendingAskHayate;
+    openHayate();
+  }
   if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")
     renderTodo();
 }

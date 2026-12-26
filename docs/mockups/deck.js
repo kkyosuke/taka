@@ -127,6 +127,7 @@ function setupTodoHawk(icon) {
     for (const touch of event.changedTouches) {
       if (touch.identifier === activeTouchId) {
         activeTouchId = null;
+        cancelHold();
         break;
       }
     }
@@ -134,6 +135,7 @@ function setupTodoHawk(icon) {
   window.addEventListener("touchend", clearActiveTouch, { capture: true, passive: true });
   window.addEventListener("touchcancel", clearActiveTouch, { capture: true, passive: true });
   icon.addEventListener("touchend", event => {
+    cancelHold();
     if (openedByHold && event.cancelable) event.preventDefault();
     openedByHold = false;
   }, { passive: false });
@@ -176,7 +178,9 @@ function setupTodoHawk(icon) {
     icon.classList.add("asking");
     hold = setTimeout(() => {
       cancelHold();
-      if (!icon.hasPointerCapture(event.pointerId) || !phone.matches ||
+      if (!icon.hasPointerCapture(event.pointerId) ||
+          (event.pointerType === "touch" && activeTouchId === null) ||
+          !phone.matches ||
           document.hidden || document.querySelector("dialog[open]")) return;
       dragged = true; // Suppress the link click after a long press.
       window.takaPulse?.("hold");

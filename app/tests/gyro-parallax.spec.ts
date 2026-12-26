@@ -69,15 +69,12 @@ test("ジャイロ連動の空パララックスをオプトインで有効化�
   await dispatchOrientation(page, 65, 24);
 
   await expect(sky).toHaveAttribute("data-gyro-active", "true");
-  const lightTilt = await page.evaluate(() => {
-    const el = document.getElementById("mobile-sky");
-    return {
-      x: parseFloat(el?.style.getPropertyValue("--sky-tilt-x") || "0"),
-      y: parseFloat(el?.style.getPropertyValue("--sky-tilt-y") || "0"),
-    };
-  });
-  expect(lightTilt.x).toBeGreaterThan(0.3);
-  expect(lightTilt.y).toBeGreaterThan(0.3);
+  await expect.poll(() =>
+    page.evaluate(() => parseFloat(document.getElementById("mobile-sky")?.style.getPropertyValue("--sky-tilt-x") || "0")),
+  ).toBeGreaterThan(0.3);
+  await expect.poll(() =>
+    page.evaluate(() => parseFloat(document.getElementById("mobile-sky")?.style.getPropertyValue("--sky-tilt-y") || "0")),
+  ).toBeGreaterThan(0.3);
   await capture(page, "gyro-parallax-light-390");
 
   // Switch to dark night sky preserving gyroParallax and verify parallax shifts moon/stars/clouds in dark mode.
@@ -87,15 +84,12 @@ test("ジャイロ連動の空パララックスをオプトインで有効化�
   await dispatchOrientation(page, 25, -24);
   await dispatchOrientation(page, 25, -24);
   await expect(sky).toHaveAttribute("data-gyro-active", "true");
-  const darkTilt = await page.evaluate(() => {
-    const el = document.getElementById("mobile-sky");
-    return {
-      x: parseFloat(el?.style.getPropertyValue("--sky-tilt-x") || "0"),
-      y: parseFloat(el?.style.getPropertyValue("--sky-tilt-y") || "0"),
-    };
-  });
-  expect(darkTilt.x).toBeLessThan(-0.3);
-  expect(darkTilt.y).toBeLessThan(-0.3);
+  await expect.poll(() =>
+    page.evaluate(() => parseFloat(document.getElementById("mobile-sky")?.style.getPropertyValue("--sky-tilt-x") || "0")),
+  ).toBeLessThan(-0.3);
+  await expect.poll(() =>
+    page.evaluate(() => parseFloat(document.getElementById("mobile-sky")?.style.getPropertyValue("--sky-tilt-y") || "0")),
+  ).toBeLessThan(-0.3);
   await capture(page, "gyro-parallax-dark-390");
 
   // Emulating prefers-reduced-motion resets tilt and stops parallax immediately.

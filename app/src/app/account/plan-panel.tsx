@@ -633,9 +633,19 @@ export default function BoardPlanPanel({
     const key = `${boardId}:${billing.currentPeriodEnd}:${billing.status}:${billing.cancelAtPeriodEnd}`;
     if (autoSyncedKey.current === key) return;
     autoSyncedKey.current = key;
+    let settled = false;
     const controller = new AbortController();
-    void syncBillingState({ mode: "overdue", signal: controller.signal });
-    return () => controller.abort();
+    void syncBillingState({ mode: "overdue", signal: controller.signal }).finally(
+      () => {
+        settled = true;
+      },
+    );
+    return () => {
+      controller.abort();
+      if (!settled && autoSyncedKey.current === key) {
+        autoSyncedKey.current = null;
+      }
+    };
   }, [
     showPlanControls,
     isStripe,

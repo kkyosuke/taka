@@ -774,6 +774,28 @@ test("クライアント純粋関数: hayateTaskStatus・hayateAvailableActions�
     "AIの再開待ち",
   );
 
+  // Standalone fallback (when reasons.js waitingReason is not loaded) must still classify blockers & start waits
+  const { hayateTaskStatus: standaloneHayateTaskStatus } = runInNewContext(
+    `${contextsSrc}\n({ hayateTaskStatus })`,
+    { statusLabels, awaitsAgentResume },
+  );
+  assert.equal(
+    standaloneHayateTaskStatus({ status: "pending", hasPrivateBlocker: true }, now),
+    "先行タスク待ち",
+  );
+  assert.equal(
+    standaloneHayateTaskStatus({ status: "pending", blockedBy: ["a"] }, now),
+    "先行タスク待ち 1件",
+  );
+  assert.equal(
+    standaloneHayateTaskStatus({ status: "pending", stepStartAt: "2027-06-11T00:00:00Z" }, now),
+    "開始時刻待ち",
+  );
+  assert.equal(
+    standaloneHayateTaskStatus({ status: "in_progress", hasPrivateBlocker: true }, now),
+    "進行中",
+  );
+
   const ctx = hayateContextFromTask({
     id: "t1",
     number: 12,

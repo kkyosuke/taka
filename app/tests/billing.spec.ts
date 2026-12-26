@@ -305,6 +305,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   let lastPortalRequest: Record<string, unknown> | null = null;
   const subscriptionRequests: Record<string, unknown>[] = [];
   let patchPlanCalls = 0;
+  let planGetCount = 0;
   const accountBundleResponses: Array<{
     pathname: string;
     cacheControl: string | null;
@@ -322,6 +323,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
 
   await page.route("**/api/account/plan", async (route) => {
     if (route.request().method() === "GET") {
+      planGetCount++;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -649,6 +651,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
 
   // 5. Card update opens Stripe payment_method_update flow directly and auto-syncs on return.
   nextSyncMode = "ok_unchanged";
+  const planGetsBeforePortal = planGetCount;
   await content.getByRole("button", { name: "カードを変更" }).click();
   await expect(content.getByRole("status")).toContainText(
     "お支払い設定から戻りました。",
@@ -659,6 +662,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     returnTo: "plan",
   });
   await expect(page).toHaveURL(/\/app#plan$/);
+  // Wait for the post-portal refresh GET /api/account/plan so it cannot consume step 5b's overdue mock.
+  await expect.poll(() => planGetCount).toBeGreaterThanOrEqual(planGetsBeforePortal + 2);
 
   // 5b. Overdue currentPeriodEnd automatically triggers one-shot sync and heals drifted state.
   const syncCountBeforeOverdue = syncRequests.length;
