@@ -102,6 +102,7 @@ function migrationSteps() {
     ["0077_billing_intro", read("0077_billing_intro.sql")],
     ["0078_intro_terms", read("0078_intro_terms.sql")],
     ["0079_live_voice_duration_quota", read("0079_live_voice_duration_quota.sql")],
+    ["0080_schedule_step_starts", read("0080_schedule_step_starts.sql")],
   ];
   return cachedSteps;
 }

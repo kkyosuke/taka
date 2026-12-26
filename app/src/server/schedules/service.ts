@@ -6,7 +6,9 @@ import {
   WORKDAY_WEEKDAYS,
   createScheduleSchema,
   maskToWeekdays,
+  scheduleFieldsSchema,
   updateScheduleSchema,
+  validateStepStarts,
   weekdaysToMask,
   type ScheduleChange,
 } from "@taka/mcp/schedules";
@@ -438,6 +440,7 @@ function children(
             scheduleId: sql<string | null>`${r.scheduleId}`.as("schedule_id"),
             revisionAt: sql<Date | null>`${r.effectiveAt.getTime()}`.as("revision_at"),
             scheduledAt: sql<Date | null>`${at}`.as("scheduled_at"),
+            stepStartAt: sql<Date | null>`NULL`.as("step_start_at"),
             requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
             assignedUserId: assignedUserExpr.as("assigned_user_id"),
           })
@@ -541,8 +544,8 @@ function scheduleTiming(
   };
 }
 
-const previewSchema = createScheduleSchema.pick({ rule: true, time_zone: true });
-const ownerEditScheduleSchema = createScheduleSchema.partial().extend({
+const previewSchema = scheduleFieldsSchema.pick({ rule: true, time_zone: true });
+const ownerEditScheduleSchema = scheduleFieldsSchema.partial().extend({
   schedule_id: updateScheduleSchema.shape.schedule_id,
   version: updateScheduleSchema.shape.version,
   enabled: updateScheduleSchema.shape.enabled,
@@ -739,6 +742,13 @@ export async function saveSchedule(
     if (!ensured) forbidden();
   }
   const rule = input.rule;
+  const timing = scheduleTiming(rule, prior);
+  if (effectiveWorkflow?.step_starts) {
+    if (effectiveWorkflow.step_starts.length !== effectiveWorkflow.steps.length)
+      bad("子タスクの開始タイミングの件数が工程数と一致していません。");
+    const stepStartError = validateStepStarts(effectiveWorkflow.step_starts, timing);
+    if (stepStartError) bad(stepStartError);
+  }
   const revision: Revision = {
     scheduleId: id,
     boardId,
@@ -755,7 +765,7 @@ export async function saveSchedule(
     description,
     structuredBrief,
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
-    ...scheduleTiming(rule, prior),
+    ...timing,
   };
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
@@ -973,7 +983,12 @@ export async function manageSchedule(
     bad("担当の設定を確認してください。");
   const edit = "schedule_id" in rest;
   const parsed = (edit ? ownerEditScheduleSchema : createScheduleSchema).safeParse(rest);
-  if (!parsed.success) bad("予定、目的、作業、完了条件と工程の入力を確認してください。");
+  if (!parsed.success) {
+    const specific = parsed.error.issues.find(
+      (issue) => issue.message.startsWith("子タスク") || issue.message.startsWith("開始時刻"),
+    );
+    bad(specific?.message ?? "予定、目的、作業、完了条件と工程の入力を確認してください。");
+  }
   const input = parsed.data;
   const hasAssigneeChange =
     assignee !== undefined || agentId !== undefined || rawAssigneeUserId !== undefined;

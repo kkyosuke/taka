@@ -105,7 +105,7 @@ function inboxQueries(
   if (!agentId) forbidden();
   const reservation = and(eq(task.boardId, boardId), eq(task.assignedAgentId, agentId));
   const cutoff = now.getTime() - HOUR;
-  const assignedAt = sql`coalesce(${task.assignedAt}, ${task.createdAt})`;
+  const assignedAt = sql`max(coalesce(${task.assignedAt}, ${task.createdAt}), coalesce(${task.stepStartAt}, 0))`;
   // A run may have been generated days before its slot. Only the slot counts.
   const reason = sql<Bucket>`CASE
     WHEN ${taskState.status} = 'waiting_for_input' THEN 'pending_reply'

@@ -55,4 +55,41 @@ test("予定の親の開始条件と、子の作成順を切り分ける", () =>
   assert.match(full, /順番に実行/);
   assert.match(full, /09.*処理8.*10.*処理9.*20.*処理19/);
   assert.doesNotMatch(full, /並行|前回|完了/);
+  const timed = preview({
+    ...empty,
+    steps: ["準備", "集計", "翌日確認", "フォロー"],
+    step_starts: [null, { day_offset: 0, hour: 21, minute: 0 }, { day_offset: 1 }, { day_offset: 3, hour: 9, minute: 30 }],
+  });
+  assert.match(timed, /開始 · 当日 21:00〜/);
+  assert.match(timed, /開始 · 翌日 00:00〜/);
+  assert.match(timed, /開始 · 3日後 09:30〜/);
+  assert.equal((timed.match(/step-start-meta/g) ?? []).length, 3);
+});
+
+test("タイムラインの工程には生成済みの開始時刻と未生成の相対開始タイミングを表示する", () => {
+  const attach = runInNewContext(readFileSync("public/live/timeline.js", "utf8") + "\nattachRunSteps", {
+    formatTime: (iso: string) => iso.slice(5, 16).replace("T", " "),
+  });
+  const run = {
+    id: "run-1",
+    k: 1,
+    raw: {
+      blockedBy: [],
+      runWorkflow: {
+        depends_on: [],
+        steps: ["準備", "集計", "翌日報告"],
+        step_starts: [null, { day_offset: 0, hour: 21, minute: 0 }, { day_offset: 1, hour: 9, minute: 0 }],
+      },
+    },
+    stops: [] as { label: string; task?: { id: string }; startLabel?: string; fallback: string }[],
+  };
+  attach([
+    run,
+    { id: "c0", raw: { parentId: "run-1", flowStep: 0, stepStartAt: null } },
+    { id: "c1", raw: { parentId: "run-1", flowStep: 1, stepStartAt: "2026-05-01T21:00:00+09:00" } },
+  ]);
+  assert.equal(run.stops[0].startLabel, undefined);
+  assert.equal(run.stops[1].startLabel, "05-01 21:00〜");
+  assert.equal(run.stops[2].startLabel, "翌日 09:00〜");
+  assert.equal(run.stops[2].fallback, "翌日報告 · 翌日 09:00〜 · 未生成");
 });

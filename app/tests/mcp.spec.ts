@@ -631,12 +631,28 @@ test.describe("定期予定の子タスクの担当権限", () => {
       for (const name of ["create_schedule", "update_schedule"]) {
         const schema = tools.find(tool => tool.name === name)!.inputSchema;
         expect(schema).toHaveProperty("properties.workflow.properties.step_agent_ids");
+        expect(schema).toHaveProperty("properties.workflow.properties.step_starts");
       }
-      const workflow = { overlap: "serial", depends_on: [], steps: ["集計", "検算"] };
+      const workflow = {
+        overlap: "serial",
+        depends_on: [],
+        steps: ["集計", "検算"],
+        step_starts: [null, { day_offset: 1, hour: 9, minute: 0 }],
+      };
       const plan = await call(client, "create_schedule", {
         title: "日次集計", brief: { goal: "売上の確認", work: "集計して検算", done: "結果を共有" },
         time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 9, minute: 0 }, workflow,
       });
+      expect(plan.workflow).toEqual(workflow);
+      const invalidOrder = await client.callTool({
+        name: "create_schedule",
+        arguments: {
+          title: "不正順序", brief: { goal: "検証", work: "検証", done: "検証" },
+          time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 19, minute: 0 },
+          workflow: { overlap: "parallel", depends_on: [], steps: ["早すぎ"], step_starts: [{ day_offset: 0, hour: 18, minute: 0 }] },
+        },
+      });
+      expect(invalidOrder.isError).toBe(true);
       const delegated = { ...workflow, step_agent_ids: [null, muse.id] };
       const edit = { schedule_id: plan.id, version: plan.version, workflow: delegated };
       expect(await call(client, "list_schedules")).not.toHaveProperty("stepAgentCandidates");

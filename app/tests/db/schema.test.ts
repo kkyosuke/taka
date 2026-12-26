@@ -69,7 +69,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1247,6 +1247,47 @@ test("D1 0075 は受付の振り分け権限を引き継がず、子タスクの
     schedule_id: plan.id, version: plan.version, workflow: { ...input.workflow, step_agent_ids: [null] },
   }, new Date(+now + 1)), { status: 403 });
   assert.equal(await binding.prepare("SELECT route_intake FROM agent WHERE id='a'").first("route_intake"), 1);
+});
+
+test("D1 0080 は既存タスクの step_start_at を NULL に保ち、工程の相対開始時刻を適用する", async () => {
+  const binding = await mf.getD1Database("STEP_START_UPGRADE");
+  await migrate(binding, 0, 79);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','step-start@example.test',0,0)");
+  await exec("INSERT INTO board(id,owner_id,created_at) VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','実行AI',0)");
+  await exec("INSERT INTO task(id,board_id,title,description,created_at,created_by,assigned_agent_id) VALUES ('existing','b','既存','',1,'a','a')");
+  await migrate(binding, 80, Infinity);
+  assert.equal(await binding.prepare("SELECT step_start_at FROM task WHERE id='existing'").first("step_start_at"), null);
+
+  const store = createAppDatabase(binding);
+  const ai = { boardId: "b", agentId: "a" };
+  const baseDay = Date.parse("2025-05-01T00:00:00+09:00");
+  const atHour = (h: number) => new Date(baseDay + h * 3_600_000);
+  const plan = await saveSchedule(store, ai, {
+    title: "夜間処理",
+    brief: { goal: "翌朝まで段階処理する", work: "2工程を実行", done: "報告する" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["準備", "翌朝報告"],
+      step_starts: [null, { day_offset: 1, hour: 9, minute: 0 }],
+    },
+  }, atHour(10));
+  const runId = (await binding.prepare("SELECT id FROM task WHERE schedule_id = ?").bind(plan.id).first<{ id: string }>())!.id;
+  await recordEvent(store, ai, runId, "claim", {}, undefined, atHour(19));
+  const step1 = (await binding.prepare("SELECT id, step_start_at FROM task WHERE parent_id = ? AND flow_step = 0").bind(runId).first<{ id: string; step_start_at: number | null }>())!;
+  assert.equal(step1.step_start_at, null);
+  await recordEvent(store, ai, step1.id, "claim", {}, undefined, atHour(19.1));
+  await recordEvent(store, ai, step1.id, "complete", { version: 1, message: "準備済み" }, undefined, atHour(19.2));
+  const step2 = (await binding.prepare("SELECT id, step_start_at FROM task WHERE parent_id = ? AND flow_step = 1").bind(runId).first<{ id: string; step_start_at: number | null }>())!;
+  const expectedStart = Date.parse("2025-05-02T09:00:00+09:00");
+  assert.equal(step2.step_start_at, expectedStart);
+  await assert.rejects(recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart - 1)), { status: 409 });
+  const claimed = await recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart));
+  assert.equal(claimed.status, "in_progress");
 });
 
 test("D1 の既存エージェントには権限を付与せず、同じボードの許可後だけ保存する", async () => {

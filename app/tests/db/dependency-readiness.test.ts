@@ -37,4 +37,11 @@ test("表示中の候補だけを重複なしで数え、実際に着手でき�
   assert.deepEqual(readyPrerequisites(tasks, [{ id: "active", name: "担当AI" }], new Date(now.getTime() - 1)).map(({ id }) => id), [
     "free", "reserved", "next-candidate",
   ]);
+  const stepFuture = row("step-future", { stepStartAt: new Date(now.getTime() + 1) });
+  const stepDue = row("step-due", { stepStartAt: now });
+  const blockedByStep = row("blocked-by-step", { blockedBy: ["step-future", "step-due"] });
+  assert.deepEqual(
+    readyPrerequisites([stepFuture, stepDue, blockedByStep], [{ id: "active", name: "担当AI" }], now),
+    [{ id: "step-due", count: 1, assignee: null }],
+  );
 });

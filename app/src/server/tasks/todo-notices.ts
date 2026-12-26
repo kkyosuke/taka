@@ -60,7 +60,7 @@ export function todoNoticeQueries(
   const dependencies = db.select({
     boardId: task.boardId,
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
-    scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
+    scheduledAt: task.scheduledAt, stepStartAt: task.stepStartAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
     assignedToOwner: task.assignedToOwner,
     assignedUserId: task.assignedUserId,
     activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
@@ -178,6 +178,7 @@ export function sharedTodoNoticeQueries(
           title: task.title,
           at: dependencyNotice.at,
           scheduledAt: task.scheduledAt,
+          stepStartAt: task.stepStartAt,
           intake: task.intake,
           assignedAgentId: task.assignedAgentId,
           assignedToOwner: task.assignedToOwner,
@@ -275,7 +276,7 @@ export function formatTodoNotices(
     ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
       ...item, eventId, kind: "stalled" as const, at,
     }] : []),
-    ...releases.map(({ boardId, taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, assignedUserId, activeReservation, hasAgent, assignee, candidate }) => ({
+    ...releases.map(({ boardId, taskId, eventId, title, at, scheduledAt, stepStartAt, intake, assignedAgentId, assignedToOwner, assignedUserId, activeReservation, hasAgent, assignee, candidate }) => ({
       taskId, eventId, title, at, kind: "dependency" as const,
       assignee: assignedToOwner
         ? assignedUserId
@@ -286,7 +287,7 @@ export function formatTodoNotices(
             ? "所有者"
             : "自分"
         : assignee,
-      eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
+      eligibility: dependencyEligibility({ scheduledAt, stepStartAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
     })),
     ...proposals.map((item) => {
       const hook = item.hook as InstructionHook;

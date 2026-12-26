@@ -486,7 +486,7 @@ window.takaBoard = (() => {
         childProgress: progressChart(progress.get(t.id), "border"),
         tag: projectLabel(t.projectId, t.projectName ?? ""),
         time: formatTime(t.updatedAt),
-        due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
+        due: t.scheduledAt ? formatTime(t.scheduledAt) : t.stepStartAt ? formatTime(t.stepStartAt) : "",
         reports: details.get(t.id) || [],
         get draft() {
           return drafts.get(draftKey()) || "";
@@ -562,7 +562,8 @@ window.takaBoard = (() => {
         row.raw.canEdit === false ||
         (row.raw.projectId && projectById.get(row.raw.projectId)?.preferences?.showInTodo === false)
       ) continue;
-      const scheduledMs = row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : NaN;
+      const startIso = row.raw.scheduledAt || row.raw.stepStartAt;
+      const scheduledMs = startIso ? Date.parse(startIso) : NaN;
       if (Number.isFinite(scheduledMs) && scheduledMs > dueNow) {
         if (scheduledMs < nextOwnerTodoAt) nextOwnerTodoAt = scheduledMs;
         continue;

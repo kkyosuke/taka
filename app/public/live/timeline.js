@@ -13,6 +13,13 @@ function timelineGroups(runs) {
   return [...groups.values()];
 }
 
+function formatStepStart(start) {
+  if (!start || !Number.isInteger(start.day_offset)) return "";
+  const day = start.day_offset === 0 ? "当日" : start.day_offset === 1 ? "翌日" : start.day_offset + "日後";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${day} ${pad(start.hour ?? 0)}:${pad(start.minute ?? 0)}〜`;
+}
+
 // Resolve against the board snapshot. A later schedule edit cannot rename
 // ungenerated steps of a run that has already started.
 function attachRunSteps(rows) {
@@ -33,11 +40,19 @@ function attachRunSteps(rows) {
       task: byId.get(id),
       fallback: "参照できません",
     }));
-    flow.steps.forEach((name, index) => row.stops.push({
-      label: "工程 " + (index + 1),
-      task: children.get(row.id)?.get(index),
-      fallback: name + (row.k === 4 ? " · 中止" : " · 未生成"),
-    }));
+    flow.steps.forEach((name, index) => {
+      const task = children.get(row.id)?.get(index);
+      const startSpec = flow.step_starts?.[index];
+      const startLabel = task?.raw.stepStartAt && typeof formatTime === "function"
+        ? formatTime(task.raw.stepStartAt) + "〜"
+        : formatStepStart(startSpec);
+      row.stops.push({
+        label: "工程 " + (index + 1),
+        task,
+        ...(startLabel && { startLabel }),
+        fallback: name + (startLabel ? " · " + startLabel : "") + (row.k === 4 ? " · 中止" : " · 未生成"),
+      });
+    });
   }
 }
 
@@ -56,21 +71,27 @@ function planPreview(flow, agents = []) {
     if (!id) return "";
     return `<small class="step-agent">担当 · ${escapeHtml(agents.find(a => a.id === id)?.name ?? "削除済みのAI")}</small>`;
   }
+  function stepStart(index) {
+    const label = formatStepStart(flow.step_starts?.[index]);
+    if (!label) return "";
+    return `<small class="step-start-meta">開始 · ${escapeHtml(label)}</small>`;
+  }
   return `${start}<section class="plan-flow" aria-labelledby="plan-flow-title">
     <div class="plan-flow-heading"><h2 id="plan-flow-title">実行フロー</h2>
       ${flow.steps.length > 1 ? "<span>順番に実行</span>" : ""}
     </div>
-    <ol role="list">${flow.steps.map((name, index) =>
-      `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><div><strong>${escapeHtml(name)}</strong>${stepAgent(index)}</div></li>`
-    ).join("")}</ol>
+    <ol role="list">${flow.steps.map((name, index) => {
+      const startMeta = stepStart(index);
+      return `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><div class="step-item"><div class="step-row"><strong>${escapeHtml(name)}</strong>${stepAgent(index)}</div>${startMeta}</div></li>`;
+    }).join("")}</ol>
   </section>`;
 }
 
 function runStops(row) {
   if (!row.stops?.length) return "";
-  return `<ol class="run-stops">${row.stops.map(({task, label, fallback}) =>
+  return `<ol class="run-stops">${row.stops.map(({task, label, startLabel, fallback}) =>
     `<li>${task
-      ? `<a href="${link(task,"schedules")}"><small>${label}</small><span>${task.title}</span>${statusTag(task.k)}</a>`
+      ? `<a href="${link(task,"schedules")}"><small>${label}</small><span class="stop-title">${task.title}${startLabel ? `<small class="stop-start">${escapeHtml(startLabel)}</small>` : ""}</span>${statusTag(task.k)}</a>`
       : `<div><small>${label}</small><span>${escapeHtml(fallback)}</span></div>`}</li>`
   ).join("")}</ol>`;
 }
