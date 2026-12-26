@@ -204,7 +204,7 @@ export function createServer(tasks: TaskOperations) {
         "一覧を見るだけなら list_tasks を使い、状態は変えません。作業する場合は get_task で内容・状態を読み、未着手なら claim_task に成功してから作業します。claim_task は既定で自分宛て（assigned_only=true）に限定され、未割当を人から明示依頼された場合だけ assigned_only=false を指定します。",
         scheduledRunGuidance,
         "taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt は実行予定時刻、id は今回のタスクです。通常の仕事と同じく、巡回では未着手の isAssignedToMe が true の場合だけ引き受けてください。",
-        "定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。",
+        "定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。定期予定の子タスクごとの開始タイミングは create_schedule / update_schedule の workflow.step_starts に steps と同じ長さの配列（null=前工程の完了後すぐ、または {day_offset: 0〜30, hour?: 0〜23, minute?: 0〜59}・時刻省略時は 00:00）で指定でき、開始時刻前の子タスクには stepStartAt が入り、その時刻を迎えるまで着手候補外で claim_task も拒否されます。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。成果確認には question_type=review を指定してください（既定で review_required=true になり、承認必須が自動で有効になります）。確認依頼の message または report には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。修正依頼後の再確認でも対象リンクは report.links に含め（省略時は直前の確認依頼のリンクが自動引き継ぎされ、リンクを外す場合だけ links=[] を明示します）、承認後の完了記録にも最後の確認依頼のリンクが残ります。",
         "質問に合わせて question_type を選びます。成果確認は review（既定で承認必須）、実行許可は permission、自由回答は text、方針選択は choice とし、choice の場合だけ reply_options に候補を2〜4件添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
@@ -278,7 +278,7 @@ export function createServer(tasks: TaskOperations) {
           status === 400
             ? "時刻・曜日・IANA タイムゾーン・タグ、子タスクの数・担当候補・開始タイミング（step_starts：親の予定時刻以降かつ前工程以降）を確認してください。"
             : status === 403
-              ? "予定の担当AIと編集権限を確認してください。他のAIへの割り当てを含む工程の設定・解除には、MCP接続設定で「子タスクの担当変更を許可」が必要です。工程を維持する更新では workflow を省略してください。"
+              ? "予定の担当AIと編集権限を確認してください。他のAIへの割り当てを含む工程の追加・変更・解除には、MCP接続設定で「子タスクの担当変更を許可」が必要です。工程を維持する更新では workflow を省略するか、step_starts のみ変更する場合は steps と step_agent_ids を変えずに指定してください。"
               : "list_schedules で予定の ID、担当 AI、最新の version を確認してください。タグの ID は list_projects で確認できます。";
       }
       if (kind === "intake") {
@@ -756,7 +756,7 @@ export function createServer(tasks: TaskOperations) {
     "list_schedules",
     {
       description:
-        "定期予定と次回の予定日時を取得します。子タスクの担当変更が許可されたAIには、自分のボードで指定可能な他のAIの id と name を stepAgentCandidates に返します。enabled で有効・停止中を絞り込みます。新規登録の前にこの一覧で既存の予定を調べてください。",
+        "定期予定と次回の予定日時、workflow（steps・step_agent_ids・step_starts）を取得します。子タスクの担当変更が許可されたAIには、自分のボードで指定可能な他のAIの id と name を stepAgentCandidates に返します。enabled で有効・停止中を絞り込みます。新規登録の前にこの一覧で既存の予定を調べてください。",
       inputSchema: z.strictObject({ enabled: z.boolean().optional() }),
       annotations: read,
     },
@@ -773,7 +773,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "現在の担当 AI が予定を変更します。工程を維持する場合は workflow を省略します。子タスクの担当や開始タイミングの変更は、他の工程と開始条件を保った workflow 全体に step_agent_ids や step_starts を指定します（別AIへの割り当ては list_schedules の stepAgentCandidates を確認）。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
+        "現在の担当 AI が予定を変更します。工程を維持する場合は workflow を省略します。子タスクの担当や開始タイミングの変更は、他の工程と開始条件を保った workflow 全体に step_agent_ids や step_starts を指定します（steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です。別AIへの割り当て追加・変更・解除は list_schedules の stepAgentCandidates を確認）。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),

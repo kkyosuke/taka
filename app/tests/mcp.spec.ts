@@ -720,8 +720,18 @@ test.describe("定期予定の子タスクの担当権限", () => {
       const after = await call(client, "list_schedules");
       expect(after).not.toHaveProperty("stepAgentCandidates");
       expect((await client.callTool({ name: "update_schedule", arguments: { ...edit, version: saved.version, workflow } })).isError).toBe(true);
-      expect(await call(client, "update_schedule", { schedule_id: plan.id, version: saved.version, enabled: false }))
-        .toMatchObject({ enabled: false, workflow: delegated });
+      const timedDelegated = { ...delegated, step_starts: [null, { day_offset: 1, hour: 9, minute: 0 }] };
+      const timedSaved = await call(client, "update_schedule", {
+        schedule_id: plan.id,
+        version: saved.version,
+        workflow: timedDelegated,
+      });
+      expect(timedSaved).toMatchObject({ assigneeAgentId: codex.id, workflow: timedDelegated });
+      await page.goto("/app#schedules/plan/" + plan.id);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.locator("#plans .plan-flow")).toContainText("翌日 09:00〜");
+      expect(await call(client, "update_schedule", { schedule_id: plan.id, version: timedSaved.version, enabled: false }))
+        .toMatchObject({ enabled: false, workflow: timedDelegated });
     } finally {
       await client.close();
     }

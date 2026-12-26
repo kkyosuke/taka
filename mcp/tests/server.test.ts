@@ -1287,6 +1287,33 @@ test("定期: workflow.depends_on 重複・step_agent_ids 件数不一致・毎�
   });
   assert.equal(sched400.isError, true);
   assert.match(sched400.content[0].text, /step_starts/);
+
+  const initRes = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  });
+  const initJson = await initRes.json();
+  assert.match(initJson.result.instructions, /workflow\.step_starts/);
+  assert.match(initJson.result.instructions, /stepStartAt/);
+
+  const toolsRes = await post({ method: "tools/list", params: {} });
+  const toolsJson = await toolsRes.json();
+  const listSchedTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "list_schedules");
+  const updateSchedTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "update_schedule");
+  assert.match(listSchedTool.description, /workflow（steps・step_agent_ids・step_starts）/);
+  assert.match(updateSchedTool.description, /steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です/);
+
+  const sched403 = await call("update_schedule", {
+    schedule_id: "s",
+    version: 12,
+    workflow: { overlap: "parallel", depends_on: [], steps: ["工程1"], step_starts: [{ day_offset: 1, hour: 9, minute: 0 }] },
+  }, {
+    ...tasks,
+    errorStatus: () => 403,
+    saveSchedule: async () => { throw Error("forbidden"); },
+  });
+  assert.equal(sched403.isError, true);
+  assert.match(sched403.content[0].text, /step_starts のみ変更する場合は steps と step_agent_ids を変えずに指定してください/);
 });
 
 

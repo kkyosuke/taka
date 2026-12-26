@@ -11,6 +11,7 @@ import {
   validateStepStarts,
   weekdaysToMask,
   type ScheduleChange,
+  type ScheduleWorkflow,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, type TaskDatabase } from "../db/queries.ts";
@@ -370,6 +371,18 @@ export function summarizeScheduleRows(
         activeMemberKeys,
       ),
     );
+}
+
+function sameStepDelegations(
+  prev: ScheduleWorkflow,
+  next: ScheduleWorkflow,
+): boolean {
+  if (prev.steps.length !== next.steps.length) return false;
+  for (let i = 0; i < prev.steps.length; i++) {
+    if (prev.steps[i] !== next.steps[i]) return false;
+    if ((prev.step_agent_ids?.[i] ?? null) !== (next.step_agent_ids?.[i] ?? null)) return false;
+  }
+  return true;
 }
 
 function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
@@ -870,7 +883,10 @@ export async function saveSchedule(
     const ids = [...new Set(input.workflow.step_agent_ids?.filter((id): id is string => id !== null))];
     // Replacing the entire workflow can also remove an existing delegation.
     // Timing-only updates omit workflow and preserve the stored assignments.
-    if (effectiveAgentId && (ids.some(id => id !== effectiveAgentId) ||
+    // Preserving the exact steps and step_agent_ids lets an assigned agent update
+    // step_starts / overlap / depends_on without needing assignScheduleSteps permission.
+    const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, input.workflow));
+    if (effectiveAgentId && !preservesStepDelegations && (ids.some(id => id !== effectiveAgentId) ||
       prior?.workflow?.step_agent_ids?.some(id => id && id !== effectiveAgentId))) {
       const permission = stepPermission(db, boardId, effectiveAgentId);
       if (!(await permission).length) forbidden();
