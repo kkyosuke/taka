@@ -40,17 +40,23 @@ function attachRunSteps(rows) {
       task: byId.get(id),
       fallback: "参照できません",
     }));
+    let chainStopped = row.k === 4 || row.raw?.status === "cancelled";
     flow.steps.forEach((name, index) => {
       const task = children.get(row.id)?.get(index);
+      if (task && (task.k === 4 || task.raw?.status === "cancelled")) chainStopped = true;
       const startSpec = flow.step_starts?.[index];
       const startLabel = task?.raw.stepStartAt && typeof formatTime === "function"
         ? formatTime(task.raw.stepStartAt) + "〜"
         : formatStepStart(startSpec);
+      const waitingBadge = task?.raw && typeof waitingReason === "function"
+        ? (waitingReason(task.raw)?.[0] || "")
+        : "";
       row.stops.push({
         label: "工程 " + (index + 1),
         task,
         ...(startLabel && { startLabel }),
-        fallback: name + (startLabel ? " · " + startLabel : "") + (row.k === 4 ? " · 中止" : " · 未生成"),
+        ...(waitingBadge && { waitingBadge }),
+        fallback: name + (startLabel ? " · " + startLabel : "") + (chainStopped ? " · 中止" : " · 未生成"),
       });
     });
   }
@@ -89,17 +95,25 @@ function planPreview(flow, agents = []) {
 
 function runStops(row) {
   if (!row.stops?.length) return "";
-  return `<ol class="run-stops">${row.stops.map(({task, label, startLabel, fallback}) =>
+  return `<ol class="run-stops">${row.stops.map(({task, label, startLabel, waitingBadge, fallback}) =>
     `<li>${task
-      ? `<a href="${link(task,"schedules")}"><small>${label}</small><span class="stop-title">${task.title}${startLabel ? `<small class="stop-start">${escapeHtml(startLabel)}</small>` : ""}</span>${statusTag(task.k)}</a>`
+      ? `<a href="${link(task,"schedules")}"><small>${label}</small><span class="stop-title">${task.title}${startLabel ? `<small class="stop-start">${escapeHtml(startLabel)}</small>` : ""}${waitingBadge ? `<small class="stop-wait">${escapeHtml(waitingBadge)}</small>` : ""}</span>${statusTag(task.k)}</a>`
       : `<div><small>${label}</small><span>${escapeHtml(fallback)}</span></div>`}</li>`
   ).join("")}</ol>`;
 }
-function timelineSlot(group, index) {
-  const time = formatTime(group[0].raw.scheduledAt).slice(-5);
+function timelineJstDate(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + 9 * 3600000).toISOString().slice(0, 10);
+}
+function timelineSlot(group, index, today = "") {
+  const iso = group[0].raw.scheduledAt;
+  const formatted = formatTime(iso);
+  const crossDay = Boolean(today && timelineJstDate(iso) && timelineJstDate(iso) !== today);
+  const time = crossDay ? formatted : formatted.slice(-5);
   const label = "timeline-time-" + index;
   return `<section class="timeline-slot" aria-labelledby="${label}">
-    <time id="${label}" datetime="${time}">${time}</time>
+    <time id="${label}" datetime="${escapeHtml(iso)}">${escapeHtml(time)}</time>
     <div>${group.map(run => `<div class="track-stop">
       <a href="${link(run,"schedules")}" aria-describedby="${label}">
         <strong>${run.title}</strong>${statusTag(run.k)}
@@ -109,7 +123,7 @@ function timelineSlot(group, index) {
 }
 
 let dayTimelinePanel;
-function scheduleTimeline(runs) {
+function scheduleTimeline(runs, today = "") {
   const host = $("#plans");
   if (!host) return;
   let panel = $("#day-timeline") || dayTimelinePanel;
@@ -122,9 +136,23 @@ function scheduleTimeline(runs) {
   panel.hidden = !runs.length;
   const markup = `<summary>${icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2")}
     今日のタイムライン <span>${runs.length}件</span>${arrow}</summary>
-    <div class="timeline-list">${timelineGroups(runs).map(timelineSlot).join("")}</div>`;
+    <div class="timeline-list">${timelineGroups(runs).map((group, index) => timelineSlot(group, index, today)).join("")}</div>`;
   if (panel.dataset.last !== markup) {
+    const prevList = panel.querySelector(".timeline-list");
+    const prevScroll = prevList ? prevList.scrollTop : 0;
+    const activeEl = typeof document !== "undefined" && panel.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    const focusHref = activeEl?.matches("a[href]") ? activeEl.getAttribute("href") : null;
+    const focusSummary = activeEl?.matches("summary");
     panel.dataset.last = markup;
     panel.innerHTML = markup;
+    const nextList = panel.querySelector(".timeline-list");
+    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
+    if (focusSummary) panel.querySelector("summary")?.focus({ preventScroll: true });
+    else if (focusHref) {
+      const target = [...panel.querySelectorAll("a[href]")].find(a => a.getAttribute("href") === focusHref);
+      target?.focus({ preventScroll: true });
+    }
   }
 }

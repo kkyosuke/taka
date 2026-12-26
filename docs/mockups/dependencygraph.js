@@ -93,6 +93,7 @@ function dependencyStatus(task, preview) {
     case "scheduled": return ["開始時刻待ち", "active"];
     case "intake": return ["振り分け待ち", "neutral"];
     case "unavailable": return ["担当待ち", "neutral"];
+    case "owner": return [row.raw?.assignedToMe !== false ? "自分のタスク" : `${row.raw?.assignedUserName || "所有者"}のタスク`, "ready"];
     case "reserved":
     case "available": return ["着手可能", "ready"];
     default: return ["先行条件を満たしています", "neutral"];

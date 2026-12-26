@@ -148,9 +148,14 @@
       message,
       actionLabel,
       duration,
-      onDismiss: () => {
+      onDismiss: (reason) => {
         if (bar && bar === activeBar) removeBar();
         else bar?.remove();
+        try {
+          options.onDismiss?.(reason);
+        } catch {
+          /* Dismiss callback errors are isolated from snackbar cleanup. */
+        }
       },
     });
     if (!handle) return null;

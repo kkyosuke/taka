@@ -182,7 +182,7 @@ function createDependencyView(root) {
       const { row } = task;
       const raw = row.raw;
       return [id, task.title, task.state, task.deps, [...task.blocked], row.readiness, row.number,
-        raw?.version, raw?.stalled, raw?.paused, raw?.projectName, raw?.dueOn, raw?.scheduledAt,
+        raw?.version, raw?.stalled, raw?.paused, raw?.projectName, raw?.dueOn, raw?.scheduledAt, raw?.stepStartAt,
         raw?.agentName, raw?.assignedAgentName, raw?.latestKind, raw?.controlKind];
     })]);
     if (lastView === key) return;

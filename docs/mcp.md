@@ -202,7 +202,7 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 
 `assigned_ready` の件数は順位5〜7の合計です。`in_progress` は引き継ぎ直後・一時停止解除直後・停滞を含む進行中の総数で、停止中は `paused` に分けます。対応待ちの総数は `pending_replies + handoffs + restarted_tasks + stalled_tasks + assigned_ready` です。未割当・他の AI 宛て・予定前・先行タスクや前回の終了待ちは対象外です。ユーザー向けプッシュ通知の設定は影響しません。
 
-`get_pending_actions({ "limit": 20, "offset": 0 })` は同じ時点の `actions` と全体の `agent_inbox` を返します。同じ順位なら優先度順、次に `since` が古い順、最後に ID 順です。各行は `id`、`title`、`priority`、`version`、`reason`、`since`、`scheduleId`、`scheduledAt` を含みます。次のページは `nextOffset` を `offset` に渡します。最後は null です。作業で対象が減った場合は先頭から読み直してください。
+`get_pending_actions({ "limit": 20, "offset": 0 })` は同じ時点の `actions` と全体の `agent_inbox` を返します。同じ順位なら優先度順、次に `since` が古い順、最後に ID 順です。各行は `id`、`title`、`priority`、`version`、`reason`、`since`、`scheduleId`、`scheduledAt`、`stepStartAt` を含みます（定期工程の開始時刻待ち解除後は `scheduledAt` と `stepStartAt` の遅い方を起点として扱います）。次のページは `nextOffset` を `offset` に渡します。最後は null です。作業で対象が減った場合は先頭から読み直してください。
 
 閲覧で担当やタスクの状態は変わりません。成功した一覧の取得は担当巡回として記録します。件数を受け取るだけでは巡回になりません。操作前は `get_task` で最新の担当と状態を確かめてください。停滞は報告が遅れたという意味で、別の実行が止まった証拠ではありません。`claim_task` は既定で `assigned_only: true` のため、自分宛ての未着手だけを引き受けます。MCP から AI への自動起動や Webhook 送信は行いません。
 
@@ -231,9 +231,9 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 | `claim_task` | `task_id` | 既定で `assigned_only: true`（自分宛てのみ引き受け、未割当を拒否）。明示的に未割当を引き受ける場合のみ `assigned_only: false` を指定。成功した AI が担当になる |
 | `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `question_type`、`reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼。`question_type: "review"` では既定で `review_required: true` |
 | `complete_task` | `task_id`、`version`、`summary` または `report` | 確認必須のときは承認済みの本文とリンクを記録する。所有者の承認（`reviewDecision: "approve"`）直後は最新 `version` でそのまま呼ぶと再開と完了を一括記録する。完了時に `artifact_url` を渡しても差し替えられない |
-| `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
+| `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`、`workflow`（`overlap`・`depends_on`・`steps`・`step_agent_ids`・`step_starts`）。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt`。子タスクの担当変更を許可したAIには `stepAgentCandidates` も返す |
-| `update_schedule` | `schedule_id`、`version` と変更する項目 | 現在の担当 AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
+| `update_schedule` | `schedule_id`、`version` と変更する項目 | 現在の担当 AI のみ。登録時の項目（`workflow` を含む）のほか `enabled` で停止・再開。タグ解除は null |
 
 結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled` の 5 種類。
 

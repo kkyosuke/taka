@@ -29,8 +29,20 @@
 .plan-steps li:not(:last-child)::after { content:""; position:absolute; left:calc(var(--step-grip,40px) + 13px); top:44px; bottom:-15px; border-left:2px solid #d7e5ff; }
 .plan-form .plan-steps button { color:#2049bb; background:#edf3ff; margin:0; font-size:14px; }
 .plan-steps button:disabled { opacity:.35; }
-.plan-form .plan-steps li > button { padding:0; width:clamp(30px,9vw,42px); margin-top:1px; flex:none; font-size:18px; }
+.plan-form .plan-steps li > button { padding:0; width:clamp(30px,9vw,42px); min-height:44px; margin-top:1px; flex:none; font-size:18px; }
+.plan-form .plan-steps [data-add-step] { min-width:44px; min-height:44px; }
+.plan-steps .step-agent-warning { grid-column:1 / -1; margin:0; font-size:12px; font-weight:600; color:var(--danger,#b42318); }
+.plan-steps li[data-deleted-step-agent] [name="stepAgent"] + .taka-select button[role=combobox] { border-color:var(--danger,#b42318); }
+.run-stops .stop-wait { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; background:var(--header-shortcut-tint,#edf4ff); color:var(--accent,#1d4ed8); font-size:11px; font-weight:600; }
 .plan-form .plan-steps .step-handle { order:-1; width:var(--step-grip,40px); touch-action:none; user-select:none; -webkit-touch-callout:none; cursor:grab; display:grid; place-items:center; color:#48679f; background:transparent; }
+@media (max-width:800px) {
+  .plan-form .plan-steps li > button { min-width:44px; min-height:44px; }
+  .plan-form .plan-steps .step-handle { width:44px; }
+}
+@media (max-width:380px) {
+  .plan-form .plan-steps li > button { min-width:36px; }
+  .plan-form .plan-steps .step-handle { width:var(--step-grip,28px); }
+}
 .plan-steps li.step-dragging { z-index:1; background:#f1f6ff; border-radius:12px; box-shadow:0 5px 16px #132e6026; outline:2px solid #3763de; }
 .plan-form .plan-steps .step-dragging .step-handle { cursor:grabbing; color:#2049bb; }
 .plan-steps ol:has(.step-dragging) li::after { display:none; }

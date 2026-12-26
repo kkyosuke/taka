@@ -62,7 +62,8 @@ function installTodoSendSwipe() {
   const atEnd = element => !element || isScrolledToEnd(element.scrollTop, element.clientHeight, element.scrollHeight);
   function eligible(card, button, proposal) {
     if (!phone.matches || document.hidden || button.disabled || !card.contains(button) ||
-        !card.isConnected || card.closest("[inert], .outgoing") ||
+        !card.isConnected || card.closest("[inert], .outgoing") || button.closest("[inert]") ||
+        card.dataset.binaryPending || card.dataset.binarySwipeState ||
         (window.visualViewport?.scale ?? 1) > 1.02 || getSelection()?.isCollapsed === false ||
         document.documentElement.hasAttribute("data-tab-swipe")) return false;
     // A stroke that scrolls a longer card never also submits it.

@@ -6256,7 +6256,13 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   background: transparent;
   color: var(--bright, #132544);
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sched-cal-cell,
+  .sched-cal-week-day {
+    transition: none;
+  }
 }
 .sched-cal-week-day {
   border-color: var(--edge, #e2eaf7);
@@ -6559,28 +6565,70 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
     top: 76px;
   }
 }
-body:has(> #mobile-sky[data-light="night"]) {
-  & .sched-view-toggle { background: #142542; border-color: #2c466e; }
-  & .sched-view-toggle button { color: #a6c3eb; }
-  & .sched-view-toggle button[aria-pressed="true"] { background: #3b82f6; color: #ffffff; }
-  & .sched-cal-toolbar,
-  & .sched-cal-stage,
-  & .sched-cal-agenda {
-    background: var(--surface, #182a4a);
-    border-color: var(--edge, #2c466e);
-    box-shadow: 0 10px 28px rgba(4, 10, 24, 0.36);
+.sched-cal-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--danger, #b91c1c);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sched-cal-error p {
+  margin: 0;
+}
+.sched-cal-retry {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.32);
+  background: var(--header-shortcut-tint, #ebf3ff);
+  color: var(--accent, #1d4ed8);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 800px) {
+  .sched-cal-nav button[data-cal-shift],
+  .sched-cal-zoom-pills button {
+    min-width: 44px;
+    min-height: 44px;
   }
-  & .sched-cal-zoom-pills { background: #13223c; border-color: #2c466e; }
-  & .sched-cal-zoom-pills button[aria-pressed="true"] { background: #3b82f6; }
-  & .sched-cal-weekdays .is-sat { color: #7dd3fc; }
-  & .sched-cal-weekdays .is-sun { color: #fda4af; }
-  & .sched-cal-cell__dots i { background: #60a5fa; }
-  & .sched-cal-week-day:not([aria-pressed="true"]) { background: #1d3257; border-color: #2f4b78; }
-  & .sched-cal-day-strip { border-bottom-color: #2a436b; }
-  & .sched-cal-event { background: transparent; border-bottom-color: #273f66; }
-  & .sched-cal-event:hover { background: rgba(147, 197, 253, 0.08); }
-  & .sched-cal-event__badge,
-  & .sched-calendar .project-label { background: #1f3761; color: #bfdbfe; }
-  & .sched-cal-hourly-pill { background: rgba(96, 165, 250, 0.16); border-color: rgba(147, 197, 253, 0.32); color: #bfdbfe; }
-  & .sched-cal-tl-line { background: #29426a; }
+  .sched-cal-today,
+  .sched-cal-add-day,
+  .sched-cal-hourly-pill,
+  .sched-cal-hourly-toggle,
+  .sched-cal-retry {
+    min-height: 44px;
+  }
+  body:has(> #mobile-sky[data-light="night"]) {
+    & .sched-view-toggle { background: #142542; border-color: #2c466e; }
+    & .sched-view-toggle button { color: #a6c3eb; }
+    & .sched-view-toggle button[aria-pressed="true"] { background: #3b82f6; color: #ffffff; }
+    & .sched-cal-toolbar,
+    & .sched-cal-stage,
+    & .sched-cal-agenda {
+      background: var(--surface, #182a4a);
+      border-color: var(--edge, #2c466e);
+      box-shadow: 0 10px 28px rgba(4, 10, 24, 0.36);
+    }
+    & .sched-cal-zoom-pills { background: #13223c; border-color: #2c466e; }
+    & .sched-cal-zoom-pills button[aria-pressed="true"] { background: #3b82f6; }
+    & .sched-cal-weekdays .is-sat { color: #7dd3fc; }
+    & .sched-cal-weekdays .is-sun { color: #fda4af; }
+    & .sched-cal-cell__dots i { background: #60a5fa; }
+    & .sched-cal-week-day:not([aria-pressed="true"]):not([data-today="true"]) { background: #1d3257; border-color: #2f4b78; }
+    & .sched-cal-cell[data-today="true"]:not([aria-pressed="true"]),
+    & .sched-cal-week-day[data-today="true"]:not([aria-pressed="true"]) { background: #1b3460; border-color: #3b82f6; }
+    & .sched-cal-day-strip { border-bottom-color: #2a436b; }
+    & .sched-cal-event { background: transparent; border-bottom-color: #273f66; }
+    & .sched-cal-event:hover { background: rgba(147, 197, 253, 0.08); }
+    & .sched-cal-event__badge,
+    & .sched-calendar .project-label { background: #1f3761; color: #bfdbfe; }
+    & .sched-cal-hourly-pill { background: rgba(96, 165, 250, 0.16); border-color: rgba(147, 197, 253, 0.32); color: #bfdbfe; }
+    & .sched-cal-tl-line { background: #29426a; }
+    & .sched-cal-retry { background: #1f3761; border-color: #3b5e94; color: #dbeafe; }
+  }
 }

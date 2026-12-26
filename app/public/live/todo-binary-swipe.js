@@ -178,7 +178,7 @@
       if (!(target instanceof Element)) return;
       if (target.closest("a, button, textarea, input, select, label, details, [contenteditable], .jiku-fence, .reply-options")) return;
       const deck = target.closest("#cards .deck[data-binary-swipe]");
-      if (!deck || deck.closest("[inert], .outgoing") || deck.dataset.sendSwipe) return;
+      if (!deck || deck.closest("[inert], .outgoing") || deck.dataset.sendSwipe || deck.dataset.binaryPending) return;
       const spec = cardSpecs.get(deck);
       if (!spec) return;
       drag = {
@@ -194,7 +194,7 @@
 
     document.addEventListener("pointermove", (event) => {
       if (!drag || event.pointerId !== drag.id) return;
-      if (!drag.deck.isConnected || drag.deck.dataset.sendSwipe) return reset();
+      if (!drag.deck.isConnected || drag.deck.dataset.sendSwipe || drag.deck.dataset.binaryPending) return reset();
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       const result = classifyBinarySwipe(dx, dy);

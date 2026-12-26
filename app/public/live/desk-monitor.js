@@ -31,28 +31,56 @@
   function summarizeDeskTasks(overview, snoozedIds = []) {
     const tasks = Array.isArray(overview?.tasks) ? overview.tasks : [];
     const agents = Array.isArray(overview?.agents) ? overview.agents : [];
-    const agentsById = new Map(agents.map((a) => [a.id, a.name]));
+    const sharedAgents = Array.isArray(overview?.sharedAgents) ? overview.sharedAgents : [];
+    const agentsById = new Map([
+      ...sharedAgents.map((a) => [a.id, a.name]),
+      ...agents.map((a) => [a.id, a.name]),
+    ]);
     const snoozed = new Set(snoozedIds);
     const activeAgents = agents.filter((a) => a.recentlyActive || a.connected).length;
     const inProgress = tasks.filter((t) => t.status === "in_progress" && !t.sharedProject);
+    const nowMs = Date.now();
+    const activeChildParents = new Set();
+    const delayedChildParents = new Set();
+    for (const child of tasks) {
+      if (!child?.parentId || child.status === "cancelled") continue;
+      if (child.status === "in_progress" || child.status === "waiting_for_input") {
+        activeChildParents.add(child.parentId);
+      } else if (
+        child.status === "pending" &&
+        child.stepStartAt &&
+        Date.parse(child.stepStartAt) > nowMs
+      ) {
+        delayedChildParents.add(child.parentId);
+      }
+    }
+    const running = inProgress.filter(
+      (t) => !t.paused && !(delayedChildParents.has(t.id) && !activeChildParents.has(t.id)),
+    );
     const waiting = tasks.filter(
       (t) =>
         t.status === "waiting_for_input" &&
         t.latestKind === "question" &&
         !t.sharedProject &&
+        !t.paused &&
+        t.canReply !== false &&
         !snoozed.has(t.latestEventId ?? t.id),
     );
     const completed = tasks.filter((t) => t.status === "completed" && !t.sharedProject);
     return {
       activeAgents,
       totalAgents: agents.length,
-      inProgressCount: inProgress.length,
+      inProgressCount: running.length,
       waitingCount: waiting.length,
       completedCount: completed.length,
-      highlights: inProgress.slice(0, 3).map((t) => ({
+      highlights: running.slice(0, 3).map((t) => ({
         id: t.id,
         title: t.title || "進行中のタスク",
-        agentName: agentsById.get(t.agentId || t.assignedAgentId) || t.assignedAgentName || "担当 AI",
+        agentName:
+          agentsById.get(t.agentId || t.assignedAgentId) ||
+          t.agentName ||
+          t.assignedAgentName ||
+          "担当 AI",
       })),
     };
   }
