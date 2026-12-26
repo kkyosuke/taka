@@ -111,6 +111,37 @@ export function authSettings(
           if (session && loginId(session.user.email))
             throw new APIError("FORBIDDEN", { message: "Password login only" });
         }
+        if (ctx.path === "/update-user") {
+          const body = ctx.body;
+          if (
+            !body ||
+            typeof body !== "object" ||
+            Array.isArray(body) ||
+            Object.keys(body).some((k) => k !== "name") ||
+            typeof body.name !== "string" ||
+            body.name.includes("\0") ||
+            !body.name.trim() ||
+            body.name.length > 64
+          )
+            throw new APIError("BAD_REQUEST", { message: "Invalid user profile" });
+          return;
+        }
+        if (ctx.path === "/sign-in/email-otp") {
+          const body = ctx.body;
+          if (body && typeof body === "object" && !Array.isArray(body)) {
+            if ("image" in body && body.image !== undefined)
+              throw new APIError("BAD_REQUEST", { message: "Invalid user profile" });
+            if (
+              "name" in body &&
+              body.name !== undefined &&
+              (typeof body.name !== "string" ||
+                body.name.includes("\0") ||
+                body.name.length > 64)
+            )
+              throw new APIError("BAD_REQUEST", { message: "Invalid user profile" });
+          }
+          return;
+        }
         if (ctx.path !== "/email-otp/send-verification-otp") return;
         if (ctx.body?.type !== "sign-in")
           throw new APIError("BAD_REQUEST", { message: "Unsupported OTP purpose" });

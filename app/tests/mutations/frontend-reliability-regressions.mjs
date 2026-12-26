@@ -209,7 +209,7 @@ export default {
     ],
     [
       "model",
-      "            if (ticket === learningDialogSeq && dialog.open) {\n              submitting = false;\n              dialog.close();\n            }\n            void syncAfterSave();\n          } catch (error) {\n            // Keep the edited policy draft intact so the user can adjust or retry.\n            if (ticket === learningDialogSeq && dialog.open) {",
+      "            if (ticket === learningDialogSeq && dialog.open) {\n              submitting = false;\n              delete dialog.dataset.busy;\n              progressEl.textContent = \"\";\n              dialog.close();\n            }\n            void syncAfterSave();\n          } catch (error) {\n            // Keep the edited policy draft intact so the user can adjust or retry directly.\n            if (ticket === learningDialogSeq && dialog.open) {",
       "            dialog.close();\n            void syncAfterSave();\n          } catch (error) {\n            if (true) {",
     ],
 

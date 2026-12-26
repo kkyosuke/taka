@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
-import { authenticate, registerAgent, confirmPolicies } from "./task-client";
+import { authenticate, loginByAPI, registerAgent, confirmPolicies } from "./task-client";
 import { capture } from "./workflow";
 
 async function headerGeometry(page: Page, selector: string) {
@@ -321,3 +321,57 @@ test("未同意ならログアウトでき、次回ログイン時にも確認�
     page.getByRole("button", { name: "同意して続ける" }),
   ).toBeDisabled();
 });
+
+test(
+  "認証と JSON API は Cache-Control: private, no-store・ボディ上限 413・不正プロフィール入力 400 を適用する",
+  { tag: "@api" },
+  async ({ request, baseURL }) => {
+    const origin = new URL(baseURL!).origin;
+
+    const anonSession = await request.get("/api/auth/get-session");
+    expect(anonSession.status()).toBe(200);
+    expect(anonSession.headers()["cache-control"]).toBe("private, no-store");
+
+    const hugeAuth = await request.post("/api/auth/sign-in/email", {
+      headers: { origin, "content-type": "application/json" },
+      data: JSON.stringify({ email: "a@example.test", password: "x".repeat(65 * 1024) }),
+    });
+    expect(hugeAuth.status()).toBe(413);
+    expect(hugeAuth.headers()["cache-control"]).toBe("private, no-store");
+
+    await loginByAPI(request, "auth-hardening-e2e@example.test");
+    const authedSession = await request.get("/api/auth/get-session");
+    expect(authedSession.status()).toBe(200);
+    expect(authedSession.headers()["cache-control"]).toBe("private, no-store");
+
+    const nullName = await request.post("/api/auth/update-user", {
+      headers: { origin },
+      data: { name: null },
+    });
+    expect(nullName.status()).toBe(400);
+    expect(nullName.headers()["cache-control"]).toBe("private, no-store");
+
+    const badImage = await request.post("/api/auth/update-user", {
+      headers: { origin },
+      data: { name: "検証太郎", image: "javascript:alert(1)" },
+    });
+    expect(badImage.status()).toBe(400);
+
+    const okUpdate = await request.post("/api/auth/update-user", {
+      headers: { origin },
+      data: { name: "検証太郎" },
+    });
+    expect(okUpdate.status()).toBe(200);
+    expect(okUpdate.headers()["cache-control"]).toBe("private, no-store");
+
+    const hugeTask = await request.post("/api/tasks/requests", {
+      headers: { origin, "content-type": "application/json" },
+      data: JSON.stringify({
+        title: "large",
+        description: "a".repeat(260 * 1024),
+        requestId: crypto.randomUUID(),
+      }),
+    });
+    expect(hugeTask.status()).toBe(413);
+  },
+);

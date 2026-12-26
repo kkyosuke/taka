@@ -53,7 +53,15 @@ export function artifact(raw: unknown) {
     bad("成果物には HTTPS の URL を指定してください。");
   return url.href;
 }
-export async function parseBody(request: Request, body?: string): Promise<Input> {
+export const MAX_JSON_BODY_BYTES = 256 * 1024;
+function tooLarge(): never {
+  throw new TaskError(413, "リクエストのサイズが大きすぎます。");
+}
+export async function parseBody(
+  request: Request,
+  body?: string,
+  maxBytes = MAX_JSON_BODY_BYTES,
+): Promise<Input> {
   if (
     !/^application\/json(?:;|$)/i.test(
       request.headers.get("content-type") ?? "",
@@ -61,10 +69,42 @@ export async function parseBody(request: Request, body?: string): Promise<Input>
   )
     bad();
   let raw: unknown;
-  try {
-    raw = body === undefined ? await request.json() : JSON.parse(body);
-  } catch {
-    bad();
+  if (body === undefined) {
+    const length = request.headers.get("content-length");
+    if (length !== null) {
+      if (!/^\d+$/.test(length)) bad();
+      if (Number(length) > maxBytes) tooLarge();
+    }
+    if (!request.body) bad();
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let total = 0;
+    let text = "";
+    try {
+      for (;;) {
+        const { done, value: chunk } = await reader.read();
+        if (done) break;
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          tooLarge();
+        }
+        text += decoder.decode(chunk, { stream: true });
+      }
+      text += decoder.decode();
+      raw = JSON.parse(text);
+    } catch (error) {
+      if (error instanceof TaskError) throw error;
+      bad();
+    } finally {
+      reader.releaseLock();
+    }
+  } else {
+    try {
+      raw = JSON.parse(body);
+    } catch {
+      bad();
+    }
   }
   if (!raw || Array.isArray(raw) || typeof raw !== "object") bad();
   return raw as Input;

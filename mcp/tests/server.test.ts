@@ -1146,6 +1146,18 @@ test("プロトコル・入力検証: 空バッチ・重複IDバッチを400拒�
   );
   assert.equal(distinctBatch.status, 200);
 
+  for (const invalidId of [{ toString: null, valueOf: null }, {}, [], null, true]) {
+    let badIdBatch!: Response;
+    await assert.doesNotReject(async () => {
+      badIdBatch = await sendRaw(
+        JSON.stringify([{ jsonrpc: "2.0", method: "ping", id: invalidId }]),
+      );
+    }, JSON.stringify(invalidId));
+    assert.equal(badIdBatch.status, 400, JSON.stringify(invalidId));
+    assert.equal(badIdBatch.headers.get("cache-control"), "private, no-store");
+    assert.equal((await badIdBatch.json()).error?.code, -32600);
+  }
+
   // 3. tools/list の公開 JSON Schema に NUL 文字の pattern を出さず、project color は大文字16進も受理する
   const listRes = await post({ method: "tools/list" });
   assert.equal(listRes.status, 200);

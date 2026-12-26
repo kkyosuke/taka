@@ -1,12 +1,15 @@
 import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
 import { getAuth, getSession, getTaskDatabase } from "@/lib/auth";
+import { boundAuthRequest, withNoStoreAuthHeaders } from "@/server/auth-http";
 export const runtime = "nodejs";
 export async function GET(request: Request) {
-  const path = new URL(request.url).pathname;
+  const bounded = await boundAuthRequest(request);
+  if (bounded instanceof Response) return report("auth", bounded);
+  const path = new URL(bounded.url).pathname;
   if (
     !["/api/auth/sign-out", "/api/auth/get-session"].includes(path) &&
-    request.headers.has("cookie")
+    bounded.headers.has("cookie")
   ) {
     const session = await getSession();
     if (
@@ -15,6 +18,9 @@ export async function GET(request: Request) {
     )
       return consentRequired();
   }
-  return report("auth", await getAuth().handler(request));
+  return report(
+    "auth",
+    withNoStoreAuthHeaders(await getAuth().handler(bounded)),
+  );
 }
 export const POST = GET;

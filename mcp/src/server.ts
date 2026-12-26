@@ -853,6 +853,8 @@ async function readRpc(request: Request) {
         "id" in item &&
         item.id !== undefined
       ) {
+        if (typeof item.id !== "string" && typeof item.id !== "number")
+          return invalidRequest();
         const key = `${typeof item.id}:${String(item.id)}`;
         if (ids.has(key)) return invalidRequest();
         ids.add(key);
