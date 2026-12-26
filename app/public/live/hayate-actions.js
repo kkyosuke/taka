@@ -184,3 +184,138 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onSaved
     saved();
   };
 }
+
+function hayateSuggestions(view) {
+  if (!view.total) return [["条件を広げる", "条件を広げて、未完了のタスクを見せて"]];
+  const prompts = [];
+  if (view.more) prompts.push(["続きを見る", "続きのタスクを見せて"]);
+  if (view.items.some(t => t.status === "waiting_for_input"))
+    prompts.push(["回答待ちを確認", "この中で私の回答が必要なタスクと質問内容を教えて"]);
+  if (view.items.some(t => t.status === "pending"))
+    prompts.push(["担当を相談", "この中で担当が決まっていない仕事と、割り振りの候補を教えて"]);
+  if (view.items.some(t => t.status === "in_progress"))
+    prompts.push(["停滞を確認", "この中で進行が止まっているタスクと理由を教えて"]);
+  prompts.push(["優先順を相談", "この中で次に進めるべきタスクを理由と一緒に教えて"]);
+  return prompts.slice(0, 3);
+}
+
+// A batch must have a common operation. Never silently omit a task.
+function hayateCommonAction(tasks) {
+  return ["assign", "pause", "restart"].find(action =>
+    tasks.length && tasks.every(t => hayateAvailableActions(t).includes(action)));
+}
+
+function hayateCommonAgents(tasks, agentsFor) {
+  if (!tasks.length) return [];
+  const lists = tasks.map(task => agentsFor(task.projectId));
+  return lists[0].filter(agent => lists.every(list => list.some(a => a.id === agent.id)));
+}
+
+function openHayateBulk(host, targets, proposal = {}, onSaved) {
+  const board = liveBoard.boardId();
+  if (!host.open || !board || host.dataset.boardId !== board || targets.length < 2 ||
+    targets.length > hayateContextMax || new Set(targets.map(t => t.taskId)).size !== targets.length) return;
+  const box = workDialog("まとめて操作");
+  box.classList.add("hayate-action-dialog", "hayate-bulk-dialog");
+  const body = box.querySelector(".work-body");
+  const alive = () => host.open && box.open && board === liveBoard.boardId();
+  let pending = targets;
+  let action = proposal.action;
+  let preferredId;
+  const completed = () => targets.length - pending.length;
+  const retryButton = label => {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = label;
+    retry.onclick = load;
+    body.append(retry);
+  };
+  async function load() {
+    body.innerHTML = window.takaLoading.dialogBody("選択したタスクを確認中");
+    let tasks;
+    try {
+      tasks = await Promise.all(pending.map(async item => {
+        const task = await liveBoard.api(encodeURIComponent(item.taskId));
+        if (task.id !== item.taskId) throw Error();
+        return { ...task, number: item.number };
+      }));
+    } catch {
+      if (!alive()) return;
+      body.textContent = "最新の情報を取得できませんでした。";
+      retryButton("再読み込み");
+      return;
+    }
+    if (!alive()) return;
+    const rows = tasks.map(task => {
+      const row = document.createElement("p");
+      row.textContent = "#" + task.number + " " + task.title + " ・ " + statusLabels[task.status] +
+        (task.paused ? "（一時停止中）" : "") + " ・ " + hayateContextFromTask(task).assigneeName;
+      return row;
+    });
+    body.replaceChildren(...rows);
+    const common = hayateCommonAction(tasks);
+    if (!common || (action && common !== action)) {
+      body.append("全件に同じ操作を行えません。状態や編集権限を確認し、選び直してください。");
+      return;
+    }
+    action = common;
+    const form = document.createElement("form");
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.textContent = tasks.length + (action === "assign" ? "件の担当を変更" : action === "pause" ? "件を一時停止" : "件を再開");
+    let select;
+    if (action === "assign") {
+      const agents = hayateCommonAgents(tasks, liveBoard.availableAgents);
+      if (!agents.length) {
+        body.append("全件を担当できるAIがいません。個別に担当を選んでください。");
+        return;
+      }
+      form.innerHTML = '<label>全件の担当AI<select name="agent"><option value="">選択してください</option></select></label>';
+      select = form.querySelector("select");
+      for (const agent of agents) select.add(new Option(agent.name, agent.id));
+      const matches = agents.filter(a => preferredId ? a.id === preferredId : a.name === proposal.agent);
+      if (matches.length === 1) select.value = matches[0].id;
+      save.disabled = !select.value;
+      select.onchange = () => { save.disabled = !select.value; };
+    } else if (action === "pause") {
+      form.append("TAKAへの報告を一時停止します。実行中の外部処理は直接停止できません。");
+    } else {
+      form.append("担当AIが再び報告できるようにします。");
+    }
+    form.append(save);
+    body.append(form);
+    mountBoardChoices(form);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled || form.inert || !alive() || (select && !select.value)) return;
+      form.inert = true;
+      window.takaLoading.setButtonBusy(save, true);
+      preferredId = select?.value;
+      const results = await Promise.allSettled(tasks.map(task => {
+        const path = encodeURIComponent(task.id);
+        if (action === "assign") {
+          if (task.assignedAgentId === preferredId && !task.assignedToOwner) return;
+          return liveBoard.api(path + "/assignment", "PATCH", {
+            assignedToOwner: false, agentId: preferredId, assignmentVersion: task.assignmentVersion,
+          });
+        }
+        return liveBoard.api(path + "/work", "POST", { kind: action, version: task.version });
+      }));
+      pending = pending.filter((_, i) => results[i].status === "rejected");
+      if (completed() && host.open && liveBoard.boardId() === board) onSaved?.(completed());
+      await liveBoard.syncAfterSave();
+      for (const [i, result] of results.entries()) {
+        if (result.status === "fulfilled") refreshHayateTask(host, tasks[i].id, board);
+        rows[i].textContent = "#" + tasks[i].number + " " + tasks[i].title + " ・ " +
+          (result.status === "fulfilled" ? "保存済み" : result.reason?.status === 409 ? "競合・要確認" : "保存できませんでした");
+      }
+      if (!alive()) return;
+      const status = document.createElement("strong");
+      status.setAttribute("role", "status");
+      status.textContent = targets.length + "件中" + completed() + "件を保存しました";
+      body.replaceChildren(status, ...rows);
+      if (pending.length) retryButton("未保存の" + pending.length + "件を再確認");
+    };
+  }
+  load();
+}

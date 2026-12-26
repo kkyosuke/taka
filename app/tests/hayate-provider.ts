@@ -41,7 +41,8 @@ export async function stubHayate(
   await page.route("**/api/tasks/ask", async route => {
     const input = route.request().postDataJSON();
     sent.push(input);
-    const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    // Next may still be committing a board refresh while the local provider reserves a turn.
+    const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite", { timeout: 5000 });
     try {
       const board = sqlite.prepare("SELECT owner_id FROM board WHERE id=?").get(input.boardId)!;
       const result = await askBoard(localDatabase(sqlite), {userId:String(board.owner_id), boardId:input.boardId}, input, {

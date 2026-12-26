@@ -110,8 +110,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   } else if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
   }
-  if (interactiveChat && question && tools.allows("propose_task") && attachedContexts.filter(c => c.kind === "task").length === 1)
-    tools = withTaskAction(tools);
+  if (interactiveChat && question && tools.allows("propose_task"))
+    tools = withTaskAction(tools, attachedContexts.filter(c => c.kind === "task").length);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";

@@ -507,3 +507,22 @@ test("タスクを1件参照した相談だけが操作案を受け取り、モ�
   const limited = selectHayateTools(["get_task", "propose_task"]);
   await assert.rejects(askBoard(db, actor, question, action({action:"reply"}).env, undefined, limited), {status:502});
 });
+
+test("複数のタスクがあるときだけ全件の操作案を受け付け、対象の変更や一括承認を許さない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const tasks = [await add("見積書を準備"), await add("内容を確認")];
+  const contexts = tasks.map(task => ({ kind:"task", taskId:task.id }));
+  const question = { ...input, boardId: actor.boardId, contexts };
+  const offer = (args:object) => provider([{functionCall:{name:"propose_bulk", args}}]);
+  const proposal = offer({action:"assign", agent:"Codex"});
+  assert.deepEqual(await askBoard(db, actor, question, proposal.env),
+    {tool:"propose_bulk", action:"assign", agent:"Codex"});
+  assert.doesNotMatch(proposal.queries[0], /propose_action/);
+  for (const refs of [undefined, contexts.slice(0, 1)]) {
+    const denied = offer({action:"pause"});
+    await assert.rejects(askBoard(db,actor,{...question, contexts:refs},denied.env), {status:502});
+    assert.doesNotMatch(denied.queries[0], /propose_bulk/);
+  }
+  for (const args of [{action:"reply"}, {action:"assign",taskIds:[tasks[0].id]}, {action:"approve"}])
+    await assert.rejects(askBoard(db,actor,question,offer(args).env), {status:502});
+});

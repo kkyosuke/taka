@@ -35,3 +35,34 @@ test("操作は閲覧者・終了・停止・質問種別・担当候補を考�
   assert.equal(available({ ...question, canReply: false }).includes("reply"), false);
   assert.equal(available({ ...question, latestKind: "reply" }).includes("reply"), false);
 });
+
+test("複数選択の解除・上限と、選択中のタスクを開いたときの保持", () => {
+  const pin = runInNewContext(source + "\nhayatePinTask");
+  const task = (taskId: string) => ({ kind:"task", taskId });
+  const items = ["1","2","3","4"].map(id => ({ ...task(id), pinned:true }));
+  const added = pin(items, task("5"), true);
+  assert.equal(added.length, 5);
+  assert.equal(pin(added, task("6"), true), null);
+  assert.equal(pin(added, task("2")), added);
+  const removed = pin(added, task("2"), true);
+  assert.deepEqual(Array.from(removed, (t:{ taskId:string }) => t.taskId), ["5","1","3","4"]);
+  assert.equal(pin(added, task("6")).length, 1);
+});
+
+test("全件共通の操作とプロジェクト共通の担当候補のみを選べる", () => {
+  const { action, agents, next } = runInNewContext(readFileSync("public/live/hayate-actions.js", "utf8") +
+    "\n({ action:hayateCommonAction, agents:hayateCommonAgents, next:hayateSuggestions })");
+  const a = {status:"pending", projectId:"a"};
+  const b = {status:"pending", projectId:"b"};
+  const active = {status:"in_progress"};
+  assert.equal(action([a,b]), "assign");
+  assert.equal(action([a,active]), undefined);
+  assert.equal(action([a,{ ...b, canEdit:false }]), undefined);
+  assert.equal(action([active, active]), "pause");
+  assert.equal(action([{...active, paused:true}]), "restart");
+  const common = {id:"both"};
+  assert.deepEqual(agents([a,b], (id:string) => [common,{id}]), [common]);
+  assert.equal(next({ total:0 })[0][0], "条件を広げる");
+  assert.equal(next({ total:2, items:[a,b] })[0][0], "担当を相談");
+  assert.equal(next({ total:2, more:true, items:[active] })[0][0], "続きを見る");
+});
