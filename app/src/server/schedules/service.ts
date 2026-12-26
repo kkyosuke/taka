@@ -642,9 +642,9 @@ function children(
           title: r.title,
           description: r.description,
           structuredBrief: r.structuredBrief,
-          assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE ${assignedToOwnerExpr} END`,
-          assignedAgentId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedAgentId} ELSE ${assignedAgentExpr} END`,
-          assignedUserId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedUserId} ELSE ${assignedUserExpr} END`,
+          assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE excluded.assigned_to_owner END`,
+          assignedAgentId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedAgentId} ELSE excluded.assigned_agent_id END`,
+          assignedUserId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedUserId} ELSE excluded.assigned_user_id END`,
         },
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
@@ -1031,38 +1031,51 @@ export async function saveSchedule(
     const bounds = jstMonthBounds(row.scheduledAt);
     revivableMonths.set(bounds.month, { startMs: bounds.startMs, endMs: bounds.endMs });
   }
-  const resumeQuotaGuards = [...revivableMonths.values()].map(({ startMs, endMs }) => {
-    const limitSql = boardPlanLimitSql(boardId, "monthlyScheduledTasksLimit");
-    const countSql = monthlyScheduledTaskCountSql(boardId, startMs, endMs);
-    const revivableInMonthSql = sql`(
-      SELECT count(*)
-      FROM task t
-      WHERE t.board_id = ${boardId}
-        AND t.schedule_id = ${id}
-        AND t.cancelled_at IS NULL
-        AND t.owner_completed_at IS NULL
-        AND t.scheduled_at >= ${startMs}
-        AND t.scheduled_at < ${Math.min(endMs, now.getTime())}
-        AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
-        AND t.revision_at = (
-          SELECT r.effective_at
-          FROM schedule_revision r
-          WHERE r.schedule_id = t.schedule_id
-            AND r.effective_at <= t.scheduled_at
-          ORDER BY r.effective_at DESC
-          LIMIT 1
-        )
-        AND EXISTS (
+  const revivableMonthWindows = [...revivableMonths.values()].map(({ startMs, endMs }) => ({
+    startMs,
+    endMs,
+    revivableEndMs: Math.min(endMs, now.getTime()),
+  }));
+  const resumeQuotaGuard = revivableMonthWindows.length
+    ? (() => {
+        const limitSql = boardPlanLimitSql(boardId, "monthlyScheduledTasksLimit");
+        const monthStartSql = sql`CAST(json_extract(m.value, '$.startMs') AS INTEGER)`;
+        const monthEndSql = sql`CAST(json_extract(m.value, '$.endMs') AS INTEGER)`;
+        const revivableEndSql = sql`CAST(json_extract(m.value, '$.revivableEndMs') AS INTEGER)`;
+        const countSql = monthlyScheduledTaskCountSql(boardId, monthStartSql, monthEndSql);
+        const revivableInMonthSql = sql`(
+          SELECT count(*)
+          FROM task t
+          WHERE t.board_id = ${boardId}
+            AND t.schedule_id = ${id}
+            AND t.cancelled_at IS NULL
+            AND t.owner_completed_at IS NULL
+            AND t.scheduled_at >= ${monthStartSql}
+            AND t.scheduled_at < ${revivableEndSql}
+            AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+            AND t.revision_at = (
+              SELECT r.effective_at
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at <= t.scheduled_at
+              ORDER BY r.effective_at DESC
+              LIMIT 1
+            )
+            AND EXISTS (
+              SELECT 1
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at = t.revision_at
+                AND r.enabled = 1
+            )
+        )`;
+        return sql`(${limitSql} IS NULL OR NOT EXISTS (
           SELECT 1
-          FROM schedule_revision r
-          WHERE r.schedule_id = t.schedule_id
-            AND r.effective_at = t.revision_at
-            AND r.enabled = 1
-        )
-    )`;
-    return sql`(${limitSql} IS NULL OR ${countSql} + ${revivableInMonthSql} <= ${limitSql})`;
-  });
-  const resumeQuotaGuard = resumeQuotaGuards.length ? and(...resumeQuotaGuards) : undefined;
+          FROM json_each(${JSON.stringify(revivableMonthWindows)}) AS m
+          WHERE ${countSql} + ${revivableInMonthSql} > ${limitSql}
+        ))`;
+      })()
+    : undefined;
   const resumeQuotaError = () =>
     new TaskError(
       429,

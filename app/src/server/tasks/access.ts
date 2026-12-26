@@ -565,11 +565,11 @@ export function listAgentSharedProjectsQuery(db: TaskDatabase, actor: Actor) {
   const targetRestriction = alias(userRestriction, "agent_target_restriction");
   return db
     .select({
-      ownerUserId: ownerBoard.ownerId,
+      ownerUserId: sql<string>`${ownerBoard.ownerId}`.as("owner_user_id"),
       projectId: projectMember.projectId,
       boardId: projectMember.boardId,
       role: projectMember.role,
-      ownerId: targetBoard.ownerId,
+      ownerId: sql<string>`${targetBoard.ownerId}`.as("target_owner_id"),
       showInTodo: projectMemberPreference.showInTodo,
       emailEnabled: projectMemberPreference.emailEnabled,
       pushEnabled: projectMemberPreference.pushEnabled,
