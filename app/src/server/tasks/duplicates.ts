@@ -124,6 +124,9 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
           eq(task.boardId, effectiveActor.boardId),
           eq(task.duplicateVersion, version),
           shared ? eq(task.projectId, projectScope!) : undefined,
+          shared && target
+            ? sql`EXISTS (SELECT 1 FROM task r WHERE r.id = ${target} AND r.board_id = ${effectiveActor.boardId} AND r.project_id = ${projectScope!})`
+            : undefined,
           shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, projectScope!, "edit") : undefined,
         ),
       )

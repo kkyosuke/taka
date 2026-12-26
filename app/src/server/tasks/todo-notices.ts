@@ -12,6 +12,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import {
   hydrateSharedProjects,
   listUserSharedProjectsQuery,
+  proxyRowValidSql,
   resolveTaskAccess,
   resolveUserDisplayNames,
   type SharedProjectAccess,
@@ -65,12 +66,20 @@ export function todoNoticeQueries(
     assignedUserId: task.assignedUserId,
     activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
     assignee: reservation.name,
-    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as("has_agent"),
+    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND ${proxyRowValidSql("a", sql`${task.boardId}`, sql`${task.projectId}`)})`.as("has_agent"),
     candidate: taskCandidate.taskId,
   }).from(dependencyNotice).innerJoin(task, and(eq(task.id, dependencyNotice.taskId), eq(task.boardId, dependencyNotice.boardId)))
     .innerJoin(taskState, eq(taskState.taskId, task.id))
     .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
-    .leftJoin(reservation, and(eq(reservation.id, task.assignedAgentId), eq(reservation.boardId, task.boardId), isNull(reservation.disabledAt)))
+    .leftJoin(
+      reservation,
+      and(
+        eq(reservation.id, task.assignedAgentId),
+        eq(reservation.boardId, task.boardId),
+        isNull(reservation.disabledAt),
+        proxyRowValidSql("todo_reservation", sql`${task.boardId}`, sql`${task.projectId}`),
+      ),
+    )
     .where(and(eq(dependencyNotice.boardId, boardId), eq(taskState.status, "pending"),
       isNull(task.ownerCompletedAt),
       gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
@@ -185,7 +194,7 @@ export function sharedTodoNoticeQueries(
           assignedUserId: task.assignedUserId,
           activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
           assignee: reservation.name,
-          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as("has_agent"),
+          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND ${proxyRowValidSql("a", sql`${task.boardId}`, sql`${task.projectId}`)})`.as("has_agent"),
           candidate: taskCandidate.taskId,
         })
         .from(dependencyNotice)
@@ -194,7 +203,12 @@ export function sharedTodoNoticeQueries(
         .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
         .leftJoin(
           reservation,
-          and(eq(reservation.id, task.assignedAgentId), eq(reservation.boardId, task.boardId), isNull(reservation.disabledAt)),
+          and(
+            eq(reservation.id, task.assignedAgentId),
+            eq(reservation.boardId, task.boardId),
+            isNull(reservation.disabledAt),
+            proxyRowValidSql("shared_todo_reservation", sql`${task.boardId}`, sql`${task.projectId}`),
+          ),
         )
         .where(
           and(

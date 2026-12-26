@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { canEditProjectTasks } from "../../shared/sharing.ts";
 import { instructionVersion } from "./instructions.ts";
 import { isPatrol } from "./filters.ts";
@@ -9,7 +9,7 @@ import { HOUR } from "../schedules/clock.ts";
 import {
   hydrateAgentSharedProjects,
   listAgentSharedProjectsQuery,
-  proxyAgentActiveSql,
+  sharedAgentProjectExistsSql,
   type AgentSharedProjectAccess,
 } from "./access.ts";
 import { pendingProposal, stalledWork } from "./activity.ts";
@@ -56,29 +56,28 @@ export async function hasPendingReplies(db: TaskDatabase, actor: Actor) {
   if (ownReply !== undefined) return true;
   const shared = hydrateEditableSharedScopes(sharedRows, actor.agentId);
   if (!shared) return false;
-  const sharedPredicates = shared.projects.map((p) =>
-    and(
-      eq(task.boardId, p.boardId),
-      eq(task.projectId, p.projectId),
-      eq(taskState.boardId, p.boardId),
-      eq(taskState.assigneeId, p.proxyAgentId),
-      eq(taskState.status, "waiting_for_input"),
-      eq(taskState.latestKind, "reply"),
-      proxyAgentActiveSql(
-        p.proxyAgentId,
-        p.boardId,
-        p.projectId,
-        shared.ownerUserId,
-        actor.agentId!,
-        "edit",
-      ),
-    ),
-  );
+  const sharedBoardIds = [...new Set(shared.projects.map((p) => p.boardId))];
+  const sharedProjectIds = shared.projects.map((p) => p.projectId);
   const [reply] = await db
     .select({ present: sql<number>`1` })
     .from(taskState)
     .innerJoin(task, eq(task.id, taskState.taskId))
-    .where(or(...sharedPredicates))
+    .where(
+      and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify(sharedBoardIds)}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(sharedProjectIds)}))`,
+        eq(taskState.boardId, task.boardId),
+        eq(taskState.status, "waiting_for_input"),
+        eq(taskState.latestKind, "reply"),
+        sharedAgentProjectExistsSql(
+          shared.ownerUserId,
+          actor.agentId,
+          task.boardId,
+          task.projectId,
+          sql`${taskState.assigneeId}`,
+        ),
+      ),
+    )
     .limit(1);
   return reply !== undefined;
 }
@@ -131,43 +130,61 @@ function inboxQueries(
       readyCandidate(now, reservation),
     ),
   );
-  const sharedMatches: SQL[] = [];
-  if (shared?.projects.length) {
-    for (const proj of shared.projects) {
-      const proxyReservation = and(
-        eq(task.boardId, proj.boardId),
-        eq(task.projectId, proj.projectId),
-        eq(task.assignedAgentId, proj.proxyAgentId),
-      );
-      const activeProxy = proxyAgentActiveSql(
-        proj.proxyAgentId,
-        proj.boardId,
-        proj.projectId,
-        shared.ownerUserId,
-        agentId,
-        "edit",
-      );
-      sharedMatches.push(
-        and(
-          eq(task.boardId, proj.boardId),
-          eq(task.projectId, proj.projectId),
-          activeProxy,
-          or(
-            and(
-              eq(taskState.boardId, proj.boardId),
-              eq(taskState.assigneeId, proj.proxyAgentId),
-              eq(taskState.status, "waiting_for_input"),
-              eq(taskState.latestKind, "reply"),
+  const sharedBoardIds = shared?.projects.length
+    ? [...new Set(shared.projects.map((p) => p.boardId))]
+    : [];
+  const sharedProjectIds = shared?.projects.length
+    ? shared.projects.map((p) => p.projectId)
+    : [];
+  const sharedMatch = shared?.projects.length
+    ? and(
+        sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify(sharedBoardIds)}))`,
+        sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(sharedProjectIds)}))`,
+        or(
+          and(
+            eq(taskState.boardId, task.boardId),
+            eq(taskState.status, "waiting_for_input"),
+            eq(taskState.latestKind, "reply"),
+            sharedAgentProjectExistsSql(
+              shared.ownerUserId,
+              agentId,
+              task.boardId,
+              task.projectId,
+              sql`${taskState.assigneeId}`,
             ),
-            and(eq(taskState.assigneeId, proj.proxyAgentId), eq(taskState.status, "in_progress")),
-            readyCandidate(now, proxyReservation),
           ),
-        )!,
-      );
-    }
-  }
+          and(
+            eq(taskState.status, "in_progress"),
+            sharedAgentProjectExistsSql(
+              shared.ownerUserId,
+              agentId,
+              task.boardId,
+              task.projectId,
+              sql`${taskState.assigneeId}`,
+            ),
+          ),
+          and(
+            readyCandidate(
+              now,
+              and(
+                sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify(sharedBoardIds)}))`,
+                sql`${task.projectId} IN (SELECT value FROM json_each(${JSON.stringify(sharedProjectIds)}))`,
+                isNotNull(task.assignedAgentId),
+              ),
+            ),
+            sharedAgentProjectExistsSql(
+              shared.ownerUserId,
+              agentId,
+              task.boardId,
+              task.projectId,
+              task.assignedAgentId,
+            ),
+          ),
+        ),
+      )
+    : undefined;
   const boardScope = shared?.projects.length
-    ? inArray(task.boardId, [...new Set([boardId, ...shared.projects.map((p) => p.boardId)])])
+    ? sql`${task.boardId} IN (SELECT value FROM json_each(${JSON.stringify([...new Set([boardId, ...sharedBoardIds])])}))`
     : eq(task.boardId, boardId);
 
   const work = db.select({
@@ -182,7 +199,7 @@ function inboxQueries(
       isNull(task.cancelledAt),
       isNull(task.ownerCompletedAt),
       sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND e.kind = 'complete')`,
-      sharedMatches.length ? or(ownMatch, ...sharedMatches) : ownMatch,
+      sharedMatch ? or(ownMatch, sharedMatch) : ownMatch,
     )).as("work");
   const counts = db.select({ reason: work.reason, n: count() }).from(work).groupBy(({ reason }) => reason);
   return { work, counts };
@@ -234,11 +251,14 @@ export async function getPendingActions(
     const { work, counts } = inboxQueries(db, actor, now, shared);
     const order = sql`CASE ${work.reason} ${sql.join(
       actions.map((action, index) => sql`WHEN ${action} THEN ${index}`), sql` `,
-    )} END`;
+    )} END`.inlineParams();
+    const actionFilter = sql`${work.reason} IN (${sql.join(
+      actions.map((action) => sql`${action}`), sql`, `,
+    )})`.inlineParams();
     const rows = db.select({
       id: work.id, title: work.title, priority: work.priority, version: work.version,
       reason: work.reason, since: work.since, scheduleId: work.scheduleId, scheduledAt: work.scheduledAt,
-    }).from(work).where(inArray(work.reason, [...actions]))
+    }).from(work).where(actionFilter)
       .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(limit + 1).offset(offset);
     return { counts, rows };
   };
