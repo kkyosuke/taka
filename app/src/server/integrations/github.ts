@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import { CompactEncrypt, compactDecrypt } from "jose";
 import { z } from "zod";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -171,22 +171,57 @@ async function readFor(
   const { userId, githubId: id } = row;
   let credential = row.credential;
   const current = () => and(eq(links.userId, userId), eq(links.githubId, id), eq(links.credential, credential));
+  const linked = () => and(eq(links.userId, userId), eq(links.githubId, id), ne(links.credential, ""));
   let grant = await unseal(config, row);
   if (!grant) throw new Reconnect();
+  const reloadRefreshed = async () => {
+    const [fresh] = await savedGithub(db, userId);
+    if (!fresh || fresh.githubId !== id || !fresh.credential || fresh.credential === credential) return null;
+    const unsealed = await unseal(config, fresh);
+    if (!unsealed) return null;
+    credential = fresh.credential;
+    grant = unsealed;
+    return unsealed;
+  };
   try {
     if (grant.expires && grant.expires <= Date.now() + 60_000 && grant.refresh) {
-      grant = await exchange(config, { grant_type: "refresh_token", refresh_token: grant.refresh }, send);
-      const updated = await seal(config, userId, id, grant);
-      const [saved] = await db.update(links).set({ credential: updated })
-        .where(current()).returning({ userId: links.userId });
-      if (!saved) throw new Reconnect();
-      credential = updated;
+      let refreshed: Grant | undefined;
+      try {
+        refreshed = await exchange(config, { grant_type: "refresh_token", refresh_token: grant.refresh }, send);
+      } catch (error) {
+        if (error instanceof Reconnect && (await reloadRefreshed())) {
+          refreshed = undefined;
+        } else {
+          throw error;
+        }
+      }
+      if (refreshed) {
+        const updated = await seal(config, userId, id, refreshed);
+        const [saved] = await db.update(links).set({ credential: updated })
+          .where(current()).returning({ userId: links.userId });
+        if (saved) {
+          grant = refreshed;
+          credential = updated;
+        } else if (!(await reloadRefreshed())) {
+          throw new Reconnect();
+        }
+      }
     }
-    const data = await api(query ? "/graphql" : "/user/installations?per_page=100", grant.token, send, query);
+    const callApi = () => api(query ? "/graphql" : "/user/installations?per_page=100", grant!.token, send, query);
+    let data: Awaited<ReturnType<typeof api>>;
+    try {
+      data = await callApi();
+    } catch (error) {
+      if (error instanceof Reconnect && (await reloadRefreshed())) {
+        data = await callApi();
+      } else {
+        throw error;
+      }
+    }
     // Never deliver a response to a session that disconnected while GitHub was responding.
-    const [stillLinked] = await db.select({ id: links.githubId }).from(links).where(current());
+    const [stillLinked] = await db.select({ id: links.githubId }).from(links).where(linked());
     if (!stillLinked) throw new Reconnect();
-    return { data, current: current(), githubId: id };
+    return { data, current: linked(), githubId: id };
   } catch (error) {
     // Retain the account identity for safe reauthorization, drop a revoked grant.
     if (error instanceof Reconnect) await db.update(links).set({ credential: "" }).where(current());

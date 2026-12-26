@@ -129,8 +129,14 @@ export async function runHayate(db: TaskDatabase, actor: Actor, id: string, advi
         reason = "今月の相棒 AI の利用上限に達しているため、自動振り分けを見送りました。担当を手動で選ぶか、プラン画面からプランを変更してください。";
         return;
       }
-      const [active] = await db.update(task).set({ hayateDecision: { gemini: "checking", reason: "" } })
-        .where(pending()).returning({ id: task.id });
+      let active: { id: string } | undefined;
+      try {
+        [active] = await db.update(task).set({ hayateDecision: { gemini: "checking", reason: "" } })
+          .where(pending()).returning({ id: task.id });
+      } catch (error) {
+        await releaseAiCall(db, actor.boardId, quota.month, new Date()).catch(() => {});
+        throw error;
+      }
       if (!active) {
         await releaseAiCall(db, actor.boardId, quota.month, new Date()).catch(() => {});
         return;

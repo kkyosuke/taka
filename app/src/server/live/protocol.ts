@@ -139,8 +139,10 @@ export type LiveFunctionCall = Readonly<{ id?: string; name: string; args: unkno
 
 export type LiveMessageData = string | ArrayBuffer | Uint8Array | Blob;
 
+export type LiveUsage = Readonly<{ input: number; output: number; total?: number }>;
+
 export type ParsedLiveServerMessage =
-  | { kind: "setupComplete" }
+  | { kind: "setupComplete"; usage?: LiveUsage }
   | {
       kind: "serverContent";
       audioChunks: LiveAudioPart[];
@@ -149,11 +151,12 @@ export type ParsedLiveServerMessage =
       outputTranscript?: string;
       turnComplete: boolean;
       interrupted: boolean;
+      usage?: LiveUsage;
     }
-  | { kind: "toolCall"; calls: LiveFunctionCall[] }
-  | { kind: "toolCallCancellation"; ids: string[] }
-  | { kind: "goAway"; timeLeft?: string }
-  | { kind: "usage"; input: number; output: number }
+  | { kind: "toolCall"; calls: LiveFunctionCall[]; usage?: LiveUsage }
+  | { kind: "toolCallCancellation"; ids: string[]; usage?: LiveUsage }
+  | { kind: "goAway"; timeLeft?: string; usage?: LiveUsage }
+  | { kind: "usage"; input: number; output: number; total?: number }
   | { kind: "error"; code?: string }
   | { kind: "unknown" };
 
@@ -217,6 +220,27 @@ export function decodeLiveTextFrame(
   }
 }
 
+function extractLiveUsage(record: Record<string, unknown>): LiveUsage | undefined {
+  if (!record.usageMetadata || typeof record.usageMetadata !== "object" || Array.isArray(record.usageMetadata)) {
+    return undefined;
+  }
+  const meta = record.usageMetadata as Record<string, unknown>;
+  const rawInput = meta.promptTokenCount;
+  const rawOutput = meta.responseTokenCount ?? meta.candidatesTokenCount;
+  const rawTotal = meta.totalTokenCount;
+  const hasInput = isTokenCount(rawInput);
+  const hasOutput = isTokenCount(rawOutput);
+  const hasTotal = isTokenCount(rawTotal);
+  if (!hasInput && !hasTotal) return undefined;
+  const output = hasOutput ? rawOutput : 0;
+  const input = hasInput ? rawInput : Math.max(0, (rawTotal as number) - output);
+  return {
+    input,
+    output,
+    ...(hasTotal ? { total: rawTotal } : {}),
+  };
+}
+
 export function parseLiveServerMessage(
   raw: string | ArrayBuffer | Uint8Array,
 ): ParsedLiveServerMessage | undefined {
@@ -230,9 +254,10 @@ export function parseLiveServerMessage(
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return undefined;
   const record = msg as Record<string, unknown>;
+  const usage = extractLiveUsage(record);
 
   if (record.setupComplete !== undefined) {
-    return { kind: "setupComplete" };
+    return { kind: "setupComplete", ...(usage ? { usage } : {}) };
   }
 
   if (record.error && typeof record.error === "object" && !Array.isArray(record.error)) {
@@ -252,7 +277,7 @@ export function parseLiveServerMessage(
 
   if (record.goAway && typeof record.goAway === "object") {
     const timeLeft = (record.goAway as { timeLeft?: unknown }).timeLeft;
-    return { kind: "goAway", ...(typeof timeLeft === "string" ? { timeLeft } : {}) };
+    return { kind: "goAway", ...(typeof timeLeft === "string" ? { timeLeft } : {}), ...(usage ? { usage } : {}) };
   }
 
   if (record.toolCallCancellation && typeof record.toolCallCancellation === "object") {
@@ -260,12 +285,13 @@ export function parseLiveServerMessage(
     return {
       kind: "toolCallCancellation",
       ids: Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
+      ...(usage ? { usage } : {}),
     };
   }
 
   if (record.toolCall && typeof record.toolCall === "object") {
     const rawCalls = (record.toolCall as { functionCalls?: unknown }).functionCalls;
-    if (!Array.isArray(rawCalls)) return { kind: "unknown" };
+    if (!Array.isArray(rawCalls)) return usage ? { kind: "usage", ...usage } : { kind: "unknown" };
     const calls: LiveFunctionCall[] = [];
     for (const item of rawCalls) {
       if (!item || typeof item !== "object") continue;
@@ -277,7 +303,11 @@ export function parseLiveServerMessage(
         args: entry.args ?? {},
       });
     }
-    return calls.length ? { kind: "toolCall", calls } : { kind: "unknown" };
+    return calls.length
+      ? { kind: "toolCall", calls, ...(usage ? { usage } : {}) }
+      : usage
+        ? { kind: "usage", ...usage }
+        : { kind: "unknown" };
   }
 
   if (record.serverContent && typeof record.serverContent === "object") {
@@ -329,16 +359,12 @@ export function parseLiveServerMessage(
       ...(outputTranscript !== undefined ? { outputTranscript } : {}),
       turnComplete: sc.turnComplete === true,
       interrupted: sc.interrupted === true,
+      ...(usage ? { usage } : {}),
     };
   }
 
-  if (record.usageMetadata && typeof record.usageMetadata === "object") {
-    const meta = record.usageMetadata as Record<string, unknown>;
-    const input = meta.promptTokenCount;
-    const output = meta.responseTokenCount ?? meta.candidatesTokenCount;
-    if (isTokenCount(input) && isTokenCount(output)) {
-      return { kind: "usage", input, output };
-    }
+  if (usage) {
+    return { kind: "usage", ...usage };
   }
 
   return { kind: "unknown" };

@@ -36,7 +36,13 @@ const day = line(10).refine(v => {
 const groups = Object.keys(hayateGroups({ tasks: [], today: "2000-01-01" }));
 const conditions = {
   number: number.optional(),
-  keyword: line(500).describe("名前、説明、履歴、プロジェクト、担当に部分一致").optional(),
+  keyword: line(500)
+    .refine((v) => {
+      const n = v.normalize("NFKC").trim();
+      return n.length >= 1 && n.length <= 500;
+    })
+    .describe("名前、説明、履歴、プロジェクト、担当に部分一致")
+    .optional(),
   project: line(160).optional(),
   agent: line(160).optional(),
   hasArtifacts: z.boolean().optional().describe("提出された成果物の有無。成果物一覧はtrue"),
@@ -391,7 +397,14 @@ export function boardTools(
         return { data: { error: "select_tasks_first" } };
       const task = selected[0]!;
       const reply = "action" in params && params.action === "reply";
-      if (reply && task.latestKind !== "question") return { data: { error: "question_unavailable" } };
+      if (
+        reply &&
+        (task.status !== "waiting_for_input" ||
+          task.latestKind !== "question" ||
+          task.paused ||
+          task.canReply === false)
+      )
+        return { data: { error: "question_unavailable" } };
       return {
         card: {
           tool: name, ...params, taskIds: [...live.taskIds],

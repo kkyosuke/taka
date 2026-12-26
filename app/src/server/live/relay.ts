@@ -386,16 +386,24 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       return;
     }
 
-    if (parsed.kind === "usage") {
-      latestUsage = { input: parsed.input, output: parsed.output };
-      if (parsed.input + parsed.output > maxSessionTotalTokens) {
+    const attachedUsage =
+      parsed.kind === "usage"
+        ? { input: parsed.input, output: parsed.output, total: parsed.total }
+        : "usage" in parsed
+          ? parsed.usage
+          : undefined;
+    if (attachedUsage) {
+      latestUsage = { input: attachedUsage.input, output: attachedUsage.output };
+      const totalTokens = Math.max(attachedUsage.input + attachedUsage.output, attachedUsage.total ?? 0);
+      if (totalTokens > maxSessionTotalTokens) {
         closeAll("token_limit", 1000, {
           type: "closed",
           reason: "token_limit",
           message: "1回の会話の利用上限に達したため音声会話を終了しました。",
         });
+        return;
       }
-      return;
+      if (parsed.kind === "usage") return;
     }
 
     if (parsed.kind === "goAway") {
@@ -800,6 +808,7 @@ export async function handleLiveWebSocket(
     : (drizzle(env.DB!) as unknown as TaskDatabase);
 
   const maxDurationMs = Math.min(LIVE_SESSION_MAX_DURATION_SEC, ticket.dur) * 1000;
+  const leaseUntil = nowMs + maxDurationMs;
   const consumed = await consumeLiveSession(db, ticket, maxDurationMs, nowMs);
   if (!consumed.ok) {
     if (consumed.reason === "restricted") return jsonError(403, "ACCOUNT_RESTRICTED");
@@ -809,15 +818,20 @@ export async function handleLiveWebSocket(
   }
 
   let handedOff = false;
+  let upstream: LiveSocket | undefined;
   try {
     const github = options.github ?? githubSource();
     const baseTools = (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || selectHayateTools();
     const toolsProfile = ticket.workspace ? withLiveWorkspace(baseTools) : baseTools;
 
-    let upstream: LiveSocket;
     try {
       upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
     } catch {
+      return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
+    }
+
+    const remainingMs = Math.min(maxDurationMs, leaseUntil - now());
+    if (remainingMs <= 0) {
       return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
     }
 
@@ -829,11 +843,6 @@ export async function handleLiveWebSocket(
         ? new PairCtor()
         : undefined;
     if (!pair) {
-      try {
-        upstream.close(1011, "unsupported");
-      } catch {
-        /* ignore */
-      }
       return jsonError(503, "WEBSOCKET_UNSUPPORTED");
     }
 
@@ -850,11 +859,6 @@ export async function handleLiveWebSocket(
             headers: responseHeaders,
           } as ResponseInit);
     } catch {
-      try {
-        upstream.close(1011, "upgrade_response_failed");
-      } catch {
-        /* ignore */
-      }
       return jsonError(503, "WEBSOCKET_UNSUPPORTED");
     }
     serverSocket.binaryType = "arraybuffer";
@@ -879,7 +883,7 @@ export async function handleLiveWebSocket(
       model: config.model,
       toolsProfile,
       executeTool,
-      maxDurationMs,
+      maxDurationMs: remainingMs,
       now,
       onFinish: (summary) => {
         const actualSeconds = summary.setupDone
@@ -903,6 +907,13 @@ export async function handleLiveWebSocket(
   } finally {
     if (!handedOff) {
       await releaseLiveSession(db, ticket.sid, now(), { actualSeconds: 0 }).catch(() => {});
+      if (upstream) {
+        try {
+          upstream.close(1011, "handoff_aborted");
+        } catch {
+          /* ignore */
+        }
+      }
     }
   }
 }
