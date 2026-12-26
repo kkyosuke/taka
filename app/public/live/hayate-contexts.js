@@ -936,7 +936,11 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       showError("");
       renderChips();
       if (!picker.hidden) renderPickerList();
-      if (focusBack) (items.length ? field : triggerBtn).focus({ preventScroll: true });
+      if (focusBack) {
+        // Removing a pinned result must not activate the software keyboard.
+        const next = removed.pinned ? inlineList.querySelector(".hayate-ctx-remove") : items.length && field;
+        (next || triggerBtn).focus({ preventScroll: true });
+      }
     };
     if (!removed.pinned && chipEl && !reducedMotion.matches) {
       chipEl.classList.add("is-leaving");

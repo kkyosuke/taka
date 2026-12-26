@@ -816,7 +816,7 @@ test("Liveで質問候補を確認して送信し、選択確認と一括操作�
     upstream.emit({ serverContent: { outputTranscription: { text: "対象を選んでください。" }, turnComplete: true } });
     await drain();
     await call("その一覧をもう一度", "search_tasks", {}, "選べます。");
-    for (const n of [1, 2]) await answer.getByRole("button", { name: "タスク #" + n + " を選択" }).click();
+    for (const n of [1, 2]) await answer.getByRole("button", { name: "タスク #" + n + " をチャットに追加" }).click();
     expect((await drain()).at(-1)).toEqual({ type: "selection", taskIds: [tasks[1].id, tasks[0].id] });
     upstream.emit({ toolCall: { functionCalls: [
       { id: "picked", name: "get_selected_tasks", args: {} },

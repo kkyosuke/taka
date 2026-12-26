@@ -1418,7 +1418,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   border-color:var(--accent,#2454b6); box-shadow:inset 3px 0 var(--accent,#2454b6);
 }
 .hayate-ask .hayate-ctx-chip[data-pinned] .hayate-ctx-remove {
-  width:40px; min-width:40px; height:40px;
+  width:44px; min-width:44px; height:44px;
 }
 /* Keep a full line available for the question even with a long task name. */
 .hayate-ask .ask-message:has(.hayate-ctx-chip[data-pinned]) textarea { flex-basis:100%; }
@@ -1483,6 +1483,35 @@ nav .home-icon.asking .ask-ring { display:block; }
   border:1px solid var(--edge,#cadbf7); border-radius:12px; min-height:44px; padding:6px 10px;
   width:auto; height:auto; background:var(--surface,#fff); color:var(--accent,#204bc4);
   font-size:13px; font-weight:650; white-space:nowrap;
+}
+/* Reserve the same space for both actions, including at large text sizes. */
+.hayate-ask button.hayate-pick {
+  display:inline-flex; justify-content:center; align-items:center; gap:.5em;
+  width:10em; min-height:44px; padding:4px .35em;
+  white-space:normal; line-height:1.25;
+}
+.hayate-ask button.hayate-pick::before {
+  content:""; flex:none; width:.85em; height:.85em;
+  background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,
+             linear-gradient(currentColor,currentColor) center/2px 100% no-repeat;
+}
+.hayate-ask button.hayate-pick[aria-pressed=true]::before {
+  height:.45em; background:none; border:solid currentColor; border-width:0 0 2px 2px;
+  transform:translateY(-.12em) rotate(-45deg);
+}
+@media (max-width:480px) {
+  .hayate-ask .hayate-pick-row:has(.hayate-pick) {
+    grid-template-columns:minmax(0,1fr); gap:0; margin-block:12px;
+  }
+  .hayate-ask .hayate-pick-row:has(.hayate-pick) a.hayate-result {
+    margin:0; border-radius:14px 14px 0 0;
+  }
+  .hayate-ask button.hayate-pick {
+    width:100%; border-radius:0 0 14px 14px; border-top:0;
+  }
+}
+.hayate-ask button.hayate-pick:focus-visible {
+  outline:2px solid var(--accent,#2454b6); outline-offset:2px;
 }
 .hayate-ask button.hayate-pick[aria-pressed=true], .hayate-ask button.hayate-bulk {
   background:#204bc4; color:white; border-color:transparent;

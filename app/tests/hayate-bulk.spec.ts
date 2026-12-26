@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
     await expect(prompt).toBeHidden();
     await field.fill("");
     await expect(prompt).toBeVisible();
-    const pick = (n:number) => chat.getByRole("button", {name:"タスク #" + n + " を選択"});
+    const pick = (n:number) => chat.getByRole("button", {name:new RegExp("^タスク #" + n + " (をチャットに追加|は追加済み、チャットから解除)$")});
     await pick(1).tap();
     await pick(2).tap();
     await pick(3).tap();
@@ -94,7 +94,7 @@ test("状態の混在を拒否し、進行中のものだけを一括停止・�
   await bulk.click();
   await expect(box).toContainText("全件に同じ操作を行えません");
   await box.getByRole("button", { name:"閉じる" }).click();
-  await chat.getByRole("button", { name:"タスク #3 を選択" }).click();
+  await chat.getByRole("button", { name:"タスク #3 は追加済み、チャットから解除" }).click();
   for (const action of ["一時停止", "再開"]) {
     await bulk.click();
     await box.getByText("2件を" + action).click();

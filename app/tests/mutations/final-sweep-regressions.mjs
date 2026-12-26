@@ -8,6 +8,7 @@ export default {
     oauthAuthorize: "src/app/oauth/authorize/page.tsx",
     admin: "public/live/admin.js",
     morning: "public/live/morning.js",
+    chat: "public/live/hayate.js",
   },
   cases: [
     // 1. plan-editor.js: tag-less (null) schedule deleted-agent and unlisted-human preservation
@@ -89,6 +90,7 @@ export default {
       "    const json = await response.json();\n    if (!response.ok)\n      throw Error(json.error || \"管理情報を取得できませんでした。\");",
     ],
 
+    ["chat", 'aria-pressed="false">チャットに追加</button>', 'aria-pressed="false">選択</button>'],
     // 8. morning.js: render clean 3-column links instead of chat-only hayateLinks()
     [
       "morning",
