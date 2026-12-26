@@ -56,6 +56,7 @@ function hayateProposal(host, answer, turn, proposal, sentContexts) {
   button.onclick = () => openHayateAction(host, { id: target.taskId, number: target.number }, proposal, button, () => {
     turn.answer = "#" + target.number + " " + hayateActions[proposal.action] + "・保存済み";
     label.textContent = turn.answer;
+    turn.notify?.("画面での操作結果：" + turn.answer);
     button.remove();
   });
   answer.append(label, detail, button);

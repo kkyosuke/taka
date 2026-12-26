@@ -126,6 +126,8 @@ function createHayateLiveController({
   companion,
   getBoard,
   getProjectId,
+  getSelection,
+  unpin,
   screen,
   onResult,
   onTurn,
@@ -159,7 +161,65 @@ function createHayateLiveController({
   let currentVoicePreset = companion.voice?.preset ?? "";
   let userCaption = "";
   let assistantCaption = "";
-  let turnHasCard = false;
+  let toolTurn = null;
+  let workspace = false;
+  let sentSelection = "[]";
+  let prompt = "";
+
+  function finishTurn(silent = false) {
+    const question = userCaption || "（音声会話）";
+    if (!silent) {
+      if (toolTurn) toolTurn.finish?.(question, assistantCaption);
+      else if (userCaption || assistantCaption)
+        onTurn?.({ question, answer: assistantCaption || "（音声で回答しました）" });
+    }
+    toolTurn = null;
+    userCaption = "";
+    assistantCaption = "";
+  }
+
+  function send(frame) {
+    if (!isReady || !socket || socket.readyState !== WebSocket.OPEN || !dialog.open) return false;
+    try {
+      socket.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      fail("音声会話に送信できませんでした。");
+      return false;
+    }
+  }
+
+  function sendText(text) {
+    if (!text || text.length > 4000 || !send({ type: "text", text })) return false;
+    finishTurn();
+    prompt = "";
+    userCaption = text;
+    stopPlayback();
+    setState("thinking");
+    updateLiveView();
+    return true;
+  }
+
+  function syncSelection() {
+    if (!workspace || !isReady) return;
+    const tasks = getSelection();
+    const taskIds = tasks.map(t => t.taskId);
+    const key = JSON.stringify(taskIds);
+    if (key !== sentSelection && send({ type: "selection", taskIds })) sentSelection = key;
+    const row = stage.querySelector("[data-live-selection]");
+    if (!row) return;
+    row.hidden = tasks.length === 0;
+    row.replaceChildren();
+    for (const item of tasks) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const name = "#" + item.number + " " + item.title;
+      button.setAttribute("aria-label", name + " を相談対象から外す");
+      button.textContent = name + " ×";
+      button.onclick = () => unpin(item);
+      row.append(button);
+    }
+  }
   let errorText = "";
   let showPlanLink = false;
   let generation = 0;
@@ -221,6 +281,9 @@ function createHayateLiveController({
     clearInterval(clockTimer);
     clockTimer = null;
     isReady = false;
+    workspace = false;
+    sentSelection = "[]";
+    prompt = "";
     if (socket) {
       const ws = socket;
       socket = null;
@@ -348,6 +411,11 @@ function createHayateLiveController({
         <div class="hayate-live-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <p class="hayate-live-status" role="status" aria-live="polite" data-live-status></p>
       </div>
+      <div data-live-selection aria-label="相談中のタスク" hidden></div>
+      <div data-live-draft hidden>
+        <p></p><button type="button" data-live-send>質問する</button>
+        <button type="button" data-live-cancel>取り消す</button>
+      </div>
       <div class="hayate-live-captions">
         <p class="hayate-live-caption hayate-live-caption--user" data-live-input hidden></p>
         <p class="hayate-live-caption hayate-live-caption--model" data-live-output hidden></p>
@@ -367,6 +435,9 @@ function createHayateLiveController({
     </div>`;
     stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
     updateLiveView();
+    syncSelection();
+    stage.querySelector("[data-live-send]").onclick = () => sendText(prompt);
+    stage.querySelector("[data-live-cancel]").onclick = () => { prompt = ""; updateLiveView(); };
     stage.querySelector("[data-live-mute]").onclick = () => {
       muted = !muted;
       if (state === "listening" || state === "muted") {
@@ -384,6 +455,11 @@ function createHayateLiveController({
     if (timerEl) {
       timerEl.textContent = `${formatLiveElapsed(elapsedSec)} / ${formatLiveElapsed(maxDurationSec)}`;
     }
+    const draft = stage.querySelector("[data-live-draft]");
+    if (draft) {
+      draft.hidden = !prompt;
+      draft.querySelector("p").textContent = prompt;
+    }
     const inputEl = stage.querySelector("[data-live-input]");
     if (inputEl) {
       inputEl.textContent = userCaption ? `あなた: ${userCaption}` : "";
@@ -397,6 +473,7 @@ function createHayateLiveController({
   }
 
   function fail(message, { planLink = false } = {}) {
+    if (toolTurn) finishTurn();
     releaseMediaAndSocket(false);
     errorText = message;
     showPlanLink = planLink;
@@ -458,9 +535,7 @@ function createHayateLiveController({
     rememberLiveVoiceConsent();
     releaseMediaAndSocket(false);
     muted = false;
-    userCaption = "";
-    assistantCaption = "";
-    turnHasCard = false;
+    finishTurn(true);
     elapsedSec = 0;
     errorText = "";
     showPlanLink = false;
@@ -490,6 +565,7 @@ function createHayateLiveController({
       const projectId = getProjectId?.();
       grant = await liveBoard.api("live/session", "POST", {
         consent: true,
+        workspace: true,
         boardId: boardData.boardId,
         companion: companion.id,
         ...(projectId ? { projectId } : {}),
@@ -544,7 +620,7 @@ function createHayateLiveController({
     socket = ws;
 
     ws.addEventListener("message", (event) => {
-      if (myGen !== generation || !dialog.open) return;
+      if (myGen !== generation || !dialog.open || socket !== ws) return;
       let msg;
       try {
         msg = JSON.parse(typeof event.data === "string" ? event.data : "");
@@ -555,6 +631,7 @@ function createHayateLiveController({
 
       if (msg.type === "ready") {
         isReady = true;
+        workspace = msg.workspace === true && Boolean(getSelection);
         if (msg.companion?.voiceLabel) currentVoiceLabel = msg.companion.voiceLabel;
         if (msg.companion?.voicePreset) currentVoicePreset = msg.companion.voicePreset;
         if (msg.maxDurationSec) maxDurationSec = Number(msg.maxDurationSec) || maxDurationSec;
@@ -585,6 +662,7 @@ function createHayateLiveController({
       }
       if (msg.type === "interrupted") {
         stopPlayback();
+        if (toolTurn) finishTurn();
         setState(muted ? "muted" : "listening");
         updateLiveView();
         return;
@@ -595,31 +673,22 @@ function createHayateLiveController({
         return;
       }
       if (msg.type === "result" && msg.result) {
-        turnHasCard = true;
-        onResult?.(msg.result, { userText: userCaption, assistantText: assistantCaption });
+        toolTurn ??= {};
+        const notify = text => {
+          // A confirmation dialog can outlive the session that opened it.
+          if (myGen === generation && isReady && workspace) send({ type: "text", text });
+        };
+        onResult?.(msg.result, { userText: userCaption, notify }, toolTurn);
         return;
       }
       if (msg.type === "turnComplete") {
-        if (!turnHasCard && (userCaption || assistantCaption)) {
-          onTurn?.({
-            question: userCaption || "（音声会話）",
-            answer: assistantCaption || "（音声で回答しました）",
-          });
-        }
-        userCaption = "";
-        assistantCaption = "";
-        turnHasCard = false;
+        finishTurn();
         setState(muted ? "muted" : "listening");
         updateLiveView();
         return;
       }
       if (msg.type === "closed") {
-        if (!turnHasCard && (userCaption || assistantCaption)) {
-          onTurn?.({
-            question: userCaption || "（音声会話）",
-            answer: assistantCaption || "（音声で回答しました）",
-          });
-        }
+        finishTurn();
         releaseMediaAndSocket(false);
         setState("idle");
         return;
@@ -639,6 +708,7 @@ function createHayateLiveController({
       if (!isReady) {
         fail("音声会話サーバーに接続できませんでした。もう一度お試しください。");
       } else {
+        finishTurn();
         releaseMediaAndSocket(false);
         setState("idle");
       }
@@ -680,15 +750,7 @@ function createHayateLiveController({
 
   function stop({ silent = false } = {}) {
     generation++;
-    if (!silent && !turnHasCard && (userCaption || assistantCaption)) {
-      onTurn?.({
-        question: userCaption || "（音声会話）",
-        answer: assistantCaption || "（音声で回答しました）",
-      });
-    }
-    userCaption = "";
-    assistantCaption = "";
-    turnHasCard = false;
+    finishTurn(silent);
     releaseMediaAndSocket(true);
     setState("idle");
   }
@@ -696,6 +758,13 @@ function createHayateLiveController({
   return {
     open,
     stop,
+    syncSelection,
+    sendText,
+    suggest(text) {
+      if (!isReady) return;
+      prompt = text;
+      updateLiveView();
+    },
     isActive: () => state !== "idle",
     sessionId: () => sessionId,
   };

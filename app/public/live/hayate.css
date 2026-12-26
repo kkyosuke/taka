@@ -1124,7 +1124,8 @@ nav .home-icon.asking .ask-ring { display:block; }
   background:#1b4ac6;
   color:#ffffff;
 }
-.hayate-ask[data-live-voice] form {
+.hayate-ask[data-live-voice] > .hayate-starters,
+.hayate-ask[data-live-voice] > form {
   display:none;
 }
 .hayate-ask[data-live-voice] .ask-sky {
@@ -1515,3 +1516,34 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-appointment b, .hayate-appointment span { width:100%; }
 .hayate-appointment span { color:var(--soft,#506586); font-size:13px; }
+
+/* Keep voice controls available while inspecting the tool results above them. */
+.hayate-ask[data-conversation] .hayate-live-stage {
+  flex:none; max-width:540px; margin-bottom:0;
+}
+.hayate-ask[data-conversation] .hayate-live-card {
+  gap:7px; padding:12px; min-width:0; grid-template-columns:minmax(0,1fr);
+}
+.hayate-ask[data-conversation] .hayate-live-visual { min-height:32px; padding:0; }
+.hayate-ask[data-conversation] .hayate-live-caption { max-height:4.1em; overflow:auto; padding:6px 10px; }
+.hayate-live-captions:not(:has(p:not([hidden]))) { display:none; }
+.hayate-live-stage [data-live-selection]:not([hidden]) {
+  display:flex; overflow-x:auto; gap:6px; scrollbar-width:thin;
+}
+.hayate-ask [data-live-selection] button {
+  flex:0 0 auto; display:block; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
+  border-radius:12px; min-height:44px; font-size:13px; color:#006248; background:#e5f7f0;
+}
+.hayate-live-stage [data-live-draft]:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px; border-radius:14px;
+  color:#153875; background:#ecf4ff;
+}
+.hayate-live-stage [data-live-draft] p { flex:1 0 100%; margin:0; font-size:13px; }
+.hayate-ask [data-live-draft] button { min-height:44px; padding:5px; color:#193863; background:white; }
+.hayate-ask [data-live-draft] [data-live-send] { color:white; background:#1e51b1; }
+.hayate-live-summary { margin-bottom:10px; }
+.hayate-live-result + .hayate-live-result { border-top:1px solid #b6d1f5; padding-top:10px; margin-top:12px; }
+@media (max-height:680px) {
+  .hayate-ask[data-conversation] .hayate-live-stage { max-height:45dvh; overflow:auto; }
+  .hayate-ask[data-conversation] .hayate-live-top { display:none; }
+}

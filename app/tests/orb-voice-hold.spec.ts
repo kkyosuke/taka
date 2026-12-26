@@ -52,7 +52,8 @@ test("オーブ 2 段階長押しでそのまま音声入力に入り、離し�
 }) => {
   await stubHayate(page);
   await installSpeechMock(page);
-  await setup(page, "orb-voice-hold");
+  await setup(page, "orb-voice-hold-" + test.info().repeatEachIndex);
+  await page.clock.install();
   await seedDisplay(page, { theme: "light" });
 
   const dialogs: string[] = [];
@@ -71,32 +72,39 @@ test("オーブ 2 段階長押しでそのまま音声入力に入り、離し�
   const chargeBadge = dialog.locator(".ask-voice-hold");
   const hud = dialog.locator(".voice-ptt-hud");
 
-  // 1. Stage-1 release: hold 460ms until dialog opens, then release immediately -> normal text mode.
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: cx, y: cy }],
-  });
-  await expect(dialog).toBeVisible({ timeout: 3000 });
+  // The second stage is only 420 ms long. Keep it paused while dispatching the
+  // release or movement so host scheduling can't turn a cancellation into a recording.
+  async function beginCharge() {
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: cx, y: cy }],
+    });
+    await page.clock.runFor(460);
+    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await expect(chargeBadge).toBeVisible();
+  }
+
+  // 1. Stage-1 release: hold 460ms until dialog opens, then release immediately -> normal text mode.
+  await beginCharge();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect(chargeBadge).toHaveCount(0);
-  await page.waitForTimeout(550);
+  await page.clock.runFor(550);
+  await page.clock.resume();
   await expect(hud).toHaveCount(0);
   await expect(dialog.locator("form")).not.toHaveAttribute("inert");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
   // 2. Stage-2 hold (light): keep pressing past 460ms -> charging badge -> +420ms -> PTT recording -> release commits.
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: cx, y: cy }],
-  });
-  await expect(dialog).toBeVisible({ timeout: 3000 });
-  await expect(chargeBadge).toBeVisible();
+  await beginCharge();
   await expect(chargeBadge).toContainText("押し続けて音声入力");
   await capture(page, "orb-voice-hold-charging-390", "allow");
 
-  // Wait for stage-2 (+420ms) to automatically transition into Push-to-Talk HUD.
+  // Stage 2 starts after the additional 420 ms.
+  await page.clock.runFor(420);
+  await page.clock.resume();
   await expect(hud).toBeVisible({ timeout: 2500 });
   await expect(chargeBadge).toHaveCount(0);
   await expect(hud).toContainText("話しています · 離して確定");
@@ -126,18 +134,14 @@ test("オーブ 2 段階長押しでそのまま音声入力に入り、離し�
   await expect(dialog).toHaveCount(0);
 
   // 3. Stage-2 charging drift cancel: move finger > 28px while charging -> cancels cleanly into text mode.
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: cx, y: cy }],
-  });
-  await expect(dialog).toBeVisible({ timeout: 3000 });
-  await expect(chargeBadge).toBeVisible();
+  await beginCharge();
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchMove",
     touchPoints: [{ x: cx + 45, y: cy }],
   });
   await expect(chargeBadge).toHaveCount(0);
-  await page.waitForTimeout(550);
+  await page.clock.runFor(550);
+  await page.clock.resume();
   await expect(hud).toHaveCount(0);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await page.keyboard.press("Escape");

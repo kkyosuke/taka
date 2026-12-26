@@ -45,6 +45,7 @@ export type LiveTicketPayload = Readonly<{
   cid: string;
   vp: string;
   pid?: string;
+  workspace?: true;
   sc?: string;
   gh: boolean;
   dur: number;
@@ -139,6 +140,7 @@ export function verifyLiveTicket(
     typeof p.bid !== "string" || !p.bid || p.bid.length > 128 ||
     typeof p.cid !== "string" || !catalog.options.some((c) => c.id === p.cid) ||
     typeof p.vp !== "string" ||
+    (p.workspace !== undefined && p.workspace !== true) ||
     typeof p.gh !== "boolean" ||
     typeof p.dur !== "number" || !Number.isSafeInteger(p.dur) || p.dur < 1 || p.dur > LIVE_SESSION_MAX_DURATION_SEC ||
     typeof p.exp !== "number" || !Number.isFinite(p.exp)
@@ -168,6 +170,7 @@ export function verifyLiveTicket(
     vp: companion.voice.preset,
     ...(p.pid ? { pid: p.pid } : {}),
     ...(p.sc ? { sc: p.sc } : {}),
+    ...(p.workspace ? { workspace: true as const } : {}),
     gh: p.gh,
     dur: p.dur,
     exp: p.exp,
@@ -331,7 +334,8 @@ export async function createLiveSession(
   if (!actor.userId || (input.boardId !== undefined && input.boardId !== actor.boardId)) {
     forbidden();
   }
-  fields(input, "consent", "boardId", "companion", "projectId", "screen");
+  fields(input, "consent", "boardId", "companion", "projectId", "screen", "workspace");
+  if (input.workspace !== undefined && input.workspace !== true) bad();
   if (input.consent !== true) bad();
 
   const screen = input.screen;
@@ -410,6 +414,7 @@ export async function createLiveSession(
         cid: companion.id,
         vp: companion.voice.preset,
         ...(projectId ? { pid: projectId } : {}),
+        ...(input.workspace ? { workspace: true as const } : {}),
         ...(screen ? { sc: screen } : {}),
         gh,
         dur: voicePolicy.maxDurationSec,
