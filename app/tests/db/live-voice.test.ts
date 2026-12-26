@@ -1147,6 +1147,7 @@ test("hayate-live.js のオーブ判定・サブプロトコル生成・背景�
   assert.match(mod.formatLiveConfirmDisclosure(null), /最大1分（AI利用枠 2回分消費）/);
   assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 120, aiCallCost: 2 }), /最大2分（AI利用枠 2回分消費）/);
   assert.match(mod.formatLiveConfirmDisclosure({ maxDurationSec: 180, aiCallCost: 2 }), /最大3分（AI利用枠 2回分消費）/);
+  assert.doesNotMatch(mod.formatLiveConfirmDisclosure(null), /Gemini|Cloudflare/i);
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");

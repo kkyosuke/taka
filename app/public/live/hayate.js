@@ -1042,7 +1042,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。リアルタイム音声会話ではマイク音声も同様に送信します。「相談中」のタスクは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を相棒 AI での回答生成のために送信します。リアルタイム音声会話ではマイク音声も同様に送信します。「相談中」のタスクは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -1544,7 +1544,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     answer.replaceChildren();
     if (!data.hayateUsesGemini) {
       chat.discardPreview();
-      answer.textContent = "今はGeminiに接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
+      answer.textContent = "今は相棒 AI に接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
     // The existing Send action is the only trigger; the server checks the current legal versions.

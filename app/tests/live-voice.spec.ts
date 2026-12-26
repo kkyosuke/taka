@@ -229,7 +229,10 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   await enableLiveVoiceRoutes(page);
   await page.clock.install();
   await login(page, `live-voice-mobile-${test.info().repeatEachIndex}@example.test`);
-  await page.evaluate(() => sessionStorage.clear());
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.removeItem("taka.liveVoiceConsent.v1");
+  });
 
   const orb = page.locator("nav .home-icon");
   await expect(orb).toBeVisible();
@@ -284,6 +287,7 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
   await page.clock.resume();
   await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大1分（AI利用枠 2回分消費）");
+  await expect(stage.locator(".hayate-live-disclosure")).not.toContainText(/Gemini|Cloudflare/i);
   if (captureEvidence) {
     await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-free-mobile-390.png" });
   }
@@ -435,7 +439,10 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
     },
   });
   await login(page, "live-voice-desktop@example.test");
-  await page.evaluate(() => sessionStorage.clear());
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.removeItem("taka.liveVoiceConsent.v1");
+  });
 
   // 1) Desktop launch from header live voice button.
   await page.locator("#ask-hayate").click();
@@ -448,6 +455,7 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
   await expect(stage.locator(".hayate-live-disclosure")).toContainText("最大2分（AI利用枠 2回分消費）");
+  await expect(stage.locator(".hayate-live-disclosure")).not.toContainText(/Gemini|Cloudflare/i);
   if (captureEvidence) {
     await page.screenshot({ path: "../docs/pr-evidence/live-plan-voice-budget/confirm-pro-desktop-1280.png" });
   }
@@ -551,6 +559,7 @@ test("通話中にタブが非表示（visibilitychange）になると自動で�
   await login(page, "live-voice-bg@example.test");
   await page.evaluate(() => {
     sessionStorage.clear();
+    localStorage.removeItem("taka.liveVoiceConsent.v1");
     (window as unknown as { openHayate(): void }).openHayate();
   });
   const dialog = page.locator(".hayate-ask[open]");
@@ -826,4 +835,148 @@ test("Liveで質問候補を確認して送信し、選択確認と一括操作�
     for (const t of tasks) expect((await api("/" + t.id)).assignedAgentId).toBe(agent.id);
     expect(await drain()).toContainEqual({ type: "text", text: expect.stringContaining("2/2件を保存") });
   } finally { await session.close(); }
+});
+
+test("チャット起動・送信データ案内・音声会話確認から Gemini 表記を排除し、音声会話の初回同意後は再読み込みしても確認カードを出さない", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.249" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await installLiveVoiceMocks(page);
+  await enableLiveVoiceRoutes(page);
+  await login(page, "chat-gemini-hidden@example.test");
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.removeItem("taka.liveVoiceConsent.v1");
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" }));
+  });
+  await page.goto("/app?chat-gemini-light#todo");
+  await expect(page.locator("#mobile-sky")).not.toHaveAttribute("data-light", "night");
+
+  // 1) モバイル・ライト：チャット起動と左上「送信データについて」パネル（Gemini 表記なし）
+  await page.evaluate(() => (window as unknown as { openHayate(): void }).openHayate());
+  const dialog = page.locator(".hayate-ask[open]");
+  await expect(dialog).toBeVisible();
+  const infoBtn = dialog.getByLabel("送信データについて", { exact: true });
+  await expect(infoBtn).toBeVisible();
+  const infoPanel = dialog.locator(".ask-data-info-panel");
+  await expect(infoPanel).toBeHidden();
+  await infoBtn.click();
+  await expect(infoPanel).toBeVisible();
+  await expect(infoPanel).toContainText("相棒 AI での回答生成のために送信します");
+  await expect(infoPanel).not.toContainText(/Gemini|Cloudflare/i);
+  await capture(page, "chat-info-light-390");
+  await infoBtn.click();
+  await expect(infoPanel).toBeHidden();
+
+  // 2) 初回音声会話起動：確認カードに Gemini 表記なし・キャンセル時は同意を保存しない
+  const trigger = dialog.locator(".hayate-live-trigger");
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const stage = dialog.locator(".hayate-live-stage");
+  await expect(stage).toHaveAttribute("data-live-state", "confirm");
+  const disclosure = stage.locator(".hayate-live-disclosure");
+  await expect(disclosure).toContainText("相棒 AI とのリアルタイム音声会話のために送信します");
+  await expect(disclosure).toContainText("最大1分（AI利用枠 2回分消費）");
+  await expect(disclosure).not.toContainText(/Gemini|Cloudflare/i);
+  await capture(page, "live-confirm-no-gemini-390");
+
+  await stage.getByRole("button", { name: "文字入力に戻る" }).click();
+  await expect(stage).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("taka.liveVoiceConsent.v1"))).toBeNull();
+
+  // キャンセル後の再起動では確認カードが再表示される
+  await trigger.click();
+  await expect(stage).toHaveAttribute("data-live-state", "confirm");
+
+  // 3) 同意して開始 → localStorage に永続化
+  await stage.getByRole("button", { name: "音声会話を開始" }).click();
+  await page.waitForFunction(() => {
+    const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
+    return Boolean(st && st.sockets.length === 1);
+  });
+  expect(await page.evaluate(() => localStorage.getItem("taka.liveVoiceConsent.v1"))).toBe("1");
+  await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ emit(m: unknown): void }> } }).__liveTest
+      .sockets[0];
+    ws.emit({
+      type: "ready",
+      sessionId: "live-consent-1",
+      companion: { id: "hayate", name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" },
+      outputSampleRate: 24000,
+      maxDurationSec: 60,
+      idleTimeoutSec: 30,
+    });
+  });
+  await expect(stage).toHaveAttribute("data-live-state", "listening");
+  await stage.locator("[data-live-end]").click();
+  await expect(stage).toBeHidden();
+
+  // 4) モバイル・ダーク＋セッションリセット＆リロード後：確認カードなしで即時接続
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" }));
+  });
+  await page.reload();
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  await page.evaluate(() => (window as unknown as { openHayate(): void }).openHayate());
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("送信データについて", { exact: true }).click();
+  await expect(dialog.locator(".ask-data-info-panel")).not.toContainText(/Gemini|Cloudflare/i);
+  await capture(page, "chat-info-dark-390");
+  await dialog.getByLabel("送信データについて", { exact: true }).click();
+
+  await dialog.locator(".hayate-live-trigger").click();
+  await expect(stage).not.toHaveAttribute("data-live-state", "confirm");
+  await page.waitForFunction(() => {
+    const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
+    return Boolean(st && st.sockets.length === 1);
+  });
+  await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ emit(m: unknown): void }> } }).__liveTest
+      .sockets[0];
+    ws.emit({
+      type: "ready",
+      sessionId: "live-consent-2",
+      companion: { id: "hayate", name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" },
+      outputSampleRate: 24000,
+      maxDurationSec: 60,
+      idleTimeoutSec: 30,
+    });
+  });
+  await expect(stage).toHaveAttribute("data-live-state", "listening");
+  await capture(page, "live-direct-dark-390");
+  await stage.locator("[data-live-end]").click();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+
+  // 5) PC 1280px でも確認カードなしで即時接続＆送信データ案内に Gemini 表記なし
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" }));
+  });
+  await page.reload();
+  await page.locator("#ask-hayate").click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".hayate-live-trigger").click();
+  await expect(stage).not.toHaveAttribute("data-live-state", "confirm");
+  await page.waitForFunction(() => {
+    const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
+    return Boolean(st && st.sockets.length === 1);
+  });
+  await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ emit(m: unknown): void }> } }).__liveTest
+      .sockets[0];
+    ws.emit({
+      type: "ready",
+      sessionId: "live-consent-3",
+      companion: { id: "hayate", name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" },
+      outputSampleRate: 24000,
+      maxDurationSec: 60,
+      idleTimeoutSec: 30,
+    });
+  });
+  await expect(stage).toHaveAttribute("data-live-state", "listening");
+  await capture(page, "live-direct-pc-1280");
 });

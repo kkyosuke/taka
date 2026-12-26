@@ -25,7 +25,7 @@ function formatLiveDurationJp(seconds) {
 function formatLiveConfirmDisclosure(policy) {
   const maxSec = Number(policy?.maxDurationSec) || 60;
   const cost = Number(policy?.aiCallCost) || 2;
-  return `マイク音声と必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）にリアルタイム送信します。1回あたり最大${formatLiveDurationJp(maxSec)}（AI利用枠 ${cost}回分消費）・無音30秒で自動終了します。`;
+  return `マイク音声と必要なタスク情報を相棒 AI とのリアルタイム音声会話のために送信します。1回あたり最大${formatLiveDurationJp(maxSec)}（AI利用枠 ${cost}回分消費）・無音30秒で自動終了します。`;
 }
 
 function resolveOrbHoldAction(options) {
@@ -107,18 +107,28 @@ function formatLiveElapsed(seconds) {
   return `${min}:${sec}`;
 }
 
-function hasLiveVoiceConsent() {
+let liveVoiceConsentFallback = false;
+
+function hasLiveVoiceConsent(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  if (liveVoiceConsentFallback) return true;
   try {
-    return sessionStorage.getItem(LIVE_CONSENT_STORAGE_SLOT) === "1";
+    return storage?.getItem?.(LIVE_CONSENT_STORAGE_SLOT) === "1";
   } catch {
     return false;
   }
 }
 
-function rememberLiveVoiceConsent() {
+function rememberLiveVoiceConsent(storage = typeof localStorage !== "undefined" ? localStorage : null) {
   try {
-    sessionStorage.setItem(LIVE_CONSENT_STORAGE_SLOT, "1");
-  } catch { /* Private browsing can disable sessionStorage. */ }
+    if (storage?.setItem) {
+      storage.setItem(LIVE_CONSENT_STORAGE_SLOT, "1");
+      if (storage.getItem?.(LIVE_CONSENT_STORAGE_SLOT) === "1") {
+        liveVoiceConsentFallback = false;
+        return;
+      }
+    }
+  } catch { /* Private browsing or storage quota limits can disable localStorage. */ }
+  liveVoiceConsentFallback = true;
 }
 
 function createHayateLiveController({
@@ -786,6 +796,8 @@ if (typeof window !== "undefined") {
     decodePcm16ToFloat32,
     liveStateLabel,
     formatLiveElapsed,
+    hasLiveVoiceConsent,
+    rememberLiveVoiceConsent,
     createHayateLiveController,
   };
 }
