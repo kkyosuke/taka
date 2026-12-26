@@ -70,6 +70,8 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 
 ## Stripe 課金リソース（Pulumi 管理）
 
+価格を改定するときは、[価格改定ルール](pricing-policy.md)に沿って継続中の各契約に適用する料金と割引を確認する。
+
 Stripe アカウントの作成・本人確認・銀行口座登録などの初期設定は Stripe 側（または Stripe MCP）で行い、商品・価格・Webhook・Customer Portal 設定は [infra/stripe.ts](../infra/stripe.ts) で Pulumi（`pulumi-stripe` プロバイダー）が環境ごとに管理する。
 
 - 各 GitHub Environment の Secret `STRIPE_SECRET_KEY` を設定すると、Pulumi が次を自動作成し Web Worker にバインディングする。

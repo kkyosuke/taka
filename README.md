@@ -57,7 +57,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。テストの選び方と PR ごとの CI の範囲は [テスト方針](docs/testing.md)、ミューテーションを含む全件の手順は [ローカル検証](docs/deployment.md#ローカル検証) を参照してください。
 
-[機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
+[機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [価格改定ルール](docs/pricing-policy.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
 
 ## 設計図
 
