@@ -671,6 +671,9 @@ nav .nav-short-label {
     background: white;
     gap: 0;
     padding-bottom: env(safe-area-inset-bottom);
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
+    will-change: transform;
   }
   nav a {
     flex: 1;
