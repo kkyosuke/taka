@@ -1415,7 +1415,8 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 
 .hayate-ask :is(.hayate-answer,.hayate-chat-reply) a.hayate-result[aria-current] {
-  border-color:var(--accent,#2454b6); box-shadow:inset 3px 0 var(--accent,#2454b6);
+  border-color:var(--accent,#2454b6);
+  background:color-mix(in srgb,var(--accent,#2454b6) 8%,var(--surface,#fff));
 }
 .hayate-ask .hayate-ctx-chip[data-pinned] .hayate-ctx-remove {
   width:40px; min-width:40px; height:40px;

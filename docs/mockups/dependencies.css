@@ -290,7 +290,6 @@ a.dependency-card:hover strong {
 .df-item[aria-current=true] {
   color:var(--df-blue);
   border-color:var(--df-selection);
-  box-shadow:inset 3px 0 var(--df-selection);
   background:var(--df-tint);
 }
 .df-back { display:none; }
