@@ -69,8 +69,44 @@ function hayateReport(answer, view, labels, lines, preview) {
   };
 }
 
+const hayateJstParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function hayateJstDateTime(iso) {
+  if (iso === null || iso === undefined || iso === "") return null;
+  const date = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = Object.fromEntries(hayateJstParts.formatToParts(date).map(p => [p.type, p.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
 function hayateDayItems(data, date, schedules, projectId) {
-  return (data.days[date] || []).filter(item => !projectId || schedules.get(item.scheduleId)?.projectId === projectId);
+  return (data.days[date] || []).filter(item => !projectId || (item.projectId ?? schedules.get(item.scheduleId)?.projectId) === projectId);
+}
+
+function hayateDayDelayedChildren(tasks, day, projectId, excludedTaskIds = new Set()) {
+  if (!Array.isArray(tasks) || !day) return [];
+  const rows = [];
+  for (const t of tasks) {
+    if (!t || t.status !== "pending" || !t.stepStartAt) continue;
+    if (excludedTaskIds.has(t.id)) continue;
+    if (projectId && t.projectId !== projectId) continue;
+    const jst = hayateJstDateTime(t.stepStartAt);
+    if (!jst || jst.date !== day) continue;
+    rows.push({ task: t, time: jst.time });
+  }
+  rows.sort((a, b) => a.time.localeCompare(b.time) || (a.task.number ?? 0) - (b.task.number ?? 0));
+  return rows;
 }
 
 function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
@@ -105,6 +141,13 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
     const overview = liveBoard.overview();
     const schedules = new Map((overview?.schedules ?? []).map(s => [s.id, s]));
     const items = d => hayateDayItems(data, d, schedules, projectId);
+    const delayed = d => hayateDayDelayedChildren(
+      overview?.tasks ?? [],
+      d,
+      projectId,
+      new Set(items(d).map(i => i.taskId).filter(Boolean)),
+    );
+    const dayCount = d => items(d).length + delayed(d).length;
     const nav = document.createElement("div");
     nav.className = "hayate-week-nav";
     const shift = (label, n) => {
@@ -114,12 +157,14 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
       return b;
     };
     nav.append(shift("前週", -1), button("今日", () => load(data.today)), shift("翌週", 1));
+    const dayItems = items(day);
+    const dayDelayed = delayed(day);
     const title = document.createElement("strong");
-    title.textContent = day.replaceAll("-", "/") + " ・ " + items(day).length + "件（日本時間）";
+    title.textContent = day.replaceAll("-", "/") + " ・ " + (dayItems.length + dayDelayed.length) + "件（日本時間）";
     const days = document.createElement("div");
     days.className = "hayate-week";
     for (const d of calendar.buildWeekDays(day)) {
-      const count = items(d.date).length;
+      const count = dayCount(d.date);
       const b = button(d.weekdayLabel + "\n" + d.day, () => render(d.date, data));
       b.setAttribute("aria-pressed", String(d.date === day));
       b.setAttribute("aria-label", d.date + " " + count + "件");
@@ -130,7 +175,7 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
     root.replaceChildren(nav, days, title);
     onSelect(day);
     const edit = plan => editPlan(plan, calendar.seedRuleForDate(day), { projectId, onSaved: () => load(day) });
-    for (const item of items(day)) {
+    for (const item of dayItems) {
       const plan = schedules.get(item.scheduleId);
       const task = item.taskId && (overview?.tasks ?? []).find(t => t.id === item.taskId);
       const entry = document.createElement("div");
@@ -139,13 +184,30 @@ function hayateCalendar(host, answer, date, projectId, openTask, onSelect) {
       label.textContent = item.time + "　" + item.title;
       const detail = document.createElement("span");
       const assignee = item.assignedToOwner ? (item.assignedToMe ? "自分" : item.assignedUserName || "所有者") : item.agentName;
-      detail.textContent = [item.kind === "planned" ? "予定" : statusLabels[item.status], assignee].filter(Boolean).join(" ・ ");
+      const stepCount = plan?.workflow?.steps?.length;
+      const workflowNote = stepCount
+        ? `全${stepCount}工程` + (plan.workflow.step_starts?.some(Boolean) ? "・開始指定あり" : "")
+        : "";
+      detail.textContent = [item.kind === "planned" ? "予定" : statusLabels[item.status], assignee, workflowNote].filter(Boolean).join(" ・ ");
       entry.append(label, detail);
       if (task?.number) entry.append(button("タスク #" + task.number, () => openTask(hayateContextFromTask(task))));
       if (item.canEdit && plan && plan.canEdit !== false) entry.append(button("予定を編集", () => edit(plan)));
       root.append(entry);
     }
-    if (!items(day).length) root.append("この日の定期予定はありません。");
+    for (const { task, time } of dayDelayed) {
+      const entry = document.createElement("div");
+      entry.className = "hayate-appointment";
+      const label = document.createElement("b");
+      label.textContent = time + "　" + task.title;
+      const detail = document.createElement("span");
+      const ctx = hayateContextFromTask(task);
+      const statusText = typeof hayateTaskStatus === "function" ? hayateTaskStatus(task) : statusLabels[task.status];
+      detail.textContent = ["ワークフロー工程", statusText, ctx.assigneeName].filter(Boolean).join(" ・ ");
+      entry.append(label, detail);
+      if (task.number) entry.append(button("タスク #" + task.number, () => openTask(ctx)));
+      root.append(entry);
+    }
+    if (!dayItems.length && !dayDelayed.length) root.append("この日の定期予定はありません。");
     if (!projectId || (overview?.projects ?? []).some(p => p.id === projectId && p.canEditTasks !== false))
       root.append(button("定期予定を追加", () => edit(null)));
   }

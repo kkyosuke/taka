@@ -1,14 +1,23 @@
 // WebSocket relay between authenticated browser sessions and Cloudflare AI Gateway (Gemini Live API).
 import type { D1Database } from "@cloudflare/workers-types";
 import { drizzle } from "drizzle-orm/d1";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import { catalog, type Companion } from "../../ui/companions.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { sampleServer } from "../metrics.ts";
 import { jstDate } from "../schedules/clock.ts";
+import { resolveProjectAccess } from "../tasks/access.ts";
 import { githubSource, type GithubSource } from "../tasks/github-reviews.ts";
 import { maxHayateContexts } from "../tasks/hayate-contexts.ts";
-import { boardTools, linkedChatTools, selectHayateTools, withLiveWorkspace } from "../tasks/hayate-tools.ts";
+import {
+  boardTools,
+  linkedChatTools,
+  selectHayateTools,
+  withLiveReadOnlyWorkspace,
+  withLiveWorkspace,
+  type SharedHayateProject,
+} from "../tasks/hayate-tools.ts";
 import {
   connectLiveGatewaySocket,
   liveGatewayConfig,
@@ -112,6 +121,8 @@ export function buildLiveSystemInstruction(
   options: {
     screen?: string;
     projectScoped?: boolean;
+    sharedProject?: boolean;
+    readOnlyProject?: boolean;
     today?: string;
     baseInstruction?: string;
     workspace?: boolean;
@@ -133,6 +144,8 @@ export function buildLiveSystemInstruction(
     ...(options.today ? [`・今日の日付（日本時間）: ${options.today}`] : []),
     ...(options.screen ? [`・利用者が開いている画面: ${options.screen}`] : []),
     ...(options.projectScoped ? ["・選択中のプロジェクトに絞り込んでいます。"] : []),
+    ...(options.sharedProject ? ["・共有プロジェクトに絞り込んでいます。個人の GitHub レビューや他プロジェクトの情報は参照できません。"] : []),
+    ...(options.readOnlyProject ? ["・この共有プロジェクトでは閲覧権限のため、タスクの作成や操作案の提示はできません。確認や検索のみ案内します。"] : []),
   ].join("\n");
   return `${base}\n\n${voiceRules}`.trim();
 }
@@ -145,7 +158,12 @@ export type LiveSessionSummary = Readonly<{
   usage?: { input: number; output: number };
 }>;
 
-type ToolExecutor = ReturnType<typeof boardTools>;
+type ToolExecutor = (
+  ...args: Parameters<ReturnType<typeof boardTools>>
+) => Promise<
+  | Awaited<ReturnType<ReturnType<typeof boardTools>>>
+  | { data: { error: string }; card?: undefined; view?: undefined; message?: undefined }
+>;
 type LiveServerContentMessage = Extract<
   NonNullable<ReturnType<typeof parseLiveServerMessage>>,
   { kind: "serverContent" }
@@ -180,6 +198,7 @@ export type BridgeLiveOptions = {
   model: string;
   toolsProfile: ReturnType<typeof selectHayateTools>;
   executeTool: ToolExecutor;
+  readOnlyProject?: boolean;
   onFinish?: (summary: LiveSessionSummary) => void | Promise<void>;
   maxDurationMs?: number;
   initialIdleTimeoutMs?: number;
@@ -703,6 +722,9 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     systemInstruction: buildLiveSystemInstruction(companion, {
       screen: ticket.sc,
       projectScoped: Boolean(ticket.pid),
+      sharedProject: Boolean(ticket.sbid),
+      readOnlyProject:
+        options.readOnlyProject ?? Boolean(ticket.sbid && !canEditProjectTasks(ticket.srole)),
       workspace: ticket.workspace,
       today: jstDate(new Date(startedAt)),
       baseInstruction: toolsProfile.prefix.systemInstruction.parts[0]?.text,
@@ -820,9 +842,41 @@ export async function handleLiveWebSocket(
   let handedOff = false;
   let upstream: LiveSocket | undefined;
   try {
+    let sharedProject: SharedHayateProject | undefined;
+    if (ticket.sbid && ticket.pid) {
+      const freshAccess = await resolveProjectAccess(
+        db,
+        { userId: ticket.uid, boardId: ticket.bid },
+        ticket.pid,
+      );
+      if (!freshAccess || freshAccess.boardId !== ticket.sbid) {
+        return jsonError(404, "PROJECT_NOT_FOUND");
+      }
+      sharedProject = {
+        boardId: freshAccess.boardId,
+        projectId: freshAccess.projectId,
+        role: freshAccess.role,
+      };
+    }
+
     const github = options.github ?? githubSource();
-    const baseTools = (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || selectHayateTools();
-    const toolsProfile = ticket.workspace ? withLiveWorkspace(baseTools) : baseTools;
+    let toolsProfile: ReturnType<typeof selectHayateTools>;
+    if (sharedProject) {
+      const editable = canEditProjectTasks(sharedProject.role);
+      const sharedBase = selectHayateTools(
+        editable
+          ? (["search_tasks", "aggregate_tasks", "get_task", "ask_user", "propose_task"] as const)
+          : (["search_tasks", "aggregate_tasks", "get_task", "ask_user"] as const),
+      );
+      toolsProfile = ticket.workspace
+        ? editable
+          ? withLiveWorkspace(sharedBase)
+          : withLiveReadOnlyWorkspace(sharedBase)
+        : sharedBase;
+    } else {
+      const baseTools = (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || selectHayateTools();
+      toolsProfile = ticket.workspace ? withLiveWorkspace(baseTools) : baseTools;
+    }
 
     try {
       upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
@@ -866,14 +920,39 @@ export async function handleLiveWebSocket(
 
     // boardTools caches a snapshot for one text response. A live session spans many turns
     // and may include a user's confirmed edits, so never reuse that snapshot across calls.
-    const executeTool: ToolExecutor = (call, live) => boardTools(
-      db,
-      { userId: ticket.uid, boardId: ticket.bid },
-      new Date(now()),
-      ticket.sid,
-      ticket.pid,
-      toolsProfile.allows("list_github_reviews") ? github : undefined,
-    )(call, live);
+    const executeTool: ToolExecutor = async (call, live) => {
+      let currentShared = sharedProject;
+      if (sharedProject) {
+        const freshAccess = await resolveProjectAccess(
+          db,
+          { userId: ticket.uid, boardId: ticket.bid },
+          sharedProject.projectId,
+        );
+        if (!freshAccess || freshAccess.boardId !== sharedProject.boardId) {
+          return { data: { error: "project_unavailable" } };
+        }
+        if (
+          !canEditProjectTasks(freshAccess.role) &&
+          (call.name === "propose_task" || call.name === "propose_action" || call.name === "propose_bulk")
+        ) {
+          return { data: { error: "action_unavailable" } };
+        }
+        currentShared = {
+          boardId: freshAccess.boardId,
+          projectId: freshAccess.projectId,
+          role: freshAccess.role,
+        };
+      }
+      return boardTools(
+        db,
+        { userId: ticket.uid, boardId: ticket.bid },
+        new Date(now()),
+        ticket.sid,
+        ticket.pid,
+        !currentShared && toolsProfile.allows("list_github_reviews") ? github : undefined,
+        currentShared,
+      )(call, live);
+    };
 
     handedOff = true;
     bridgeLiveSession({
@@ -883,6 +962,7 @@ export async function handleLiveWebSocket(
       model: config.model,
       toolsProfile,
       executeTool,
+      readOnlyProject: Boolean(sharedProject && !canEditProjectTasks(sharedProject.role)),
       maxDurationMs: remainingMs,
       now,
       onFinish: (summary) => {

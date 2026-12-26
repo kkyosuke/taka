@@ -8,7 +8,7 @@ export default {
     ["actions", 'if (proposal) {', 'if (false) {'],
     ["actions", "Boolean(questionId) && questionId === task.latestEventId", "true"],
     ["actions", "Boolean(questionId) && questionId === task.latestEventId", "questionId === task.latestEventId"],
-    ["views", "!projectId || schedules.get(item.scheduleId)?.projectId === projectId", "true"],
+    ["views", "!projectId || (item.projectId ?? schedules.get(item.scheduleId)?.projectId) === projectId", "true"],
     ["actions", "task.canEdit === false", "false"],
     ["actions", "task.canReply !== false", "true"],
     ["actions", 'task.paused ? "restart" : "pause"', '"pause"'],

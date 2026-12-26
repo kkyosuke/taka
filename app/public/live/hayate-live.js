@@ -258,6 +258,7 @@ function createHayateLiveController({
     }
   }
   let errorText = "";
+  let endedText = "";
   let showPlanLink = false;
   let generation = 0;
 
@@ -446,6 +447,32 @@ function createHayateLiveController({
       return;
     }
 
+    if (state === "ended") {
+      stage.innerHTML = `<div class="hayate-live-card hayate-live-ended-card">
+        <div class="hayate-live-top">
+          <span class="hayate-live-voice-pill"></span>
+        </div>
+        <p class="hayate-live-status" role="status"></p>
+        <div class="hayate-live-actions">
+          <button type="button" class="hayate-live-primary" data-live-retry>もう一度接続</button>
+          <button type="button" class="hayate-live-secondary" data-live-cancel>文字入力に戻る</button>
+        </div>
+        ${onFallbackPtt ? '<button type="button" class="hayate-live-link" data-live-ptt>音声テキスト入力を使う</button>' : ""}
+      </div>`;
+      stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+      stage.querySelector(".hayate-live-status").textContent = endedText || liveStateLabel("ended", companion.name);
+      stage.querySelector("[data-live-retry]").onclick = () => void start();
+      stage.querySelector("[data-live-cancel]").onclick = () => stop();
+      const pttBtn = stage.querySelector("[data-live-ptt]");
+      if (pttBtn) {
+        pttBtn.onclick = () => {
+          stop();
+          onFallbackPtt?.();
+        };
+      }
+      return;
+    }
+
     stage.innerHTML = `<div class="hayate-live-card">
       <div class="hayate-live-top">
         <span class="hayate-live-voice-pill"></span>
@@ -582,6 +609,7 @@ function createHayateLiveController({
     finishTurn(true);
     elapsedSec = 0;
     errorText = "";
+    endedText = "";
     showPlanLink = false;
     setState("connecting");
     attachBackgroundGuards();
@@ -730,7 +758,12 @@ function createHayateLiveController({
       if (msg.type === "closed") {
         finishTurn();
         releaseMediaAndSocket(false);
-        setState("idle");
+        endedText =
+          typeof msg.message === "string" && msg.message.trim()
+            ? msg.message.trim()
+            : liveStateLabel("ended", companion.name);
+        setState("ended");
+        render();
         return;
       }
       if (msg.type === "error") {
@@ -739,12 +772,12 @@ function createHayateLiveController({
     });
 
     ws.addEventListener("error", () => {
-      if (myGen !== generation || state === "idle" || state === "error") return;
+      if (myGen !== generation || state === "idle" || state === "error" || state === "ended") return;
       fail("音声接続が途切れました。もう一度お試しください。");
     });
 
     ws.addEventListener("close", () => {
-      if (myGen !== generation || state === "idle" || state === "error") return;
+      if (myGen !== generation || state === "idle" || state === "error" || state === "ended") return;
       if (!isReady) {
         fail("音声会話サーバーに接続できませんでした。もう一度お試しください。");
       } else {
