@@ -1158,7 +1158,83 @@ function openHayate(orb = null, consultation = null, options = null) {
   let flight = [];
   let returning = false;
   let board = liveBoard.boardId();
-  function navigateFromContext(hash) {
+  // Keep the live conversation (including unsent files) in its original dialog.
+  // The routed detail remains the sole owner of task actions and permissions.
+  let returningToChat;
+  function openChatDetail(hash, source) {
+    const match = /^#(?:tasks|todo)\/([^/]+)$/.exec(hash);
+    if (!match) return false;
+    if (!dialog.open || !board || board !== liveBoard.boardId() || document.querySelector(".hayate-task-detail")) return true;
+    const home = location.href;
+    let nextPage;
+    const top = section.scrollTop;
+    const detail = $("#w02");
+    const modal = document.createElement("dialog");
+    modal.className = "hayate-task-detail";
+    modal.setAttribute("aria-label", "タスク詳細");
+    const events = new AbortController();
+    const { signal } = events;
+    function restore() {
+      if (signal.aborted) return;
+      events.abort();
+      detail.hidden = true;
+      detail.replaceChildren();
+      modal.before(detail);
+      modal.close();
+      modal.remove();
+      if (!dialog.open || board !== liveBoard.boardId() || location.href !== home) return;
+      returningToChat = home;
+      if (nextPage) navigateFromContext(nextPage);
+      const target = source?.isConnected ? source : dialog.querySelector('header button[aria-label="閉じる"]');
+      target?.focus({ preventScroll: true });
+      section.scrollTop = top;
+    }
+    async function render(id) {
+      if (!findTask(id)) {
+        detail.hidden = false;
+        detail.innerHTML = '<button type="button" class="w-return">チャットに戻る</button><p role="status">読み込み中…</p>';
+        await liveBoard.sync(true).catch(() => false);
+      }
+      if (signal.aborted || !dialog.open || liveBoard.boardId() !== board || location.hash.split("/")[1] !== id) return;
+      const row = findTask(id);
+      if (!row) {
+        detail.querySelector("[role=status]").textContent = "このタスクを表示できません。";
+        return;
+      }
+      await openTask(row, "チャット");
+    }
+    modal.openTaskDetail = id => {
+      if (signal.aborted || !dialog.open || board !== liveBoard.boardId()) return;
+      window.history.replaceState(window.history.state, "", link({ id }, "tasks"));
+      modal.scrollTop = 0;
+      void render(id);
+    };
+    window.history.pushState({ from: currentPage }, "", hash);
+    window.addEventListener("popstate", restore, { capture: true, signal });
+    dialog.addEventListener("close", restore, { signal });
+    modal.oncancel = event => {
+      event.preventDefault();
+      window.history.back();
+    };
+    modal.addEventListener("click", event => {
+      const anchor = event.target.closest("a[href^='#']");
+      if (!anchor || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = anchor.hash.split("/")[1];
+      if (/^#(?:tasks|todo)\/[^/]+$/.test(anchor.hash)) return modal.openTaskDetail(id);
+      nextPage = anchor.hash;
+      window.history.back();
+    });
+    source?.focus({ preventScroll: true });
+    detail.before(modal);
+    modal.append(detail);
+    void render(match[1]);
+    modal.showModal();
+    return true;
+  }
+  function navigateFromContext(hash, source) {
+    if (openChatDetail(hash, source)) return;
     if (!hash || !dialog.open) return;
     if (!hasDraft()) {
       close();
@@ -1718,6 +1794,11 @@ function openHayate(orb = null, consultation = null, options = null) {
       openResult(link, Boolean(pick));
       return;
     }
+    if (link.origin === location.origin && link.pathname === location.pathname && openChatDetail(link.hash, link)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!hasDraft()) return close();
     event.preventDefault();
     event.stopPropagation();
@@ -1880,7 +1961,13 @@ function openHayate(orb = null, consultation = null, options = null) {
       else live.open();
     };
   }
-  const onNavigate = () => requestDismiss(close);
+  const onNavigate = event => {
+    if (event.newURL === returningToChat) {
+      returningToChat = undefined;
+      return;
+    }
+    requestDismiss(close);
+  };
   window.addEventListener("hashchange", onNavigate);
   dialog.onclose = () => {
     orbVoiceCleanup?.(true);
