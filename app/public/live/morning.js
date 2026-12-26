@@ -50,7 +50,8 @@ function showMorning(data, refreshNotices) {
     html +
     '<div class="morning-actions"><button type="button" data-morning-radio>耳で聴く</button><button type="button" data-morning-dismiss>確認済みにする</button></div>';
   panel.querySelector("[data-morning-radio]").onclick = () => {
-    window.takaRadioMode?.open(data);
+    const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;
+    window.takaRadioMode?.open(fresh);
   };
   panel.querySelector("[data-morning-dismiss]").onclick = () => {
     panel.hidden = true;

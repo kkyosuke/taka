@@ -161,6 +161,7 @@
   let collapseHourly = true;
   let loadedMonth = "";
   let calendarData = null;
+  let fetchError = false;
   let loading = false;
   let fetchSeq = 0;
   let hostEl = null;
@@ -189,18 +190,21 @@
     if (!force && loadedMonth === monthStr && calendarData) return;
     const seq = ++fetchSeq;
     loading = true;
+    fetchError = false;
     renderCalendar();
     try {
       const res = await liveBoard.api("schedules/calendar?month=" + encodeURIComponent(monthStr));
       if (seq !== fetchSeq) return;
       loadedMonth = monthStr;
       calendarData = res;
+      fetchError = false;
       if (res?.today && !selectedDate) selectedDate = res.today;
     } catch {
       if (seq === fetchSeq) {
         loadedMonth = "";
         calendarData = null;
       }
+      if (seq === fetchSeq) fetchError = true;
     } finally {
       if (seq === fetchSeq) {
         loading = false;
@@ -254,17 +258,16 @@
   }
 
   function statusLabel(item) {
-    if (item.sharedProject) return "共有";
-    if (item.kind === "planned") return "予定";
-    return (
-      {
-        pending: "未着手",
-        in_progress: "進行中",
-        waiting_for_input: "確認待ち",
-        completed: "完了",
-        cancelled: "中止",
-      }[item.status] || "予定"
-    );
+    const base = item.kind === "planned"
+      ? "予定"
+      : ({
+          pending: "未着手",
+          in_progress: "進行中",
+          waiting_for_input: "確認待ち",
+          completed: "完了",
+          cancelled: "中止",
+        }[item.status] || "予定");
+    return item.sharedProject ? `共有・${base}` : base;
   }
 
   // The board and calendar load independently. Update only the labels when
@@ -301,12 +304,22 @@
       <span class="sched-cal-event__badge"></span>`;
     btn.querySelector(".sched-cal-event__time").textContent = item.time || "--:--";
     btn.querySelector(".sched-cal-event__title").textContent = item.title || "定期タスク";
+    const plan = typeof liveBoard !== "undefined"
+      ? liveBoard.overview()?.schedules?.find((s) => s.id === item.scheduleId)
+      : null;
+    const stepCount = plan?.workflow?.steps?.length || 0;
+    const workflowNote = stepCount
+      ? `全${stepCount}工程${plan.workflow.step_starts?.some(Boolean) ? "・開始指定あり" : ""}`
+      : "";
     const assigneeMeta = item.assignedToOwner
       ? (item.assignedToMe ? "自分担当" : `${item.assignedUserName || "所有者"}担当`)
       : item.agentName || "担当 AI";
-    btn.querySelector(".sched-cal-event__assignee").textContent = item.sharedProject && item.canEdit === false
-      ? `閲覧専用（共有） · ${assigneeMeta}`
-      : assigneeMeta;
+    const metaParts = [
+      item.sharedProject && item.canEdit === false ? "閲覧専用（共有）" : "",
+      assigneeMeta,
+      workflowNote,
+    ].filter(Boolean);
+    btn.querySelector(".sched-cal-event__assignee").textContent = metaParts.join(" · ");
     appendProject(btn.querySelector(".sched-cal-event__meta"), item.projectId);
     btn.querySelector(".sched-cal-event__badge").textContent = statusLabel(item);
     btn.onclick = () => openItemAction(item);
@@ -439,6 +452,29 @@
     }
     if (!isCal) return;
 
+    const escapeAttr = (value) =>
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(String(value))
+        : String(value).replace(/["\\]/g, "\\$&");
+    const focusedEl = hostEl.contains(document.activeElement) ? document.activeElement : null;
+    const focusSelector = focusedEl?.matches("[data-date]")
+      ? `[data-date="${escapeAttr(focusedEl.dataset.date)}"]`
+      : focusedEl?.matches("[data-cal-shift]")
+        ? `[data-cal-shift="${escapeAttr(focusedEl.dataset.calShift)}"]`
+        : focusedEl?.matches("[data-cal-zoom]")
+          ? `[data-cal-zoom="${escapeAttr(focusedEl.dataset.calZoom)}"]`
+          : focusedEl?.matches("[data-cal-today]")
+            ? "[data-cal-today]"
+            : focusedEl?.matches("[data-cal-hourly]")
+              ? "[data-cal-hourly]"
+              : focusedEl?.matches(".sched-cal-retry")
+                ? ".sched-cal-retry"
+                : null;
+    const restoreFocus = () => {
+      if (!focusSelector) return;
+      hostEl.querySelector(focusSelector)?.focus({ preventScroll: true });
+    };
+
     const today = calendarData?.today || todayJst();
     const daysMap = calendarData?.days || {};
     const p = parseYmd(selectedDate);
@@ -513,11 +549,30 @@
           ? window.takaLoading.scheduleCalendarAgenda("選択日の予定を読み込んでいます…")
           : "";
       }
+      restoreFocus();
       return;
     }
 
     if (loading) hostEl.setAttribute("aria-busy", "true");
     else hostEl.removeAttribute("aria-busy");
+
+    if (fetchError && !calendarData) {
+      agenda.hidden = true;
+      const errBox = document.createElement("div");
+      errBox.className = "sched-cal-error";
+      errBox.setAttribute("role", "alert");
+      const msg = document.createElement("p");
+      msg.textContent = "カレンダーを読み込めませんでした。通信状態を確認して再試行してください。";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "sched-cal-retry";
+      retry.textContent = "再読み込み";
+      retry.onclick = () => void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+      errBox.append(msg, retry);
+      stage.append(errBox);
+      restoreFocus();
+      return;
+    }
 
     const dayItems = daysMap[selectedDate] || [];
 
@@ -613,6 +668,7 @@
       stage.append(dayStrip);
       renderDayTimeline(stage, dayItems);
     }
+    restoreFocus();
   }
 
   function bindPinchZoom(stage) {
@@ -780,6 +836,7 @@
     setProjectLabel,
     seedRuleForDate,
     shiftDateByZoom,
+    statusLabel,
     mount,
     refresh: () => {
       if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);

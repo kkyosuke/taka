@@ -11,8 +11,10 @@
   ) {
     const normalized = normalizeAppBadgeCount(count);
     if (normalized === lastCount) return normalized;
-    lastCount = normalized;
-    if (!nav) return normalized;
+    if (!nav) {
+      lastCount = normalized;
+      return normalized;
+    }
     try {
       if (normalized > 0) {
         if (typeof nav.setAppBadge === "function") await nav.setAppBadge(normalized);
@@ -21,6 +23,7 @@
       } else if (typeof nav.setAppBadge === "function") {
         await nav.setAppBadge(0);
       }
+      lastCount = normalized;
     } catch {
       /* Unsupported or denied Badging API calls must never block board rendering. */
     }
@@ -37,6 +40,11 @@
     } catch {
       /* Best-effort badge cleanup on sign-out. */
     }
+  }
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") lastCount = null;
+    });
   }
   const api = {
     normalize: normalizeAppBadgeCount,

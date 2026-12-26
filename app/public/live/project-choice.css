@@ -39,8 +39,10 @@
 .ask-project button[role=combobox]:focus-visible {
   outline:2px solid var(--accent,#356ee7); outline-offset:1px;
 }
-body:has(> #mobile-sky[data-light=night]) .ask-project {
-  --ask-picker-panel:#182a4a; --ask-picker-text:#eef4ff;
+@media (max-width: 800px) {
+  body:has(> #mobile-sky[data-light=night]) .ask-project {
+    --ask-picker-panel:#182a4a; --ask-picker-text:#eef4ff;
+  }
 }
 
 /* Keep native values in the form, including multiple schedule dependencies. */

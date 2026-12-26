@@ -168,19 +168,26 @@ async function openTask(row, origin) {
         </div>
         <div class="w-text task-message">${description}</div>
         ${tags}`;
+    const waitUntil = Math.max(
+      task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
+      task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+    );
+    const futureStart = Number.isFinite(waitUntil) && waitUntil > Date.now();
     const empty =
       (task.blockedBy.length || task.hasPrivateBlocker) && !cancelled
         ? "先行タスクの完了を待っています。"
         : task.assignedToOwner && task.status === "pending"
           ? task.assignedToMe
-            ? ((task.scheduledAt || task.stepStartAt) && Date.parse(task.scheduledAt || task.stepStartAt) > Date.now()
+            ? (futureStart
                 ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
                 : "自分担当のタスクです。作業が終わったら完了を記録できます。")
             : `${escapeHtml(task.assignedUserName || "所有者")}担当のタスクです。`
-        : task.status === "pending" && task.stepStartAt && Date.parse(task.stepStartAt) > Date.now()
+        : task.status === "pending" && futureStart
           ? (task.assignedAgentId
               ? "開始時刻になると担当 AI が引き受けられます。"
-              : "開始時刻になると着手できます。担当 AI を指定しておけます。")
+              : readOnly
+                ? "開始時刻になると着手できます。"
+                : "開始時刻になると着手できます。担当 AI を指定しておけます。")
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"
@@ -230,7 +237,7 @@ async function openTask(row, origin) {
         ${task.requestUpdatedAt ? `<div><dt>依頼者</dt><dd>${task.sharedProject ? "プロジェクトメンバー" : "あなた"}</dd></div>` : ""}
         ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${row.tag || escapeHtml(task.projectName)}</dd></div>` : ""}
-        ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
+        ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}（日本時間）</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
         ${hayateSummary(task)}
@@ -429,7 +436,7 @@ function openDuplicatePicker(task, save, opener) {
       alert.textContent = error.message;
       alert.hidden = false;
       submit.disabled = target.disabled = input.disabled = cancel.disabled = false;
-      target.nextElementSibling.querySelector("button").focus();
+      (target.nextElementSibling?.querySelector("button") || input).focus();
     }
   };
   selectCandidates();
@@ -514,14 +521,16 @@ function taskLinks(task) {
   const items = new Map(rows.map((r) => [r.id, r]));
   function section(title, ids) {
     if (!ids.length) return "";
-    return `<div class="related"><b>${title}</b>${ids
+    const links = ids
       .map((id) => {
         const row = items.get(id);
         return row
           ? `<a href="${link(row, currentPage)}"><span>${row.title}</span>${statusTag(row.k)} ›</a>`
           : "";
       })
-      .join("")}</div>`;
+      .filter(Boolean);
+    if (!links.length) return "";
+    return `<div class="related"><b>${title}</b>${links.join("")}</div>`;
   }
   return `
     ${section("親タスク", task.parentId ? [task.parentId] : [])}
@@ -535,6 +544,9 @@ function taskLinks(task) {
 
 function taskControls(task) {
   const closed = ["completed", "cancelled"].includes(task.status);
+  const futureStepStart = Boolean(
+    task.status === "pending" && task.stepStartAt && Date.parse(task.stepStartAt) > Date.now(),
+  );
   const action = (command, glyph, short, full) =>
     '<button type="button" data-command="' + command + '" aria-label="' + full + '">' + detailActionLabel(glyph, short, full) + '</button>';
   return `<section class="task-actions" aria-label="タスクの管理">
@@ -544,7 +556,7 @@ function taskControls(task) {
         ? task.retryId || task.ownerCompletedAt
           ? ""
           : action("retry", "retry", "再実行", "再実行する")
-        : `${(task.scheduleId && task.status === "pending") || task.assignedToOwner ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
+        : `${(task.scheduleId && task.status === "pending") || futureStepStart || task.assignedToOwner ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
     ${action("cancel", "stop", "中止", "中止する")}`
     }
     </div><p role="alert" hidden></p></section>`;
@@ -581,7 +593,9 @@ function bindTaskActions(task) {
     if (command === "cancel" && phone.matches && window.takaUndo) {
       actions.inert = true;
       window.takaUndo.show({
-        message: "タスクを中止します…",
+        message: Number.isInteger(task.flowStep)
+          ? "工程を中止します（後続工程は生成されません）…"
+          : "タスクを中止します…",
         duration: 5000,
         onUndo: () => {
           if (actions.isConnected) actions.inert = false;
@@ -592,11 +606,14 @@ function bindTaskActions(task) {
       });
       return;
     }
+    const stepCancelNote = Number.isInteger(task.flowStep)
+      ? " この工程を中止すると、同じ実行回の後続工程は自動生成されません。"
+      : "";
     const warning =
       command === "cancel"
-        ? task.assignedToOwner
-          ? "このタスクを中止しますか？"
-          : "タスクを中止しますか？ TAKA は以後の報告を拒否します。外部 AI で実行中の処理は直接停止できません。"
+        ? (task.assignedToOwner
+            ? "このタスクを中止しますか？"
+            : "タスクを中止しますか？ TAKA は以後の報告を拒否します。外部 AI で実行中の処理は直接停止できません。") + stepCancelNote
         : "同じ内容を新しい単発タスクとして依頼しますか？ 元の履歴は残ります。外部で作業が停止していることを確認してください。";
     if (!window.confirm(warning)) return;
     actions.inert = true;

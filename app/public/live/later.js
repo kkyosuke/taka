@@ -253,7 +253,7 @@ function bindLater(cards, visible) {
       held = true;
       window.takaPulse?.("hold");
       const opened = laterDialog(task, skip, { flick: asFlick });
-      activeFlick = { ...opened, hotIndex: -1 };
+      activeFlick = { ...opened, asFlick: Boolean(asFlick), hotIndex: -1 };
     }
 
     function onWindowMove(move) {
@@ -285,7 +285,7 @@ function bindLater(cards, visible) {
         const rects = flick.options.map((entry) => entry.option.getBoundingClientRect());
         const idx = pickFlickOptionIndex(rects, up.clientX, up.clientY);
         flick.options.forEach((entry) => entry.option.classList.remove("is-flick-hot"));
-        if (idx >= 0) {
+        if (idx >= 0 && (flick.asFlick || flick.hotIndex >= 0)) {
           const picked = flick.options[idx];
           void setLater(task, picked.until, picked.option, flick.dialog);
         }

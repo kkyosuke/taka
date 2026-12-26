@@ -8,10 +8,16 @@ function rankQuestions(waiting, downstream, today) {
     if (t.dueOn === today) return 3;
     return 4;
   }
+  function sortTime(t) {
+    const updated = Date.parse(t.updatedAt);
+    const scheduled = t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity;
+    const stepStart = t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity;
+    return Math.max(Number.isFinite(updated) ? updated : 0, Number.isFinite(scheduled) ? scheduled : -Infinity, Number.isFinite(stepStart) ? stepStart : -Infinity);
+  }
   return waiting.sort(({ raw: a }, { raw: b }) =>
     rank(a) - rank(b) ||
     buckets[a.priority] - buckets[b.priority] ||
-    Date.parse(a.updatedAt) - Date.parse(b.updatedAt) ||
+    sortTime(a) - sortTime(b) ||
     a.number - b.number
   );
 }

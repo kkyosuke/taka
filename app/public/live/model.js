@@ -83,6 +83,16 @@ const timeFormatter = new Intl.DateTimeFormat("ja-JP", {
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Asia/Tokyo",
+});
+const yearTimeFormatter = new Intl.DateTimeFormat("ja-JP", {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
   timeZone: "Asia/Tokyo",
 });
 const dateFormatter = new Intl.DateTimeFormat("ja-JP", {
@@ -91,7 +101,14 @@ const dateFormatter = new Intl.DateTimeFormat("ja-JP", {
   weekday: "short",
   timeZone: "Asia/Tokyo",
 });
-const formatTime = (iso) => timeFormatter.format(new Date(iso));
+const jstYearOf = (date) => new Date(date.getTime() + 9 * 3600000).getUTCFullYear();
+const formatTime = (iso) => {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "";
+  return jstYearOf(date) === jstYearOf(new Date())
+    ? timeFormatter.format(date)
+    : yearTimeFormatter.format(date);
+};
 
 window.takaBoard = (() => {
   let data,
@@ -107,7 +124,7 @@ window.takaBoard = (() => {
     generation = 0,
     ownerIndex = -1,
     ownerTodoTimer,
-    nextOwnerTodoAt = Infinity;
+    nextStartBoundaryAt = Infinity;
   const drafts = new Map();
   const reviewDrafts = new Map();
   function stripVolatileAgentMeta(agents) {
@@ -146,7 +163,8 @@ window.takaBoard = (() => {
         Boolean(a.disabled),
       ]),
     ];
-    return JSON.stringify([row.raw, row.a, row.tag, linked, agentsSummary]);
+    const waitLabel = typeof waitingReason === "function" ? (waitingReason(row.raw)?.[0] ?? null) : null;
+    return JSON.stringify([row.raw, row.a, row.tag, row.readiness, waitLabel, linked, agentsSummary]);
   }
   async function api(path, method = "GET", payload) {
     const response = await fetch("/api/tasks/" + path, {
@@ -486,7 +504,13 @@ window.takaBoard = (() => {
         childProgress: progressChart(progress.get(t.id), "border"),
         tag: projectLabel(t.projectId, t.projectName ?? ""),
         time: formatTime(t.updatedAt),
-        due: t.scheduledAt ? formatTime(t.scheduledAt) : t.stepStartAt ? formatTime(t.stepStartAt) : "",
+        due: (() => {
+          const sMs = t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity;
+          const stepMs = t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity;
+          const bestMs = Math.max(sMs, stepMs);
+          if (!Number.isFinite(bestMs)) return "";
+          return formatTime(stepMs >= sMs ? t.stepStartAt : t.scheduledAt);
+        })(),
         reports: details.get(t.id) || [],
         get draft() {
           return drafts.get(draftKey()) || "";
@@ -551,23 +575,25 @@ window.takaBoard = (() => {
     }
     const dueNow = snapshotTime.getTime();
     clearTimeout(ownerTodoTimer);
-    nextOwnerTodoAt = Infinity;
+    nextStartBoundaryAt = Infinity;
     const ownerTodos = [];
     for (const row of rows) {
+      if (row.raw.status !== "pending") continue;
+      const startMs = Math.max(
+        row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : -Infinity,
+        row.raw.stepStartAt ? Date.parse(row.raw.stepStartAt) : -Infinity,
+      );
+      if (Number.isFinite(startMs) && startMs > dueNow && startMs < nextStartBoundaryAt) {
+        nextStartBoundaryAt = startMs;
+      }
       if (
         !row.raw.assignedToMe ||
-        row.raw.status !== "pending" ||
         row.raw.blockedBy.length ||
         row.raw.hasPrivateBlocker ||
         row.raw.canEdit === false ||
         (row.raw.projectId && projectById.get(row.raw.projectId)?.preferences?.showInTodo === false)
       ) continue;
-      const startIso = row.raw.scheduledAt || row.raw.stepStartAt;
-      const scheduledMs = startIso ? Date.parse(startIso) : NaN;
-      if (Number.isFinite(scheduledMs) && scheduledMs > dueNow) {
-        if (scheduledMs < nextOwnerTodoAt) nextOwnerTodoAt = scheduledMs;
-        continue;
-      }
+      if (Number.isFinite(startMs) && startMs > dueNow) continue;
       ownerTodos.push({
         ...row,
         ownerTodo: true,
@@ -575,13 +601,19 @@ window.takaBoard = (() => {
         questionBody: row.raw.description || "",
       });
     }
-    if (Number.isFinite(nextOwnerTodoAt)) {
+    if (Number.isFinite(nextStartBoundaryAt)) {
       ownerTodoTimer = setTimeout(() => {
         if (data && !editingBoard()) {
+          const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
+          const prevSig = detailSignature(active);
           apply(data);
           refresh();
+          if (active) {
+            const fresh = findTask(active.id);
+            if (fresh && detailSignature(fresh) !== prevSig) showDetail(fresh);
+          }
         }
-      }, Math.min(Math.max(250, nextOwnerTodoAt - dueNow + 250), 3_600_000));
+      }, Math.min(Math.max(250, nextStartBoundaryAt - dueNow + 250), 3_600_000));
     }
     questions = rankQuestions(
       [
@@ -875,10 +907,13 @@ window.takaBoard = (() => {
         </li>`;
       }
       const meta = noticeKindMeta(item.kind);
+      const depLabel = item.eligibility === "owner" && item.assignee && item.assignee !== "自分"
+        ? `${escapeHtml(item.assignee)}が着手できます。`
+        : labels[item.eligibility];
       return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="${meta.kind}">
       ${renderNoticeBadge(meta)}
       <a href="${taskHref}">${escapeHtml(item.title)}</a>
-      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : labels[item.eligibility]}</p>
+      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : depLabel}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
     </li>`;
     }).join("");
@@ -1307,6 +1342,7 @@ window.takaBoard = (() => {
     return sending ||
       $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], #instruction-learning-dialog[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
+      $("#cards [data-binary-swipe-state]") ||
       $("#cards .outgoing, #cards [data-send-swipe], #cards [data-binary-pending]");
   }
   function syncAfterSave() {
@@ -1383,11 +1419,17 @@ window.takaBoard = (() => {
         pullRefresh?.recovered();
         const recovered = boardRefreshFailed;
         boardRefreshFailed = false;
-        if (nextOwnerTodoAt <= Date.now()) {
+        if (nextStartBoundaryAt <= Date.now()) {
+          const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
+          const prevSig = detailSignature(active);
           apply(data);
           showNoticePresence();
           setDate();
           refresh();
+          if (active) {
+            const fresh = findTask(active.id);
+            if (fresh && detailSignature(fresh) !== prevSig) showDetail(fresh);
+          }
         } else if (recovered) {
           renderTodo();
         }
@@ -1408,7 +1450,7 @@ window.takaBoard = (() => {
       pullRefresh?.recovered();
       const recovered = boardRefreshFailed;
       boardRefreshFailed = false;
-      if (!force && boardContentKey === lastBoardContent && nextOwnerTodoAt > Date.now()) {
+      if (!force && boardContentKey === lastBoardContent && nextStartBoundaryAt > Date.now()) {
         if (agentMetaKey !== lastAgentMeta) {
           data.agents = snapshotContent.agents;
           lastAgentMeta = agentMetaKey;
@@ -1857,6 +1899,19 @@ window.takaBoard = (() => {
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
+    const todayIds = new Set(today.map((r) => r.id));
+    const crossDayActive = !pending
+      ? plans.flatMap((p) => p.runs).filter((run) => {
+          if (todayIds.has(run.id) || run.k === 3 || run.k === 4) return false;
+          return (run.stops || []).some((stop) => {
+            const child = stop.task?.raw;
+            if (!child?.stepStartAt || child.status === "cancelled") return false;
+            const ms = Date.parse(child.stepStartAt);
+            return Number.isFinite(ms) && new Date(ms + 9 * 3600000).toISOString().slice(0, 10) === data.today;
+          });
+        })
+      : [];
+    const timelineRuns = [...today, ...crossDayActive];
     planControls(data);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
@@ -1929,7 +1984,7 @@ window.takaBoard = (() => {
       `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。"}</div>`;
     // Preserve focus, scroll and hydrated links on unrelated board updates.
     if (markup === lastPlanMarkup) {
-      scheduleTimeline(today);
+      scheduleTimeline(timelineRuns, data.today);
       return;
     }
     lastPlanMarkup = markup;
@@ -1938,7 +1993,7 @@ window.takaBoard = (() => {
     const samePlan = selected && brief?.closest("article").id === "plan-" + planId;
     const restoreFocus = samePlan && document.activeElement === brief.querySelector(":scope > summary");
     container.innerHTML = markup;
-    scheduleTimeline(today);
+    scheduleTimeline(timelineRuns, data.today);
     const nextBrief = container.querySelector(".plan-brief");
     if (samePlan && nextBrief) {
       nextBrief.open = brief.open;
