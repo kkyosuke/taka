@@ -770,19 +770,31 @@ test("設定・MCP接続設定・AIへの指示詳細・タスク詳細の戻る
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-mcp-mobile-dark-390.png` });
   }
 
-  // 戻るリンククリック -> AIへの指示 -> タイミング詳細 -> 右スワイプで一覧へ戻る
+  // 戻るリンククリック -> AIへの指示 -> タイミング詳細（読込中でも右スワイプで即戻れる）
   await page.locator(".settings-up").click();
   await expect(page).toHaveURL(/#agents$/);
   await page.goto("/app?dark#instructions");
   await expect(page.locator("#settings-content h1")).toHaveText("AIへの指示");
   await expectCompactBackLink(".settings-up", "instructions mobile dark");
+  const pendingDetail: { release: (() => void) | null } = { release: null };
+  await page.route("**/api/tasks/instructions?*", async (route) => {
+    await new Promise<void>((resolve) => {
+      pendingDetail.release = resolve;
+      setTimeout(resolve, 2000);
+    });
+    await route.continue();
+  }, { times: 1 });
   await page.locator("#board-instructions button[data-hook]").first().click();
   await expectCompactBackLink("#board-instructions .rules-back", "instructions detail back");
+  await expect(page.locator("#board-instructions .rules-back")).toBeEnabled();
   await expect(page.locator("#board-instructions textarea")).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-instructions-mobile-dark-390.png` });
   }
-  await swipeRight(48, 360, 120, 6);
+  const detailHeadBox = (await page.locator("#board-instructions .rules-detail-head").boundingBox())!;
+  await swipeRight(48, detailHeadBox.y + detailHeadBox.height / 2, 120, 6);
+  await expect(page.locator("#board-instructions button[data-hook]").first()).toBeVisible();
+  pendingDetail.release?.();
   await expect(page.locator("#board-instructions button[data-hook]").first()).toBeVisible();
 
   // プラン画面の使用量ショートカットも右端に右向きシェブロンを表示する

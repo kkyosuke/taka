@@ -2,6 +2,7 @@ export default {
   files: {
     "accountHeadingTsx": "src/app/account/heading.tsx",
     "boardTabSwipe": "public/live/board-tab-swipe.js",
+    "instructionsUi": "public/live/instructions.js",
     "mockupApp": "../docs/mockups/app.js",
     "planEditorJs": "public/live/plan-editor.js",
     "planPanelTsx": "src/app/account/plan-panel.tsx",
@@ -18,5 +19,7 @@ export default {
     ["accountHeadingTsx", "<path d=\"M15 18l-6-6 6-6\" />", "<path d=\"M19 12H5m6-6-6 6 6 6\" />"],
     ["planEditorJs", "back.title = \"定期タスク一覧に戻る\";", ""],
     ["planPanelTsx", "className=\"plan-usage-shortcut-chevron\"", "className=\"plan-usage-shortcut-plain\""],
+    ["instructionsUi", "backButton.disabled = false;", "backButton.disabled = busy;"],
+    ["instructionsUi", "closeHistory();\n    readSeq++;\n    busy = false;", "if (busy) return;\n    closeHistory();\n    readSeq++;"],
   ],
 };

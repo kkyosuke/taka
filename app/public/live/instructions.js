@@ -300,7 +300,7 @@ function mountInstructions(host, projects) {
     learningPanel.hidden = Boolean(selectedProject?.shared);
     reloadSummary.hidden = busy || !!summary;
     hookGroups.querySelectorAll("button[data-hook]").forEach(btn => { btn.disabled = busy; });
-    backButton.disabled = busy;
+    backButton.disabled = false;
     consult.hidden = sharedBoardOnlyHook;
     field.disabled = consult.disabled = toggle.disabled = busy || !current;
     field.setAttribute("aria-busy", String(busy));
@@ -421,9 +421,10 @@ function mountInstructions(host, projects) {
   }
 
   function returnToList() {
-    if (busy) return;
     closeHistory();
     readSeq++;
+    busy = false;
+    detailProgress.textContent = "";
     view = "list";
     selectedHook = null;
     current = undefined;
