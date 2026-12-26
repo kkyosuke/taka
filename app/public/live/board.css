@@ -3607,11 +3607,81 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#edit-setting:has(.s-share-dialog) {
+  width: min(460px, calc(100vw - 24px));
+  height: min(620px, 86dvh);
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#edit-setting[open]:has(.s-share-dialog) {
+  display: flex;
+  flex-direction: column;
+}
 .s-share-dialog {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  flex: 1;
+  min-height: 0;
   max-width: 100%;
+}
+.s-share-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.s-share-dialog .s-top {
+  margin-bottom: 0;
+}
+.s-share-role-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 24px;
+}
+.s-share-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.s-share-dialog .s-note,
+.s-share-dialog .s-danger {
+  margin: 0;
+}
+.s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {
+  display: none;
+}
+.s-share-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.s-share-skeleton-pill {
+  display: inline-block;
+  width: 112px;
+  height: 22px;
+  border-radius: 999px;
+  background: #e9eff8;
+}
+.s-share-skeleton-block {
+  height: 76px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #eff4fc 25%, #e4ecf8 50%, #eff4fc 75%);
+  background-size: 200% 100%;
+}
+.s-share-skeleton-tall {
+  height: 180px;
 }
 .s-share-block {
   display: flex;
@@ -3620,10 +3690,53 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.s-share-body > .s-share-block:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
 .s-share-block h3,
 .s-share-block h4 {
   margin: 0;
   font-size: 14px;
+}
+.s-share-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #edf2fb;
+  border: 1px solid #dbe5f5;
+}
+.s-share-tabs [role="tab"] {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #465a7b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.s-share-tabs [role="tab"][aria-selected="true"] {
+  background: #ffffff;
+  color: #1648b8;
+  box-shadow: 0 1px 4px rgba(16, 42, 86, 0.12);
+}
+.s-share-tabs [role="tab"]:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.s-share-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.s-share-tabpanel[hidden] {
+  display: none;
 }
 .s-share-members,
 .s-share-sublist {
@@ -3672,6 +3785,14 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.s-share-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.s-share-form-row > label {
+  min-width: 0;
 }
 .s-share-form label {
   display: flex;
@@ -3748,6 +3869,28 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     background: #14233d;
     color: #eef4ff;
     border-color: #2f466d;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-head {
+    border-bottom-color: #263b5e;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-role-line {
+    color: #b7c9e6;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-skeleton-pill,
+  body:has(#mobile-sky[data-light=night]) .s-share-skeleton-block {
+    background: #1a2d4c;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-tabs {
+    background: #11203a;
+    border-color: #2a4066;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-tabs [role="tab"] {
+    color: #a9bedf;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-tabs [role="tab"][aria-selected="true"] {
+    background: #233c65;
+    color: #f3f7ff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   }
   body:has(#mobile-sky[data-light=night]) .s-share-form input[type="email"] {
     background: #0d182b;

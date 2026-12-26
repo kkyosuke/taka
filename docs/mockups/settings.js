@@ -1378,16 +1378,26 @@ const preferences = (() => {
           input.focus({ preventScroll: true });
       });
   });
-  async function openProjectSharing(projectId, freshBanner = "") {
+  async function openProjectSharing(projectId, freshBanner = "", activeTab = "email") {
     const project = projects.find((item) => item.id === projectId);
     if (!live || !project) return;
+    let currentTab = activeTab === "link" ? "link" : "email";
     editor.onclick = null;
-    editor.innerHTML = `<div class="s-share-dialog">
-      <div class="s-top">
-        <h2 id="edit-title">${escape(project.name)} の共有</h2>
-        <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+    editor.innerHTML = `<div class="s-share-dialog" data-share-state="loading">
+      <div class="s-share-head">
+        <div class="s-top">
+          <h2 id="edit-title">${escape(project.name)} の共有</h2>
+          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+        </div>
+        <p class="s-share-role-line s-share-role-placeholder" aria-hidden="true"><span class="s-share-skeleton-pill"></span></p>
       </div>
-      <p class="s-note" role="status">共有設定を読み込んでいます…</p>
+      <div class="s-share-body">
+        <p class="s-note" role="status">共有設定を読み込んでいます…</p>
+        <div class="s-share-skeleton" aria-hidden="true">
+          <div class="s-share-skeleton-block"></div>
+          <div class="s-share-skeleton-block s-share-skeleton-tall"></div>
+        </div>
+      </div>
     </div>`;
     if (!editor.open) editor.showModal();
     let sharing;
@@ -1395,12 +1405,16 @@ const preferences = (() => {
       sharing = await liveBoard.api("projects/" + encodeURIComponent(projectId) + "/sharing");
     } catch (error) {
       if (!editor.open) return;
-      editor.innerHTML = `<div class="s-share-dialog">
-        <div class="s-top">
-          <h2 id="edit-title">${escape(project.name)} の共有</h2>
-          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+      editor.innerHTML = `<div class="s-share-dialog" data-share-state="error">
+        <div class="s-share-head">
+          <div class="s-top">
+            <h2 id="edit-title">${escape(project.name)} の共有</h2>
+            <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+          </div>
         </div>
-        <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
+        <div class="s-share-body">
+          <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
+        </div>
       </div>`;
       return;
     }
@@ -1449,55 +1463,67 @@ const preferences = (() => {
     </div>`;
 
     const inviteSections = sharing.canManage
-      ? `<section class="s-share-block" aria-labelledby="share-email-heading">
-          <h3 id="share-email-heading">メールで招待</h3>
-          <form class="s-share-form" data-share-email-form>
-            <label>メールアドレス<input type="email" name="email" placeholder="member@example.com" required maxlength="254"></label>
-            <label>権限<select name="role" aria-label="招待する権限">${roleOptions("editor")}</select></label>
-            <button type="submit" class="s-primary">招待を送る</button>
-          </form>
-          ${
-            sharing.invitations.length
-              ? `<div class="s-share-sublist"><h4>送信済みの招待</h4>${sharing.invitations
-                  .map(
-                    (inv) => `<div class="s-share-subrow">
-                      <div><strong>${escape(inv.email)}</strong><small>${shareRoleLabels[inv.role]} ・ 期限 ${formatExpiry(inv.expiresAt)}</small></div>
-                      <button type="button" data-revoke-invitation="${escape(inv.id)}">取り消す</button>
-                    </div>`,
-                  )
-                  .join("")}</div>`
-              : ""
-          }
-        </section>
-        <section class="s-share-block" aria-labelledby="share-link-heading">
-          <h3 id="share-link-heading">招待リンクを発行</h3>
-          <form class="s-share-form" data-share-link-form>
-            <label>権限<select name="role" aria-label="リンクの権限">${roleOptions("viewer")}</select></label>
-            <label>有効期限<select name="expiresInDays" aria-label="リンクの有効期限">
-              <option value="1">1日</option>
-              <option value="7" selected>7日</option>
-              <option value="30">30日</option>
-            </select></label>
-            <label>利用回数上限<select name="maxUses" aria-label="利用回数上限">
-              <option value="">制限なし</option>
-              <option value="1">1回</option>
-              <option value="5">5回</option>
-              <option value="10">10回</option>
-            </select></label>
-            <button type="submit" class="s-primary">招待リンクを発行</button>
-          </form>
-          ${
-            sharing.inviteLinks.length
-              ? `<div class="s-share-sublist"><h4>有効な招待リンク</h4>${sharing.inviteLinks
-                  .map(
-                    (link) => `<div class="s-share-subrow">
-                      <div><strong>${shareRoleLabels[link.role]}用リンク</strong><small>${link.maxUses ? `${link.useCount}/${link.maxUses}回利用` : `${link.useCount}回利用`} ・ 期限 ${formatExpiry(link.expiresAt)}</small></div>
-                      <button type="button" data-revoke-link="${escape(link.id)}">失効させる</button>
-                    </div>`,
-                  )
-                  .join("")}</div>`
-              : ""
-          }
+      ? `<section class="s-share-block s-share-invite-section" aria-label="メンバーを招待">
+          <div class="s-share-tabs" role="tablist" aria-label="招待方法">
+            <button type="button" role="tab" id="share-tab-email" aria-controls="share-panel-email"
+              aria-selected="${currentTab === "email" ? "true" : "false"}"
+              tabindex="${currentTab === "email" ? "0" : "-1"}"
+              data-share-tab="email">メールで招待</button>
+            <button type="button" role="tab" id="share-tab-link" aria-controls="share-panel-link"
+              aria-selected="${currentTab === "link" ? "true" : "false"}"
+              tabindex="${currentTab === "link" ? "0" : "-1"}"
+              data-share-tab="link">招待リンクを発行</button>
+          </div>
+          <div id="share-panel-email" class="s-share-tabpanel" role="tabpanel" aria-labelledby="share-tab-email" ${currentTab === "email" ? "" : "hidden"}>
+            <form class="s-share-form" data-share-email-form>
+              <label>メールアドレス<input type="email" name="email" placeholder="member@example.com" required maxlength="254"></label>
+              <label>権限<select name="role" aria-label="招待する権限">${roleOptions("editor")}</select></label>
+              <button type="submit" class="s-primary">招待を送る</button>
+            </form>
+            ${
+              sharing.invitations.length
+                ? `<div class="s-share-sublist"><h4>送信済みの招待</h4>${sharing.invitations
+                    .map(
+                      (inv) => `<div class="s-share-subrow">
+                        <div><strong>${escape(inv.email)}</strong><small>${shareRoleLabels[inv.role]} ・ 期限 ${formatExpiry(inv.expiresAt)}</small></div>
+                        <button type="button" data-revoke-invitation="${escape(inv.id)}">取り消す</button>
+                      </div>`,
+                    )
+                    .join("")}</div>`
+                : ""
+            }
+          </div>
+          <div id="share-panel-link" class="s-share-tabpanel" role="tabpanel" aria-labelledby="share-tab-link" ${currentTab === "link" ? "" : "hidden"}>
+            <form class="s-share-form" data-share-link-form>
+              <label>権限<select name="role" aria-label="リンクの権限">${roleOptions("viewer")}</select></label>
+              <div class="s-share-form-row">
+                <label>有効期限<select name="expiresInDays" aria-label="リンクの有効期限">
+                  <option value="1">1日</option>
+                  <option value="7" selected>7日</option>
+                  <option value="30">30日</option>
+                </select></label>
+                <label>利用回数上限<select name="maxUses" aria-label="利用回数上限">
+                  <option value="">制限なし</option>
+                  <option value="1">1回</option>
+                  <option value="5">5回</option>
+                  <option value="10">10回</option>
+                </select></label>
+              </div>
+              <button type="submit" class="s-primary">招待リンクを発行</button>
+            </form>
+            ${
+              sharing.inviteLinks.length
+                ? `<div class="s-share-sublist"><h4>有効な招待リンク</h4>${sharing.inviteLinks
+                    .map(
+                      (link) => `<div class="s-share-subrow">
+                        <div><strong>${shareRoleLabels[link.role]}用リンク</strong><small>${link.maxUses ? `${link.useCount}/${link.maxUses}回利用` : `${link.useCount}回利用`} ・ 期限 ${formatExpiry(link.expiresAt)}</small></div>
+                        <button type="button" data-revoke-link="${escape(link.id)}">失効させる</button>
+                      </div>`,
+                    )
+                    .join("")}</div>`
+                : ""
+            }
+          </div>
         </section>`
       : "";
 
@@ -1508,25 +1534,29 @@ const preferences = (() => {
           </section>`
         : "";
 
-    editor.innerHTML = `<div class="s-share-dialog">
-      <div class="s-top">
-        <h2 id="edit-title">${escape(project.name)} の共有</h2>
-        <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+    editor.innerHTML = `<div class="s-share-dialog" data-share-state="ready">
+      <div class="s-share-head">
+        <div class="s-top">
+          <h2 id="edit-title">${escape(project.name)} の共有</h2>
+          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+        </div>
+        <p class="s-share-role-line">あなたの権限: <span class="s-role-badge">${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</span></p>
       </div>
-      <p class="s-note">あなたの権限: <strong>${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</strong></p>
-      <div id="share-issued-url">${freshBanner}</div>
-      <p id="share-status" role="status" class="s-note"></p>
-      <p id="share-error" role="alert" class="s-danger"></p>
-      <section class="s-share-block" aria-labelledby="share-members-heading">
-        <h3 id="share-members-heading">メンバー（${sharing.members.length + 1}人）</h3>
-        ${memberListHtml}
-      </section>
-      <section class="s-share-block" aria-labelledby="share-prefs-heading">
-        <h3 id="share-prefs-heading">自分の Todo・通知設定</h3>
-        ${projectPrefControlsHtml({ ...project, role: sharing.myRole })}
-      </section>
-      ${inviteSections}
-      ${leaveSection}
+      <div class="s-share-body">
+        <div id="share-issued-url">${freshBanner}</div>
+        <p id="share-status" role="status" class="s-note"></p>
+        <p id="share-error" role="alert" class="s-danger"></p>
+        <section class="s-share-block" aria-labelledby="share-members-heading">
+          <h3 id="share-members-heading">メンバー（${sharing.members.length + 1}人）</h3>
+          ${memberListHtml}
+        </section>
+        <section class="s-share-block" aria-labelledby="share-prefs-heading">
+          <h3 id="share-prefs-heading">自分の Todo・通知設定</h3>
+          ${projectPrefControlsHtml({ ...project, role: sharing.myRole })}
+        </section>
+        ${inviteSections}
+        ${leaveSection}
+      </div>
     </div>`;
 
     mountBoardChoices(editor);
@@ -1539,6 +1569,33 @@ const preferences = (() => {
         <div class="s-code"><code>${safeUrl}</code><button type="button" data-action="copy-share-url" data-copy-value="${safeUrl}" aria-label="招待 URL をコピー" title="招待 URL をコピー">${glyph("copy")}</button></div>
       </div>`;
     };
+
+    const shareTabs = [...editor.querySelectorAll("[data-share-tab]")];
+    const activateShareTab = (nextTab, moveFocus = false) => {
+      currentTab = nextTab === "link" ? "link" : "email";
+      for (const tab of shareTabs) {
+        const selected = tab.dataset.shareTab === currentTab;
+        tab.setAttribute("aria-selected", selected ? "true" : "false");
+        tab.tabIndex = selected ? 0 : -1;
+        const panel = editor.querySelector("#" + tab.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !selected;
+        if (selected && moveFocus) tab.focus({ preventScroll: true });
+      }
+    };
+    for (const tab of shareTabs) {
+      tab.addEventListener("keydown", (ev) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+        ev.preventDefault();
+        const idx = shareTabs.indexOf(tab);
+        const nextIdx =
+          ev.key === "Home"
+            ? 0
+            : ev.key === "End"
+              ? shareTabs.length - 1
+              : (idx + (ev.key === "ArrowRight" ? 1 : -1) + shareTabs.length) % shareTabs.length;
+        activateShareTab(shareTabs[nextIdx].dataset.shareTab, true);
+      });
+    }
 
     const emailForm = editor.querySelector("[data-share-email-form]");
     if (emailForm) {
@@ -1559,7 +1616,7 @@ const preferences = (() => {
           const msg = res.mailSent
             ? `${res.email} 宛てに招待メールを送信しました。`
             : `${res.email} 宛ての招待を作成しました（URL を共有してください）。`;
-          await openProjectSharing(projectId, showIssued(res.inviteUrl, msg));
+          await openProjectSharing(projectId, showIssued(res.inviteUrl, msg), "email");
         } catch (error) {
           statusEl.textContent = "";
           errorEl.textContent = error?.message || "招待を作成できませんでした。";
@@ -1592,6 +1649,7 @@ const preferences = (() => {
           await openProjectSharing(
             projectId,
             showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),
+            "link",
           );
         } catch (error) {
           statusEl.textContent = "";
@@ -1617,7 +1675,7 @@ const preferences = (() => {
           );
           currentRole = role;
           await liveBoard.sync(true);
-          await openProjectSharing(projectId);
+          await openProjectSharing(projectId, "", currentTab);
         } catch (error) {
           statusEl.textContent = "";
           errorEl.textContent = error?.message || "権限を変更できませんでした。";
@@ -1629,6 +1687,11 @@ const preferences = (() => {
     });
 
     editor.onclick = async (ev) => {
+      const shareTabBtn = ev.target.closest("[data-share-tab]");
+      if (shareTabBtn) {
+        activateShareTab(shareTabBtn.dataset.shareTab);
+        return;
+      }
       const copyBtn = ev.target.closest("[data-action='copy-share-url']");
       if (copyBtn) {
         const val = copyBtn.dataset.copyValue || "";
@@ -1649,7 +1712,7 @@ const preferences = (() => {
             "projects/" + encodeURIComponent(projectId) + "/invitations/" + encodeURIComponent(revokeInv.dataset.revokeInvitation),
             "DELETE",
           );
-          await openProjectSharing(projectId);
+          await openProjectSharing(projectId, "", "email");
         } catch (error) {
           errorEl.textContent = error?.message || "招待を取り消せませんでした。";
           revokeInv.disabled = false;
@@ -1665,7 +1728,7 @@ const preferences = (() => {
             "projects/" + encodeURIComponent(projectId) + "/invite-links/" + encodeURIComponent(revokeLink.dataset.revokeLink),
             "DELETE",
           );
-          await openProjectSharing(projectId);
+          await openProjectSharing(projectId, "", "link");
         } catch (error) {
           errorEl.textContent = error?.message || "招待リンクを失効できませんでした。";
           revokeLink.disabled = false;
@@ -1686,7 +1749,7 @@ const preferences = (() => {
           );
           await liveBoard.sync(true);
           show("projects");
-          await openProjectSharing(projectId);
+          await openProjectSharing(projectId, "", currentTab);
         } catch (error) {
           errorEl.textContent = error?.message || "メンバーを外せませんでした。";
           removeBtn.disabled = false;
