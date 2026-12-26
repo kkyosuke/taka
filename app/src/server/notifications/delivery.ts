@@ -187,6 +187,7 @@ async function message(
       .where(
         and(
           eq(announcement.id, job.announcementId),
+          isNull(announcement.endedAt),
           lte(announcement.publishedAt, new Date(now)),
           channelEnabled(db, userId, "email", "all", announcement.publishedAt),
         ),

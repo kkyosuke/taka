@@ -131,7 +131,11 @@ const ruleSchema = z.discriminatedUnion("frequency", [
 ]);
 const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),
-  depends_on: z.array(id).max(10).describe("完了を待つ通常タスクのID"),
+  depends_on: z
+    .array(id)
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length, "先行タスクが重複しています。")
+    .describe("完了を待つ通常タスクのID"),
   steps: z
     .array(
       z
@@ -148,12 +152,18 @@ const workflow = z.strictObject({
   step_starts: z.array(stepStartSchema.nullable()).max(20).optional()
     .describe("steps と同じ順の開始タイミング。null は前工程の完了後すぐ。親の予定日を基準に day_offset（0=当日、1=翌日、最大30）と任意の hour/minute（省略時は 00:00）を指定。親の予定時刻以降かつ前の工程以降にする"),
 })
-  .refine(w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length)
+  .refine(
+    w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length,
+    "子タスクの担当AIの件数が工程数と一致していません。",
+  )
   .refine(
     w => !w.step_starts || w.step_starts.length === w.steps.length,
     "子タスクの開始タイミングの件数が工程数と一致していません。",
   )
-  .refine(w => validateStepStarts(w.step_starts) === null, "子タスクの開始時刻は前の工程以降を指定してください。");
+  .superRefine((w, ctx) => {
+    const err = validateStepStarts(w.step_starts);
+    if (err) ctx.addIssue({ code: "custom", path: ["step_starts"], message: err });
+  });
 export type ScheduleWorkflow = z.infer<typeof workflow>;
 export const scheduleFieldsSchema = z.strictObject({
   title,
@@ -168,10 +178,10 @@ export const scheduleFieldsSchema = z.strictObject({
     .describe("IANA タイムゾーン。例 Asia/Tokyo"),
   rule: ruleSchema,
 });
-export const createScheduleSchema = scheduleFieldsSchema.refine(
-  (input) => validateStepStarts(input.workflow?.step_starts, ruleToTiming(input.rule)) === null,
-  "子タスクの開始時刻は親の予定時刻以降かつ前の工程以降を指定してください。",
-);
+export const createScheduleSchema = scheduleFieldsSchema.superRefine((input, ctx) => {
+  const err = validateStepStarts(input.workflow?.step_starts, ruleToTiming(input.rule));
+  if (err) ctx.addIssue({ code: "custom", path: ["workflow", "step_starts"], message: err });
+});
 export const updateScheduleSchema = scheduleFieldsSchema
   .partial()
   .extend({
@@ -187,13 +197,11 @@ export const updateScheduleSchema = scheduleFieldsSchema
     (input) => Object.keys(input).length > 2,
     "変更する項目を指定してください。",
   )
-  .refine(
-    (input) =>
-      !input.rule ||
-      !input.workflow?.step_starts ||
-      validateStepStarts(input.workflow.step_starts, ruleToTiming(input.rule)) === null,
-    "子タスクの開始時刻は親の予定時刻以降かつ前の工程以降を指定してください。",
-  );
+  .superRefine((input, ctx) => {
+    if (!input.rule || !input.workflow?.step_starts) return;
+    const err = validateStepStarts(input.workflow.step_starts, ruleToTiming(input.rule));
+    if (err) ctx.addIssue({ code: "custom", path: ["workflow", "step_starts"], message: err });
+  });
 export type ScheduleChange =
   | z.infer<typeof createScheduleSchema>
   | z.infer<typeof updateScheduleSchema>;

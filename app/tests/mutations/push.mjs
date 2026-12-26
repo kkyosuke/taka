@@ -5,8 +5,8 @@ export default {
     "reminder": "src/server/notifications/schedule-push.ts",
   },
   cases: [
-    ["reminder", "lte(task.scheduledAt, new Date(now - HOUR))", "lte(task.scheduledAt, new Date(now - HOUR - 1))"],
-    ["reminder", "gt(task.scheduledAt, new Date(now - HOUR - DAY))", "gte(task.scheduledAt, new Date(now - HOUR - DAY))"],
+    ["reminder", "sql`${effectiveAt} <= ${now - HOUR}`", "sql`${effectiveAt} <= ${now - HOUR - 1}`"],
+    ["reminder", "sql`${effectiveAt} > ${now - HOUR - DAY}`", "sql`${effectiveAt} >= ${now - HOUR - DAY}`"],
     ["reminder", "readyCandidate(new Date(now), scope)", "scope"],
     ["reminder", "lte(sub.registeredAt, slot.dueAt)", "undefined"],
     ["reminder", "channelEnabled(db, slot.userId, \"push\", \"schedule_overdue\", slot.dueAt)", "undefined"],

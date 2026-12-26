@@ -33,7 +33,7 @@ export default {
     ["attachments", "if (!canEditProjectTasks(taskAccess.role)) forbidden();", "if (false) forbidden();"],
     ["duplicates", "const projectScope = shared ? taskAccess.projectId! : undefined;", "const projectScope = undefined;"],
     ["collaboration", "if (!canEditProjectTasks(taskAccess.role)) forbidden();", "if (false) forbidden();"],
-    ["followups", "canApprove: canDecide && !entry.decision && !agentDisabledAt && sourceStatus !== \"cancelled\",", "canApprove: !entry.decision && !agentDisabledAt && sourceStatus !== \"cancelled\","],
+    ["followups", "      canApprove:\n        canDecide &&\n        !entry.decision &&", "      canApprove:\n        !entry.decision &&"],
     ["service", "const sharedTodo = hydrateSharedProjects(sharedAccessRows).filter(\n    (s) => canEditProjectTasks(s.role) && s.showInTodo,\n  );", "const sharedTodo = hydrateSharedProjects(sharedAccessRows).filter(\n    (s) => canEditProjectTasks(s.role),\n  );"],
   ],
 };

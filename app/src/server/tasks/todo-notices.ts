@@ -23,7 +23,7 @@ import { bad, fields, forbidden, value, type Input } from "./validation.ts";
 import { dependencyEligibility } from "../../shared/dependency-eligibility.ts";
 import { HOUR } from "../schedules/clock.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
-import { stalledWork } from "./activity.ts";
+import { effectiveStallAt, stalledWork } from "./activity.ts";
 
 const expiry = 7 * 24 * HOUR;
 const maxNotices = 30;
@@ -45,15 +45,17 @@ export function todoNoticeQueries(
       eq(todoNoticeRead.boardId, boardId), eq(todoNoticeRead.kind, kind),
       eq(todoNoticeRead.taskId, taskId), eq(todoNoticeRead.eventId, eventId),
     )));
+  const stallAtExpr = effectiveStallAt(now);
   const stalled = db.select({
-    taskId: task.id, eventId: taskState.latestEventId, title: task.title, at: taskState.stallAt,
+    taskId: task.id, eventId: taskState.latestEventId, title: task.title,
+    at: stallAtExpr.as("effective_stall_at"),
     minutes: sql<number>`(${taskState.stallAt} - ${taskState.updatedAt}) / 60000`.as("minutes"),
   }).from(taskState).innerJoin(task, eq(task.id, taskState.taskId))
     .where(and(eq(taskState.boardId, boardId), stalledWork(now), isNotNull(taskState.latestEventId),
-      gte(taskState.stallAt, from),
+      sql`${stallAtExpr} >= ${from.getTime()}`,
       visibleTask,
       key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
-    .orderBy(desc(taskState.stallAt), task.id).limit(key ? 1 : maxNotices);
+    .orderBy(desc(stallAtExpr), task.id).limit(key ? 1 : maxNotices);
   const reservation = alias(agent, "todo_reservation");
   const noticeBlockerScope = key
     ? sql`b.task_id = ${key.taskId}`
@@ -153,13 +155,14 @@ export function sharedTodoNoticeQueries(
     );
   const editBoardIds = [...new Set(editProjects.map((s) => s.boardId))];
   const editProjectIds = editProjects.map((s) => s.projectId);
+  const stallAtExpr = effectiveStallAt(now);
   const stalled = editProjectIds.length
     ? db
         .select({
           taskId: task.id,
           eventId: taskState.latestEventId,
           title: task.title,
-          at: taskState.stallAt,
+          at: stallAtExpr.as("effective_stall_at"),
           minutes: sql<number>`(${taskState.stallAt} - ${taskState.updatedAt}) / 60000`.as("minutes"),
         })
         .from(taskState)
@@ -170,14 +173,15 @@ export function sharedTodoNoticeQueries(
             inArray(task.projectId, editProjectIds),
             stalledWork(now),
             isNotNull(taskState.latestEventId),
-            gte(taskState.stallAt, from),
+            sql`${stallAtExpr} >= ${from.getTime()}`,
             noUserAck(task.id, taskState.latestEventId, "stalled"),
           ),
         )
-        .orderBy(desc(taskState.stallAt), task.id)
+        .orderBy(desc(stallAtExpr), task.id)
         .limit(maxNotices)
     : undefined;
   const reservation = alias(agent, "shared_todo_reservation");
+  const sharedBlockerScope = sql`b.task_id = ${task.id} AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE ${inArray(dependencyNotice.boardId, editBoardIds)} AND at >= ${from.getTime()} AND at <= ${now.getTime()})`;
   const dependencies = editProjectIds.length
     ? db
         .select({
@@ -218,7 +222,7 @@ export function sharedTodoNoticeQueries(
             isNull(task.ownerCompletedAt),
             gte(dependencyNotice.at, from),
             lte(dependencyNotice.at, now),
-            sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
+            sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${sharedBlockerScope} AND pt.owner_completed_at IS NULL))`,
             or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
             noUserAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency"),
           ),

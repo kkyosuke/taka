@@ -1218,4 +1218,63 @@ test("プロトコル・入力検証: 空バッチ・重複IDバッチを400拒�
   assert.equal(okComplete.isError, undefined);
 });
 
+test("定期: workflow.depends_on 重複・step_agent_ids 件数不一致・毎時 step_starts の詳細エラーと MCP ヒントを返す", async () => {
+  const { createScheduleSchema } = await import("../src/schedules.ts");
+  const dupDepends = createScheduleSchema.safeParse({
+    title: "重複先行",
+    brief: { goal: "確認", work: "作業", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+    workflow: { overlap: "parallel", depends_on: ["t-1", "t-1"], steps: [] },
+  });
+  assert.equal(dupDepends.success, false);
+  assert.ok(dupDepends.error.issues.some((i) => i.message.includes("先行タスクが重複")));
+
+  const badAgents = createScheduleSchema.safeParse({
+    title: "担当件数ズレ",
+    brief: { goal: "確認", work: "作業", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+    workflow: { overlap: "parallel", depends_on: [], steps: ["A", "B"], step_agent_ids: [null] },
+  });
+  assert.equal(badAgents.success, false);
+  assert.ok(badAgents.error.issues.some((i) => i.message.includes("担当AIの件数")));
+
+  const badHourly = createScheduleSchema.safeParse({
+    title: "毎時当日不可",
+    brief: { goal: "確認", work: "作業", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 30 },
+    workflow: {
+      overlap: "parallel",
+      depends_on: [],
+      steps: ["工程1"],
+      step_starts: [{ day_offset: 0, hour: 10, minute: 0 }],
+    },
+  });
+  assert.equal(badHourly.success, false);
+  assert.ok(badHourly.error.issues.some((i) => i.message.includes("毎時予定の当日最終回以降")));
+
+  const claim409 = await call("claim_task", { task_id: "t-future" }, {
+    ...tasks,
+    errorStatus: () => 409,
+    record: async () => { throw Error("not ready yet"); },
+  });
+  assert.equal(claim409.isError, true);
+  assert.match(claim409.content[0].text, /stepStartAt/);
+
+  const sched400 = await call("create_schedule", {
+    title: "朝の確認",
+    brief: { goal: "確認", work: "巡回", done: "報告" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  }, {
+    ...tasks,
+    errorStatus: () => 400,
+    saveSchedule: async () => { throw Error("invalid step_starts"); },
+  });
+  assert.equal(sched400.isError, true);
+  assert.match(sched400.content[0].text, /step_starts/);
+});
+
 

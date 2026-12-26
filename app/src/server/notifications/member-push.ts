@@ -312,7 +312,22 @@ export async function claimMemberPush(db: TaskDatabase, { job, userId }: Pending
       .returning({ id: queue.id });
     if (claimed) return and(same, eq(queue.attempts, job.attempts + 1));
   }
-  await db.update(queue).set({ nextAt: null }).where(due);
+  const notSnoozed =
+    job.topic === "question" && job.eventId
+      ? notExists(
+          db
+            .select({ id: userTaskSnooze.questionId })
+            .from(userTaskSnooze)
+            .where(
+              and(
+                eq(userTaskSnooze.userId, userId),
+                eq(userTaskSnooze.questionId, job.eventId),
+                gt(userTaskSnooze.until, new Date(now)),
+              ),
+            ),
+        )
+      : undefined;
+  await db.update(queue).set({ nextAt: null }).where(and(due, notSnoozed));
 }
 
 export async function takeMemberPushNotice(

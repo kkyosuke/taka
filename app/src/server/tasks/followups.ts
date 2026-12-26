@@ -169,7 +169,7 @@ export function followupDetailQueries(
   return {
     entries: db.select({
       id: proposal.id, title: proposal.title, description: proposal.description, reason: proposal.reason,
-      agentName: agent.name, decision: proposal.decision, decidedAt: proposal.decidedAt,
+      agentId: proposal.agentId, agentName: agent.name, decision: proposal.decision, decidedAt: proposal.decidedAt,
       createdTaskId: proposal.createdTaskId, agentDisabledAt: agent.disabledAt,
     }).from(proposal).innerJoin(agent, eq(agent.id, proposal.agentId))
       .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.sourceId, taskId)))
@@ -195,17 +195,30 @@ export function formatFollowupDetail(
   origin: FollowupOriginRow | undefined,
   sourceStatus: string,
   canDecide = true,
+  sourceAssigneeId?: string | null,
 ) {
   return {
-    followupProposals: entries.map(({ agentDisabledAt, ...entry }) => ({
-      ...entry, canApprove: canDecide && !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",
+    followupProposals: entries.map(({ agentDisabledAt, agentId, ...entry }) => ({
+      ...entry,
+      canApprove:
+        canDecide &&
+        !entry.decision &&
+        !agentDisabledAt &&
+        sourceStatus !== "cancelled" &&
+        (sourceAssigneeId === undefined || sourceAssigneeId === agentId),
     })),
     followupSource: origin ?? null,
   };
 }
 
-export async function followupDetail(db: TaskDatabase, actor: Actor, taskId: string, sourceStatus: string) {
+export async function followupDetail(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+  sourceStatus: string,
+  sourceAssigneeId?: string | null,
+) {
   const queries = followupDetailQueries(db, actor, taskId);
   const [entries, [origin]] = await db.batch([queries.entries, queries.origin]);
-  return formatFollowupDetail(entries, origin, sourceStatus);
+  return formatFollowupDetail(entries, origin, sourceStatus, true, sourceAssigneeId);
 }

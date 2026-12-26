@@ -271,12 +271,12 @@ export function createServer(tasks: TaskOperations) {
         "タスクを処理できませんでした。再試行前に状態を確認してください。";
       if (kind === "claim" && status === 409) {
         text =
-          "引き受けできませんでした。既定では自分宛ての未着手タスクのみ引き受けます（assigned_only=true）。状態や先行タスク、担当は get_task で確認してください。未割当タスクを人から明示的に依頼された場合だけ assigned_only=false で引き受けられます。";
+          "引き受けできませんでした。既定では自分宛ての未着手タスクのみ引き受けます（assigned_only=true）。状態・先行タスク・開始時刻（scheduledAt / stepStartAt）・担当は get_task で確認してください。未割当タスクを人から明示的に依頼された場合だけ assigned_only=false で引き受けられます。";
       }
       if (kind === "schedule" && [400, 403, 404, 409].includes(status)) {
         text =
           status === 400
-            ? "時刻・曜日・IANA タイムゾーン・タグ、子タスクの数と担当候補を確認してください。"
+            ? "時刻・曜日・IANA タイムゾーン・タグ、子タスクの数・担当候補・開始タイミング（step_starts：親の予定時刻以降かつ前工程以降）を確認してください。"
             : status === 403
               ? "予定の担当AIと編集権限を確認してください。他のAIへの割り当てを含む工程の設定・解除には、MCP接続設定で「子タスクの担当変更を許可」が必要です。工程を維持する更新では workflow を省略してください。"
               : "list_schedules で予定の ID、担当 AI、最新の version を確認してください。タグの ID は list_projects で確認できます。";
