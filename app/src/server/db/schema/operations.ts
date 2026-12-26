@@ -34,6 +34,7 @@ export const notificationPreference = sqliteTable(
       enum: notificationTopics,
     }).notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedAt: integer("updated_at").notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.topic] }),
@@ -42,6 +43,10 @@ export const notificationPreference = sqliteTable(
       sql`${t.topic} IN ('question','completion','schedule_start','announcement')`,
     ),
     check("notification_enabled", sql`${t.enabled} IN (0,1)`),
+    check(
+      "notification_updated_at",
+      sql`typeof(${t.updatedAt}) = 'integer' AND ${t.updatedAt} >= 0`,
+    ),
   ],
 );
 

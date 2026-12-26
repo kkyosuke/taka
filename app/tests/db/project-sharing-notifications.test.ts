@@ -513,7 +513,8 @@ test("マルチ Web Push 配信: プロジェクト別オフ、スヌーズ尊�
   const t0 = Date.now() + 5_000;
   // Editor snoozes the question until t0 + 1h
   await snoozeQuestion(db, userEditor, { questionId: qRes.latestEventId, until: t0 + 3600_000 });
-  await flushPush(t0);
+  const pushCounts = await flushPush(t0);
+  assert.equal(pushCounts.skipped, 0);
   assert.deepEqual(hits.sort(), [endpoints.u1, endpoints.u3].sort());
   // Viewer must not be enqueued for question push, and claimed question push keeps signal_at = NULL
   assert.equal(

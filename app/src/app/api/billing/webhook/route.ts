@@ -1,12 +1,14 @@
 import { billingEnv, getTaskDatabase } from "@/lib/auth";
-import { processStripeWebhook } from "@/server/billing/service";
+import {
+  processStripeWebhook,
+  readStripeWebhookRequest,
+} from "@/server/billing/service";
 import { StripeApiError } from "@/server/billing/stripe-client";
 import { TaskError } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
 
 const headers = { "Cache-Control": "private, no-store" };
-const MAX_WEBHOOK_BODY_BYTES = 1_048_576;
 
 function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers });
@@ -14,21 +16,14 @@ function json(data: unknown, status = 200) {
 
 export async function POST(request: Request) {
   try {
-    const contentLength = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > MAX_WEBHOOK_BODY_BYTES) {
-      return json({ error: "リクエストが大きすぎます。" }, 413);
-    }
-    const rawBody = await request.text();
-    if (Buffer.byteLength(rawBody, "utf8") > MAX_WEBHOOK_BODY_BYTES) {
-      return json({ error: "リクエストが大きすぎます。" }, 413);
-    }
-    const signature = request.headers.get("stripe-signature");
+    const env = billingEnv();
+    const { rawBody, signature } = await readStripeWebhookRequest(request, env);
     const db = getTaskDatabase();
     const result = await processStripeWebhook(
       db,
       rawBody,
       signature,
-      billingEnv(),
+      env,
     );
     return json(result, 200);
   } catch (error) {

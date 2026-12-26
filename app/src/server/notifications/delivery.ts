@@ -350,7 +350,7 @@ function unseenMemberEventEmail(
         gt(taskEvent.occurredAt, new Date(now - DAY)),
         lte(taskEvent.occurredAt, new Date(now)),
         lte(projectMember.joinedAt, taskEvent.occurredAt),
-        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[topic])}) = 1`,
+        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[topic])}) = 1 AND coalesce(${notificationPreference.updatedAt}, 0) <= ${taskEvent.occurredAt}`,
         channelEnabled(db, projectMember.userId, "email", "all", taskEvent.occurredAt),
         projectChannelEnabled(db, projectMember.userId, projectMember.projectId, "email", taskEvent.occurredAt),
         topic === "question"
@@ -552,7 +552,7 @@ async function memberMessage(
         isNull(memberRestriction.userId),
         sql`${projectMember.joinedAt} <= ${job.dueAt}`,
         job.topic === "question" ? inArray(projectMember.role, ["admin", "editor"]) : undefined,
-        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1`,
+        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1 AND coalesce(${notificationPreference.updatedAt}, 0) <= ${job.dueAt}`,
         projectChannelEnabled(db, userId, project.id, "email", job.dueAt),
       ),
     );

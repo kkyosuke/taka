@@ -52,18 +52,23 @@ export async function setPreference(
   db: TaskDatabase,
   actor: Actor,
   input: Input,
+  now = Date.now(),
 ) {
   if (!actor.userId) forbidden();
   fields(input, "topic", "enabled");
   const topic = notificationTopics.find((t) => t === input.topic);
   const { enabled } = input;
   if (!topic || typeof enabled !== "boolean") bad();
+  // An idempotent save must not restart the opt-in window and suppress
+  // already queued reminders. Existing defaults apply since the beginning.
+  const updatedAt = enabled === defaults[topic] ? 0 : now;
   await db
     .insert(notificationPreference)
-    .values({ userId: actor.userId, topic, enabled })
+    .values({ userId: actor.userId, topic, enabled, updatedAt })
     .onConflictDoUpdate({
       target: [notificationPreference.userId, notificationPreference.topic],
-      set: { enabled },
+      set: { enabled, updatedAt: now },
+      setWhere: ne(notificationPreference.enabled, enabled),
     });
   return { topic, enabled };
 }
@@ -101,7 +106,7 @@ export async function setChannelPreference(
   if (!topic || (channel !== "email" && channel !== "push") || typeof enabled !== "boolean")
     bad();
   if (channel === "email" && topic !== "schedule_overdue" && topic !== "all") {
-    await setPreference(db, actor, { topic, enabled });
+    await setPreference(db, actor, { topic, enabled }, now);
   } else {
     // An idempotent save must not restart the opt-in window and suppress
     // already queued reminders. Existing defaults apply since the beginning.

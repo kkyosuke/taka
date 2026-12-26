@@ -23,9 +23,12 @@ export async function getForecast(code: string, now = new Date(), load = fetch, 
   try {
     const response = await load(
       `https://www.jma.go.jp/bosai/forecast/data/forecast/${code}.json`,
-      { signal: AbortSignal.timeout(5000), redirect: "error" },
+      { signal: AbortSignal.timeout(5000), redirect: "manual" },
     );
-    if (!response.ok) return null;
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return null;
+    }
     const data = await response.json() as Array<{
       timeSeries: Array<{
         timeDefines: string[];

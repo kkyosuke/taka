@@ -235,7 +235,7 @@ test("D1の宛先確認直後にメールを停止したら最終予約で取り
         // The first UPDATE claims the job. The next one reserves the D1 send.
         if (key === "update" && ++updates === 2) {
           if (change === "topic")
-            sqlite.exec("INSERT INTO notification_preference VALUES ('u','question',0)");
+            sqlite.exec("INSERT INTO notification_preference(user_id,topic,enabled) VALUES ('u','question',0)");
           else
             sqlite.prepare("INSERT INTO notification_channel_preference VALUES ('u','email','all',?,?)")
               .run(Number(change === "reenable"), now);
