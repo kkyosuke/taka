@@ -1254,6 +1254,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       (!field.value.trim() && !attachments.pending().length && !contexts.hasDraft());
   }
   form.addEventListener("hayate:attachments", syncSubmit);
+  dialog.addEventListener("hayate:updated", e => contexts.update(e.detail));
   function highlightSelection() {
     const selected = new Set(contexts.pending().filter(item => item.pinned).map(item => item.taskId));
     for (const result of dialog.querySelectorAll(".hayate-result")) {
@@ -1288,10 +1289,11 @@ function openHayate(orb = null, consultation = null, options = null) {
   // A dialog may open while the first board read is still pending.
   function bindBoard(data) {
     board ??= data.boardId;
+    dialog.dataset.boardId = board;
     feedback = hayateFeedback(dialog, board);
     quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
-  function showResult(result, turn) {
+  function showResult(result, turn, sentContexts = []) {
     answer.replaceChildren();
     if (result.tool === "list_github_reviews") {
       quick.clear();
@@ -1314,6 +1316,11 @@ function openHayate(orb = null, consultation = null, options = null) {
       return;
     }
     quick.clear();
+    if (result.tool === "propose_action") {
+      hayateProposal(dialog, answer, turn, result, sentContexts);
+      feedback.show("ask");
+      return;
+    }
     if (result.tool === "ask_user") {
       const prompt = document.createElement("p");
       setChatText(prompt, result.question);
@@ -1489,7 +1496,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         : "";
       const historyQuestion = [contextPrefix, text].filter(Boolean).join("\n") || "（画像のみ）";
       const turn = { question: historyQuestion, answer: "" };
-      showResult(result, turn);
+      showResult(result, turn, sentContexts);
       if (result.memory) {
         summary = result.memory.summary;
         history.splice(0, result.memory.consumed);

@@ -63,6 +63,11 @@ const schemas = {
     question: line(500),
     options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
   }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
+  propose_action: z.strictObject({
+    action: z.enum(["assign", "handoff", "reply", "pause", "restart", "edit", "child"]),
+    agent: line(160).optional().describe("利用者が明示した担当名"),
+    message: z.string().trim().min(1).max(5000).optional().describe("返信案または引き継ぎメモ。判断は含めない"),
+  }).describe("選択した既存タスクの操作案を1件提示。更新・返信・承認は実行しない。"),
   propose_task: z.strictObject({
     title: line(160).describe("対象と変更を示す一行のタイトル"),
     description: z.string().trim().min(1).max(3000).refine(v => !v.includes("\0"))
@@ -124,12 +129,18 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
 // No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
 export function selectHayateTools(enabled?: readonly Name[]) {
-  return profile(declarations.filter(d => d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
+  return profile(declarations.filter(d => d.name !== "propose_action" && d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
 }
 
 // No explicit list of names can grant access to a personal integration.
 export async function linkedChatTools(db: TaskDatabase, userId: string, github: GithubSource) {
-  if (await githubLinked(db, userId, github.config)) return profile(declarations);
+  if (await githubLinked(db, userId, github.config)) return profile(declarations.filter(d => d.name !== "propose_action"));
+}
+
+// Only the text chat with one user-selected task may offer an action card.
+// The model cannot name another target or provide an approval decision.
+export function withTaskAction(tools: ReturnType<typeof buildProfile>) {
+  return profile(declarations.filter(d => tools.allows(d.name) || d.name === "propose_action"));
 }
 
 function profile(selected: readonly (typeof declarations)[number][]) {
@@ -306,6 +317,10 @@ export function boardTools(
         if (!(error instanceof TaskError)) throw error;
         return { card: { tool: name, error: error.message, reconnect: error.status === 403 } as const };
       }
+    }
+    if (name === "propose_action") {
+      const proposal = parse(name, args);
+      return proposal && { card: { tool: name, ...proposal } as const };
     }
     if (name === "propose_task") {
       const proposal = parse(name, args);

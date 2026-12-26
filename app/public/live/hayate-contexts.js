@@ -567,6 +567,10 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       if (ticket !== loadSeq || !modal.open) return;
       if (boardId && liveBoard.boardId() && liveBoard.boardId() !== boardId) return;
       if (workspace) body.replaceChildren(heading, metaBar, descCard, feedCard);
+      if (workspace) {
+        const actions = hayateActionControls(hostDialog, { ...detail, number: target.number });
+        if (actions.childElementCount) metaBar.after(actions);
+      }
       heading.textContent = detail.title;
       pillLabel.textContent = statusLabels?.[detail.status] || initialStatus;
       const assignee = detail.assignedToOwner
@@ -638,6 +642,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
 
   hostDialog.append(modal);
   if (workspace) {
+    modal.reloadTask = () => renderTaskDetail(item);
     const dispose = () => closeModal(true);
     wide.addEventListener("change", dispose);
     hostDialog.addEventListener("close", dispose);
@@ -1070,6 +1075,13 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
 
   return {
     add,
+    update(task) {
+      const item = items.find(entry => entry.pinned && entry.taskId === task.taskId);
+      if (item) {
+        Object.assign(item, task);
+        renderChips();
+      }
+    },
     pin(task) {
       if (locked) return false;
       const next = hayatePinTask(items, task);
