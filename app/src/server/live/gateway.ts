@@ -110,9 +110,11 @@ type CloudflareWebSocketResponse = Response & {
 export async function connectLiveGatewaySocket(
   config: LiveGatewayConfig,
   fetcher: typeof fetch = fetch,
+  timeoutMs = 10_000,
 ): Promise<LiveSocket> {
   const response = (await fetcher(liveGatewayRequestUrl(config), {
     headers: liveGatewayHeaders(config),
+    signal: AbortSignal.timeout(timeoutMs),
   })) as CloudflareWebSocketResponse;
   if (response.status !== 101 || !response.webSocket) {
     void response.body?.cancel().catch(() => undefined);
@@ -148,11 +150,28 @@ export async function runLiveGatewayProbe(
 
   let socket: LiveSocket | undefined;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
+  let connectTimedOut = false;
   try {
+    const connectPromise = connect(config);
+    void connectPromise.then(
+      (lateSocket) => {
+        if (connectTimedOut) {
+          try {
+            lateSocket.close(1000, "probe_connect_timeout");
+          } catch {
+            /* ignore */
+          }
+        }
+      },
+      () => undefined,
+    );
     socket = await Promise.race([
-      connect(config),
+      connectPromise,
       new Promise<never>((_, reject) => {
-        connectTimer = setTimeout(() => reject(new LiveConnectTimeoutError()), timeoutMs);
+        connectTimer = setTimeout(() => {
+          connectTimedOut = true;
+          reject(new LiveConnectTimeoutError());
+        }, timeoutMs);
       }),
     ]);
   } catch (error) {

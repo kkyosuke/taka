@@ -265,15 +265,19 @@ async function saveAttachmentCore(
   // Scope the lookup before comparing the name and digest. Never read cross-board data.
   async function existing() {
     if (retryId === null) return;
-    const [[row], [retired]] = await db.batch([
+    const [[row], [retired], [taken]] = await db.batch([
       db.select({ ...metadata, sha256: files.sha256 }).from(files)
         .where(and(scope(actor, taskId), eq(files.id, retryId))),
       db.select({ id: retiredAttachment.id }).from(retiredAttachment)
         .where(eq(retiredAttachment.id, retryId)),
+      db.select({ id: files.id }).from(files)
+        .where(eq(files.id, retryId))
+        .limit(1),
     ]);
     if (!row) {
       // Check before staging bytes and again atomically at INSERT.
-      if (retired) throw new TaskError(409, "削除済みの添付は再送できません。");
+      // Return the same 409 conflict for retired or cross-task/cross-board IDs to avoid leaking existence.
+      if (retired || taken) throw new TaskError(409, "この添付IDは再送できません。画像を選び直してください。");
       return;
     }
     const { sha256, ...stored } = row;

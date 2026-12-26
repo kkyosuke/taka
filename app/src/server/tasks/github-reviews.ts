@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board, project } from "../db/schema/board.ts";
@@ -125,13 +125,20 @@ export async function reviewAction(
   const now = new Date();
   // The non-null owner subquery rechecks access in the INSERT itself. Board + PR node ID
   // stays unique across retries, open tabs, edited task names and repository renames.
-  const [added] = await db.insert(task).values({
-    id: randomUUID(), boardId: sql`(${scope})`, projectId, requestId,
-    title: item.taskTitle, description: item.description, createdAt: now, requestUpdatedAt: now,
-  }).onConflictDoNothing({ target: [task.boardId, task.requestId] }).returning({ id: task.id });
+  let added: { id: string } | undefined;
+  try {
+    [added] = await db.insert(task).values({
+      id: randomUUID(), boardId: sql`(${scope})`, projectId, requestId,
+      title: item.taskTitle, description: item.description, createdAt: now, requestUpdatedAt: now,
+    }).onConflictDoNothing({ target: [task.boardId, task.requestId] }).returning({ id: task.id });
+  } catch (error) {
+    const cause = error instanceof Error ? String(error.cause ?? error.message) : "";
+    if (cause.includes("NOT NULL constraint failed")) forbidden();
+    throw error;
+  }
   if (added) return added;
   const [saved] = await db.select({ id: task.id }).from(task)
-    .where(and(eq(task.boardId, actor.boardId), eq(task.requestId, requestId)));
+    .where(and(eq(task.boardId, actor.boardId), eq(task.requestId, requestId), exists(scope)));
   if (!saved) forbidden();
   return saved;
 }

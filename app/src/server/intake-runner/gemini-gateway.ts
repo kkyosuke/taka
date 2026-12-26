@@ -91,9 +91,10 @@ function readGeminiDecision(value: unknown): unknown {
   if (!Array.isArray(candidates) || candidates.length !== 1) return undefined;
   const item = candidates[0];
   const parts = item?.content?.parts;
-  if (item?.finishReason !== "STOP" || !Array.isArray(parts) || parts.length !== 1 ||
-      parts[0]?.thought || typeof parts[0]?.text !== "string") return undefined;
-  return JSON.parse(parts[0].text);
+  if (item?.finishReason !== "STOP" || !Array.isArray(parts)) return undefined;
+  const visible = parts.filter((part: { thought?: unknown } | null | undefined) => !part?.thought);
+  if (visible.length !== 1 || typeof visible[0]?.text !== "string") return undefined;
+  return JSON.parse(visible[0].text);
 }
 
 export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayRun, observe?: AdviceObserver): IntakeAdvisor {

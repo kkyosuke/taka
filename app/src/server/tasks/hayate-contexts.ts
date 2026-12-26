@@ -397,6 +397,13 @@ export async function resolveHayateInput(
   const single = matchedTasks.size === 1 ? matchedTasks.values().next().value?.task : undefined;
   return {
     attachedContexts: resolved,
-    questionId: single?.latestKind === "question" ? single.latestEventId ?? undefined : undefined,
+    questionId:
+      single &&
+      single.status === "waiting_for_input" &&
+      single.latestKind === "question" &&
+      !single.paused &&
+      single.canReply !== false
+        ? (single.latestEventId ?? undefined)
+        : undefined,
   };
 }
