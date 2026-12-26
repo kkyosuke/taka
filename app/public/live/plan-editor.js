@@ -157,7 +157,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     <div class="plan-dependencies" hidden></div>
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
-      <small>担当AIを指定。上から順に実行します。</small>
+      <small>担当AIと開始タイミングを指定。上から順に実行します（時刻省略時は 00:00）。</small>
       <ol></ol>
       <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
@@ -168,7 +168,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
   if (plan) f.enabled.value = plan.enabled?"yes":"no";
   for (const key of ["goal","work","done"]) if (f[key]) f[key].value = plan?.structuredBrief?.[key] ?? "";
   f.overlap.value = flow.overlap;
-  setupPlanSteps(form, flow, () => liveBoard.availableAgents(f.project.value).filter(a => !a.proxyProjectId), options);
+  setupPlanSteps(form, flow, () => liveBoard.availableAgents(f.project.value).filter(a => !a.proxyProjectId), options, pad);
   const stepsBox = form.querySelector(".plan-steps");
   const ownerHint = form.querySelector(".plan-owner-hint");
   function syncAssigneeMode() {
@@ -181,7 +181,16 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       ? "自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。"
       : "人担当の定期タスクは予定時刻に担当メンバーの Todo へ表示され、本人が完了できます。";
     stepsBox.hidden = isHuman;
-    for (const input of form.querySelectorAll("[name=step]")) input.disabled = isHuman;
+    for (const input of form.querySelectorAll("[name=step], [name=stepDay]")) input.disabled = isHuman;
+    for (const row of form.querySelectorAll(".plan-steps li")) {
+      const day = row.querySelector("[name=stepDay]");
+      const clock = row.querySelector("[name=stepClock]");
+      if (clock) {
+        const hasDay = Boolean(day?.value);
+        clock.hidden = !hasDay;
+        clock.disabled = isHuman || !hasDay;
+      }
+    }
   }
   f.agentId.addEventListener("change", syncAssigneeMode);
   syncAssigneeMode();
@@ -298,8 +307,12 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       }
     },220);
   }
-  for (const input of [f.clock,f.minute]) input.addEventListener("input",preview);
-  for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change",preview);
+  const clearStepStartAlert = () => {
+    const alert = form.querySelector("p[role=alert]");
+    if (alert?.textContent.startsWith("子タスク")) alert.textContent = "";
+  };
+  for (const input of [f.clock,f.minute]) input.addEventListener("input", () => { clearStepStartAlert(); preview(); });
+  for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change", () => { clearStepStartAlert(); preview(); });
   weekdaysBox.addEventListener("change", () => {
     syncWeekdayPreset();
     if (selectedWeekdays().length && form.querySelector("p[role=alert]").textContent === "曜日を1つ以上選んでください。")
@@ -341,16 +354,66 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
           ? { agentId: val }
           : {};
     const human = isOwner || isMember || keepUnlistedHuman;
-    const targets = human ? [] : Array.from(form.querySelectorAll("[name=stepAgent]"), field => field.value || null);
+    const stepRows = human ? [] : Array.from(form.querySelectorAll(".plan-steps li"));
+    const targets = human ? [] : stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
+    const draft = timing();
+    const stepStarts = [];
+    if (!human) {
+      const rule = draft.rule;
+      const minParent = rule.frequency === "hourly"
+        ? 23 * 60 + rule.minute
+        : rule.hour * 60 + rule.minute;
+      let prevIndex = null;
+      let prevMinutes = -1;
+      for (let i = 0; i < stepRows.length; i++) {
+        const dayEl = stepRows[i].querySelector("[name=stepDay]");
+        const clockEl = stepRows[i].querySelector("[name=stepClock]");
+        const dayVal = dayEl?.value ?? "";
+        if (dayVal === "") {
+          stepStarts.push(null);
+          continue;
+        }
+        if (clockEl?.validity.badInput) {
+          form.querySelector("p[role=alert]").textContent = `子タスク ${i + 1} の開始時刻を正しく入力してください。`;
+          clockEl.focus();
+          return;
+        }
+        const day_offset = Number(dayVal);
+        let entry;
+        if (clockEl?.value) {
+          const [h, m] = clockEl.value.split(":").map(Number);
+          entry = { day_offset, hour: h, minute: m };
+        } else {
+          entry = { day_offset };
+        }
+        const curMinutes = entry.day_offset * 1440 + (entry.hour ?? 0) * 60 + (entry.minute ?? 0);
+        if (curMinutes < minParent) {
+          form.querySelector("p[role=alert]").textContent = rule.frequency === "hourly"
+            ? `子タスク ${i + 1} の開始時刻は毎時予定の当日最終回以降（翌日以降など）を指定してください。`
+            : `子タスク ${i + 1} の開始時刻は親の予定時刻以降を指定してください。`;
+          (clockEl && !clockEl.hidden ? clockEl : stepRows[i].querySelector('[name="stepDay"] + .taka-select [role="combobox"]'))?.focus();
+          return;
+        }
+        if (prevIndex !== null && curMinutes < prevMinutes) {
+          form.querySelector("p[role=alert]").textContent = `子タスク ${i + 1} の開始時刻は子タスク ${prevIndex + 1} 以降を指定してください。`;
+          (clockEl && !clockEl.hidden ? clockEl : stepRows[i].querySelector('[name="stepDay"] + .taka-select [role="combobox"]'))?.focus();
+          return;
+        }
+        prevIndex = i;
+        prevMinutes = curMinutes;
+        stepStarts.push(entry);
+      }
+    }
     const change = {
-      ...timing(),
+      ...draft,
       ...(plan ? { enabled: f.enabled.value === "yes" } : {}),
       ...assigneeFields,
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
         ...(targets.some(Boolean) && {step_agent_ids:targets}),
-        steps:human ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
+        ...(stepStarts.some(Boolean) && {step_starts:stepStarts}),
+        steps:human ? [] : stepRows.map((row) => row.querySelector("[name=step]").value.trim())},
     };
     button.disabled = true;
     try {
@@ -367,12 +430,22 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
   };
 }
 
-function setupPlanSteps(form, flow, availableAgents, options) {
+function setupPlanSteps(form, flow, availableAgents, options, pad) {
   const list = form.querySelector(".plan-steps ol");
   const add = form.querySelector("[data-add-step]");
   const dialog = form.closest("dialog");
   const count = form.querySelector("[data-step-count]");
   let drag = null;
+
+  const dayChoices = [
+    { id: "", name: "前工程の後すぐ" },
+    { id: "0", name: "当日" },
+    { id: "1", name: "翌日 (+1日)" },
+    ...Array.from({ length: 29 }, (_, idx) => {
+      const day = idx + 2;
+      return { id: String(day), name: `${day}日後 (+${day}日)` };
+    }),
+  ];
 
   function refreshSteps() {
     const rows = Array.from(list.children);
@@ -380,8 +453,10 @@ function setupPlanSteps(form, flow, availableAgents, options) {
     count.textContent = `${rows.length} / 20件`;
     rows.forEach((row, i) => {
       const label = `子タスク ${i+1}`;
-      row.querySelector("input").setAttribute("aria-label",label);
-      row.querySelector('[role="combobox"]').setAttribute("aria-label", label + "の担当");
+      row.querySelector('[name="step"]').setAttribute("aria-label", label);
+      row.querySelector('[name="stepAgent"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の担当");
+      row.querySelector('[name="stepDay"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の開始日");
+      row.querySelector('[name="stepClock"]')?.setAttribute("aria-label", label + "の開始時刻");
       const handle = row.querySelector(".step-handle");
       handle.disabled = rows.length < 2;
       handle.setAttribute("aria-label", label + "を並べ替え");
@@ -403,8 +478,17 @@ function setupPlanSteps(form, flow, availableAgents, options) {
       field.syncChoice?.();
     }
   });
-  function appendStep(value, target = "") {
+  const clearStepAlert = () => {
+    const alert = form.querySelector("p[role=alert]");
+    if (alert?.textContent.startsWith("子タスク")) alert.textContent = "";
+  };
+
+  function appendStep(value, target = "", start = null) {
     const row = document.createElement("li");
+    const dayVal = start && Number.isInteger(start.day_offset) ? String(start.day_offset) : "";
+    const clockVal = start && start.hour !== undefined && start.minute !== undefined
+      ? `${pad(start.hour)}:${pad(start.minute)}`
+      : "";
     row.innerHTML = `<button type="button" class="step-handle" title="ドラッグまたは上下キーで並べ替え" aria-keyshortcuts="ArrowUp ArrowDown">
         <svg width="20" height="24" fill="currentColor" aria-hidden="true">
           <circle cx="6" cy="5" r="2"/><circle cx="14" cy="5" r="2"/>
@@ -415,17 +499,32 @@ function setupPlanSteps(form, flow, availableAgents, options) {
       <div class="step-fields">
         <input name="step" required maxlength="160" placeholder="作業名">
         <select name="stepAgent" aria-label="担当">${agentOptions(target)}</select>
+        <div class="step-start">
+          <select name="stepDay" aria-label="開始日">${options(dayChoices, [dayVal])}</select>
+          <input type="time" name="stepClock" aria-label="開始時刻" value="${clockVal}" ${dayVal ? "" : "hidden disabled"}>
+        </div>
       </div>
       <button type="button" data-remove title="削除">×</button>`;
-    const field = row.querySelector("input");
+    const field = row.querySelector('[name="step"]');
     field.value = value;
     field.oninput = () => field.setCustomValidity(field.value.trim() ? "" : "作業名を入力してください");
+    const daySelect = row.querySelector('[name="stepDay"]');
+    const clockInput = row.querySelector('[name="stepClock"]');
+    daySelect.addEventListener("change", () => {
+      const hasDay = daySelect.value !== "";
+      clockInput.hidden = !hasDay;
+      clockInput.disabled = daySelect.disabled || !hasDay;
+      if (!hasDay) clockInput.value = "";
+      clearStepAlert();
+    });
+    clockInput.addEventListener("input", clearStepAlert);
     row.querySelector("[data-remove]").onclick = () => {
       if (drag) return;
       const focus = row.nextElementSibling || row.previousElementSibling;
       row.remove();
       refreshSteps();
-      (focus?.querySelector("input") || add).focus();
+      clearStepAlert();
+      (focus?.querySelector('[name="step"]') || add).focus();
     };
     list.append(row);
     mountBoardChoices(row);
@@ -437,6 +536,7 @@ function setupPlanSteps(form, flow, availableAgents, options) {
     const target = list.children[to];
     list.insertBefore(row, from < to ? target.nextSibling : target);
     refreshSteps();
+    clearStepAlert();
     row.querySelector(".step-handle").focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
     count.textContent += ` ・ ${to + 1}番目へ移動`;
@@ -524,6 +624,6 @@ function setupPlanSteps(form, flow, availableAgents, options) {
     refreshSteps();
     input.focus();
   };
-  flow.steps.forEach((title, i) => appendStep(title, flow.step_agent_ids?.[i] ?? ""));
+  flow.steps.forEach((title, i) => appendStep(title, flow.step_agent_ids?.[i] ?? "", flow.step_starts?.[i] ?? null));
   refreshSteps();
 }

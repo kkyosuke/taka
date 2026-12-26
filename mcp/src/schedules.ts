@@ -33,7 +33,80 @@ export function maskToWeekdays(mask: number) {
   return days;
 }
 
-const rule = z.discriminatedUnion("frequency", [
+export const MAX_STEP_DAY_OFFSET = 30;
+
+export const stepStartSchema = z
+  .strictObject({
+    day_offset: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_STEP_DAY_OFFSET)
+      .describe("親の予定日を基準とした相対日数（0=当日、1=翌日、最大30）"),
+    hour: hour
+      .optional()
+      .describe("開始時刻の時（0〜23）。minute とセットで指定。省略時は 00:00"),
+    minute: minute
+      .optional()
+      .describe("開始時刻の分（0〜59）。hour とセットで指定。省略時は 00:00"),
+  })
+  .refine(
+    (s) => (s.hour === undefined) === (s.minute === undefined),
+    "開始時刻は hour と minute をセットで指定するか、両方省略してください。",
+  );
+export type ScheduleStepStart = z.infer<typeof stepStartSchema>;
+
+export type ScheduleRuleTiming = {
+  frequency: "hourly" | "daily" | "weekdays" | "weekly" | "monthly";
+  hour: number | null;
+  minute: number;
+};
+
+export function stepStartOffsetMinutes(start: ScheduleStepStart): number {
+  return start.day_offset * 1440 + (start.hour ?? 0) * 60 + (start.minute ?? 0);
+}
+
+export function parentMinOffsetMinutes(timing: ScheduleRuleTiming): number {
+  return timing.frequency === "hourly"
+    ? 23 * 60 + timing.minute
+    : (timing.hour ?? 0) * 60 + timing.minute;
+}
+
+export function ruleToTiming(rule: z.infer<typeof ruleSchema>): ScheduleRuleTiming {
+  return {
+    frequency: rule.frequency,
+    hour: "hour" in rule ? rule.hour : null,
+    minute: rule.minute,
+  };
+}
+
+export function validateStepStarts(
+  stepStarts: readonly (ScheduleStepStart | null)[] | undefined,
+  timing?: ScheduleRuleTiming,
+): string | null {
+  if (!stepStarts?.length) return null;
+  const minParent = timing ? parentMinOffsetMinutes(timing) : null;
+  let prevIndex: number | null = null;
+  let prevMinutes = -1;
+  for (let i = 0; i < stepStarts.length; i++) {
+    const entry = stepStarts[i];
+    if (!entry) continue;
+    const cur = stepStartOffsetMinutes(entry);
+    if (minParent !== null && cur < minParent) {
+      return timing?.frequency === "hourly"
+        ? `子タスク ${i + 1} の開始時刻は毎時予定の当日最終回以降（翌日以降など）を指定してください。`
+        : `子タスク ${i + 1} の開始時刻は親の予定時刻以降を指定してください。`;
+    }
+    if (prevIndex !== null && cur < prevMinutes) {
+      return `子タスク ${i + 1} の開始時刻は子タスク ${prevIndex + 1} 以降を指定してください。`;
+    }
+    prevIndex = i;
+    prevMinutes = cur;
+  }
+  return null;
+}
+
+const ruleSchema = z.discriminatedUnion("frequency", [
   z.strictObject({ frequency: z.literal("hourly"), minute }),
   z.strictObject({ frequency: z.literal("daily"), hour, minute }),
   z.strictObject({
@@ -62,9 +135,14 @@ const workflow = z.strictObject({
   steps: z.array(z.string().trim().min(1).max(160)).max(20).describe("順番に作成する子タスクのタイトル"),
   step_agent_ids: z.array(id.nullable()).max(20).optional()
     .describe("steps と同じ順の担当AI ID。null は親の初回担当。別AIの指定には所有者の許可が必要。list_schedules の stepAgentCandidates の id を使う"),
-}).refine(w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length);
+  step_starts: z.array(stepStartSchema.nullable()).max(20).optional()
+    .describe("steps と同じ順の開始タイミング。null は前工程の完了後すぐ。親の予定日を基準に day_offset（0=当日、1=翌日、最大30）と任意の hour/minute（省略時は 00:00）を指定。親の予定時刻以降かつ前の工程以降にする"),
+})
+  .refine(w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length)
+  .refine(w => !w.step_starts || w.step_starts.length === w.steps.length)
+  .refine(w => validateStepStarts(w.step_starts) === null, "子タスクの開始時刻は前の工程以降を指定してください。");
 export type ScheduleWorkflow = z.infer<typeof workflow>;
-export const createScheduleSchema = z.strictObject({
+export const scheduleFieldsSchema = z.strictObject({
   title,
   brief: briefSchema,
   workflow: workflow.optional(),
@@ -75,9 +153,13 @@ export const createScheduleSchema = z.strictObject({
     .min(1)
     .max(100)
     .describe("IANA タイムゾーン。例 Asia/Tokyo"),
-  rule,
+  rule: ruleSchema,
 });
-export const updateScheduleSchema = createScheduleSchema
+export const createScheduleSchema = scheduleFieldsSchema.refine(
+  (input) => validateStepStarts(input.workflow?.step_starts, ruleToTiming(input.rule)) === null,
+  "子タスクの開始時刻は親の予定時刻以降かつ前の工程以降を指定してください。",
+);
+export const updateScheduleSchema = scheduleFieldsSchema
   .partial()
   .extend({
     schedule_id: id,
@@ -91,6 +173,13 @@ export const updateScheduleSchema = createScheduleSchema
   .refine(
     (input) => Object.keys(input).length > 2,
     "変更する項目を指定してください。",
+  )
+  .refine(
+    (input) =>
+      !input.rule ||
+      !input.workflow?.step_starts ||
+      validateStepStarts(input.workflow.step_starts, ruleToTiming(input.rule)) === null,
+    "子タスクの開始時刻は親の予定時刻以降かつ前の工程以降を指定してください。",
   );
 export type ScheduleChange =
   | z.infer<typeof createScheduleSchema>

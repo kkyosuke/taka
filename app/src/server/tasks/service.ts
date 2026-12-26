@@ -26,6 +26,7 @@ import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
+import { scheduleRevision } from "../db/schema/schedule.ts";
 import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
 import type { AttachmentBucket } from "../attachments/storage.ts";
@@ -40,7 +41,7 @@ import {
 import { projectTodoVisible } from "../notifications/preferences.ts";
 import { resolveLiveVoicePolicy } from "../plans/policy.ts";
 import { boardPlanLiveUsageQuery, planIdFromRow } from "../plans/service.ts";
-import { jstDate, dayStart } from "../schedules/clock.ts";
+import { jstDate, dayStart, resolveStepStartAt } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
   sharedScheduleHistoriesQuery,
@@ -77,7 +78,7 @@ import { workDetailQueries } from "./collaboration.ts";
 import { readyPrerequisites } from "./dependency-readiness.ts";
 import { duplicateGroupQueries } from "./duplicates.ts";
 import { followupDetailQueries, formatFollowupDetail } from "./followups.ts";
-import { pendingProposal, isStalled, resumeOverdue } from "./activity.ts";
+import { pendingProposal, isStalled, resumeOverdue, waitingScheduledChild } from "./activity.ts";
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
 import type { Actor } from "./identity.ts";
@@ -320,6 +321,7 @@ export function listTasksQuery(
       intakeRoutingReason: task.intakeRoutingReason,
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
+      stepStartAt: task.stepStartAt,
       projectId: task.projectId,
       projectName: sql<string | null>`${project.name}`.as("project_name"),
       status: sql<(typeof statuses)[number]>`${effectiveStatus}`.as("effective_status"),
@@ -328,6 +330,7 @@ export function listTasksQuery(
       controlKind: taskState.controlKind,
       stallAt: taskState.stallAt,
       pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
+      waitingScheduledChild: waitingScheduledChild(now).as("waiting_scheduled_child"),
       ...(actor.userId ? {
         hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
@@ -500,8 +503,9 @@ export function hydrateListedTasks<T extends ListedTaskRow & { hasPrivateBlocker
     const effectiveAgentId = actor.agentId
       ? ((item.projectId && agentProxyIds?.get(item.projectId)) ?? actor.agentId)
       : undefined;
+    const { waitingScheduledChild: waitingChild, ...publicItem } = item;
     return {
-      ...item,
+      ...publicItem,
       assignedToMe,
       assignedUserName,
       ...(item.hasPrivateBlocker ? { hasPrivateBlocker: true as const } : {}),
@@ -524,7 +528,7 @@ export function hydrateListedTasks<T extends ListedTaskRow & { hasPrivateBlocker
         item.dueOn < today &&
         item.status !== "completed" &&
         item.status !== "cancelled",
-      stalled: isStalled(item, now),
+      stalled: isStalled({ ...publicItem, waitingScheduledChild: Boolean(waitingChild) }, now),
     };
   });
 }
@@ -535,8 +539,8 @@ export async function listTasks(
   params: URLSearchParams,
   id?: string,
   includeBoardCompletion = false,
+  now = new Date(),
 ) {
-  const now = new Date();
   if (id) {
     const items = await listTasksQuery(db, actor, params, id, includeBoardCompletion, false, now);
     const assignedNames = await resolveUserDisplayNames(db, items.map((r) => r.assignedUserId));
@@ -1663,6 +1667,7 @@ export async function pendingTodoBadgeCount(
         eq(taskState.status, "pending"),
         sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
         or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+        or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
         visible,
       ),
     );
@@ -1731,6 +1736,7 @@ export async function pendingTodoBadgeCount(
           eq(taskState.status, "pending"),
           sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
           or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+          or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
         ),
       );
     const sharedDecisions = db
@@ -2219,6 +2225,7 @@ export async function recordEvent(
   action: string,
   input: Input,
   bucket?: AttachmentBucket,
+  now = new Date(),
 ) {
   if (!Object.hasOwn(actions, action)) missing();
   const kind = actions[action as keyof typeof actions];
@@ -2275,6 +2282,8 @@ export async function recordEvent(
     throw new TaskError(409, "受付中です。先に担当 AI を指定してください。");
   if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== effectiveAgentId)
     throw new TaskError(409, "別の AI が担当に指定されています。");
+  if (kind === "claim" && current.stepStartAt && current.stepStartAt > now)
+    throw new TaskError(409, "開始時刻になっていません。予定時刻以降に引き受けてください。");
   if (
     kind === "claim" &&
     (current.blockedBy.length || ("hasPrivateBlocker" in current && current.hasPrivateBlocker))
@@ -2382,7 +2391,48 @@ export async function recordEvent(
       )
     : undefined;
   const eventId = randomUUID();
-  const occurredAt = new Date();
+  const occurredAt = now;
+  const stepParent = kind === "claim" && current.scheduleId ? id
+    : kind === "complete" && current.parentId ? current.parentId : null;
+  let stepStartAt: Date | null = null;
+  if (stepParent) {
+    const [stepMeta] = await db
+      .select({
+        scheduledAt: task.scheduledAt,
+        timeZone: scheduleRevision.timeZone,
+        workflow: scheduleRevision.workflow,
+        currentFlowStep:
+          kind === "claim"
+            ? sql<number | null>`-1`.as("current_flow_step")
+            : sql<number | null>`(SELECT flow_step FROM task WHERE id = ${id} AND board_id = ${targetBoardId})`.as("current_flow_step"),
+      })
+      .from(task)
+      .innerJoin(
+        scheduleRevision,
+        and(
+          eq(scheduleRevision.scheduleId, task.scheduleId),
+          eq(scheduleRevision.effectiveAt, task.revisionAt),
+        ),
+      )
+      .where(and(eq(task.id, stepParent), eq(task.boardId, targetBoardId)))
+      .limit(1);
+    if (
+      stepMeta?.scheduledAt &&
+      stepMeta.workflow?.step_starts &&
+      stepMeta.currentFlowStep !== null
+    ) {
+      const nextStepIndex = kind === "claim" ? 0 : stepMeta.currentFlowStep + 1;
+      const startSpec = stepMeta.workflow.step_starts[nextStepIndex];
+      if (startSpec) {
+        stepStartAt = resolveStepStartAt(
+          stepMeta.scheduledAt.getTime(),
+          stepMeta.timeZone,
+          startSpec,
+        );
+      }
+    }
+  }
+  const stepStartReady = sql`(step_start_at IS NULL OR step_start_at <= ${occurredAt.getTime()})`;
   const resumeInsert = autoResume
     ? db.insert(taskEvent).values({
         id: randomUUID(),
@@ -2407,10 +2457,14 @@ export async function recordEvent(
     occurredAt,
     // A release can race the read above. Resolve the same authenticated
     // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
-    agentId: assignedOnly
-      ? proxyGuard
-        ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${proxyGuard})`
-        : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId})`
+    agentId: kind === "claim"
+      ? assignedOnly
+        ? proxyGuard
+          ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
+          : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady})`
+        : proxyGuard
+          ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady} AND ${proxyGuard})`
+          : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady})`
       : proxyGuard
         ? sql`CASE WHEN ${proxyGuard} THEN ${effectiveAgentId} ELSE NULL END`
         : effectiveAgentId,
@@ -2428,9 +2482,7 @@ export async function recordEvent(
     artifactUrl: reviewed ? null : artifactUrl,
   });
   // schedule_step_next initially assigns the parent’s first claimant. Resolve
-  // the override from the run's pinned revision in the same atomic batch.
-  const stepParent = kind === "claim" && current.scheduleId ? id
-    : kind === "complete" && current.parentId ? current.parentId : null;
+  // the override and step_start_at from the run's pinned revision in the same atomic batch.
   const assignStep = stepParent
     ? db.update(task).set({
         assignedAgentId: sql`(
@@ -2442,6 +2494,7 @@ export async function recordEvent(
             AND (target.value IS NULL OR a.source_agent_id IS NULL)
           WHERE p.id=${stepParent} AND p.board_id=${targetBoardId}
         )`,
+        stepStartAt,
       }).where(and(
         eq(task.boardId, targetBoardId), eq(task.parentId, stepParent),
         eq(task.flowStep, kind === "claim" ? 0 : sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),

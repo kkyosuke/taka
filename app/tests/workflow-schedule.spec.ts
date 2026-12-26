@@ -44,7 +44,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(target)]});
   await expect(form.locator(".step-dragging")).toHaveCount(1);
   await expect(form.locator(".step-dragging")).toHaveCSS("background-color", "rgb(34, 57, 91)");
-  await readable(form.locator(".step-dragging input"));
+  await readable(form.locator(".step-dragging input[name=step]"));
   await capture(page,"schedule-drag");
   await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   await expect.poll(values).toEqual(["集計","検算","報告"]);
@@ -493,4 +493,221 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
   await back.focus();
   await refresh();
   await expect(back).toBeFocused();
+});
+
+test("子タスクの相対日数と開始時刻を編集・検証・再編集し、予定詳細・タイムライン・開始時刻待ちを確認する", async ({ page }) => {
+  const { agent, api } = await setup(page, "plan-step-starts");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app#schedules");
+  await page.getByRole("button", { name: "定期予定を追加" }).click();
+  const form = page.locator(".plan-form");
+  for (const [key, value] of Object.entries({
+    title: "夜間バッチ連携",
+    goal: "翌朝まで段階的に処理する",
+    work: "準備・当日集計・翌朝共有を行う",
+    done: "最終報告を完了する",
+  })) {
+    await form.locator("[name=" + key + "]").fill(value);
+  }
+  await chooseOption(form.locator("[name=agentId]"), agent.id);
+  await form.locator("[name=clock]").fill("19:00");
+  const add = form.getByRole("button", { name: "＋ 子タスクを追加" });
+  const steps = form.locator("[name=step]");
+  for (const name of ["下準備", "当日集計", "翌日共有"]) {
+    await add.click();
+    await steps.last().fill(name);
+  }
+  // Default: stepClock is hidden & disabled when stepDay is unset.
+  await expect(form.getByLabel("子タスク 1の開始時刻")).toBeHidden();
+  await expect(form.getByLabel("子タスク 1の開始時刻")).toBeDisabled();
+
+  // Pick "当日" for step 2 and try earlier than parent (18:00 < 19:00) -> rejected inline.
+  await chooseOption(form.getByRole("combobox", { name: "子タスク 2の開始日" }), "0");
+  const clock2 = form.getByLabel("子タスク 2の開始時刻");
+  await expect(clock2).toBeVisible();
+  await expect(clock2).toBeEnabled();
+  await clock2.fill("18:00");
+  await form.locator("[type=submit]").click();
+  await expect(form.locator("p[role=alert]")).toContainText("子タスク 2 の開始時刻は親の予定時刻以降を指定してください。");
+
+  // Fix step 2 to 21:00 and set step 3 to 翌日 (+1日) 09:00.
+  await clock2.fill("21:00");
+  await chooseOption(form.getByRole("combobox", { name: "子タスク 3の開始日" }), "1");
+  const clock3 = form.getByLabel("子タスク 3の開始時刻");
+  await expect(clock3).toBeVisible();
+  await clock3.fill("09:00");
+
+  // Reorder step 3 above step 2 with keyboard -> triggers step-order error, then move back.
+  await form.getByRole("button", { name: "子タスク 3を並べ替え" }).press("ArrowUp");
+  await expect(steps.nth(1)).toHaveValue("翌日共有");
+  await expect(steps.nth(2)).toHaveValue("当日集計");
+  await form.locator("[type=submit]").click();
+  await expect(form.locator("p[role=alert]")).toContainText("子タスク 3 の開始時刻は子タスク 2 以降を指定してください。");
+  await form.getByRole("button", { name: "子タスク 2を並べ替え" }).press("ArrowDown");
+  await expect(steps.nth(1)).toHaveValue("当日集計");
+  await expect(steps.nth(2)).toHaveValue("翌日共有");
+  await expect(form.locator("p[role=alert]")).toBeEmpty();
+
+  // Responsive layout & overflow check at 320, 390, 1280px.
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await form.locator("[type=submit]").scrollIntoViewIfNeeded();
+    expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const dayBox = (await form.getByRole("combobox", { name: "子タスク 2の開始日" }).boundingBox())!;
+    expect(dayBox.height).toBeGreaterThanOrEqual(44);
+    await capture(page, "step-starts-editor-" + width);
+  }
+  await form.locator("[type=submit]").click();
+
+  // Plan detail displays relative step start timings cleanly.
+  const card = page.locator("#plans .plan").filter({ hasText: "夜間バッチ連携" });
+  await card.click();
+  await expect(card.locator(".plan-flow strong")).toHaveText(["下準備", "当日集計", "翌日共有"]);
+  await expect(card.locator(".plan-flow .step-start-meta")).toHaveText([
+    "開始 · 当日 21:00〜",
+    "開始 · 翌日 09:00〜",
+  ]);
+  for (const width of [390, 1280, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (width === 320) {
+      await setDarkMode(page);
+      await page.reload();
+    }
+    await readable(card.locator(".plan-flow .step-start-meta").first());
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await capture(page, "step-starts-detail-" + width);
+  }
+
+  // Re-edit: verify values restored, clear step 2 start to immediate, clear step 3 time to 00:00 (omitted).
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.locator("[name=stepDay]").nth(0)).toHaveValue("");
+  await expect(form.locator("[name=stepDay]").nth(1)).toHaveValue("0");
+  await expect(form.locator("[name=stepClock]").nth(1)).toHaveValue("21:00");
+  await expect(form.locator("[name=stepDay]").nth(2)).toHaveValue("1");
+  await expect(form.locator("[name=stepClock]").nth(2)).toHaveValue("09:00");
+  await chooseOption(form.getByRole("combobox", { name: "子タスク 2の開始日" }), "");
+  await expect(form.getByLabel("子タスク 2の開始時刻")).toBeHidden();
+  await form.getByLabel("子タスク 3の開始時刻").fill("");
+  await form.locator("[type=submit]").click();
+  await expect(card.locator(".plan-flow .step-start-meta")).toHaveText(["開始 · 翌日 00:00〜"]);
+
+  // Verify timeline, task list, and task detail views for a waiting workflow step (stepStartAt in future).
+  const parentTask = await api("", { title: "夜間配信ワークフロー" }, 201);
+  const childWaiting = await api("", { title: "翌朝レポート共有", parentId: parentTask.id }, 201);
+  const futureStartIso = new Date(Date.now() + 18 * 3_600_000).toISOString();
+  await page.addInitScript(() => {
+    const entries: Array<{ startTime: number; value: number; hadRecentInput: boolean }> = [];
+    Object.defineProperty(window, "__stepStartCls", { value: entries, configurable: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as unknown as { startTime: number; value: number; hadRecentInput: boolean };
+        entries.push({ startTime: shift.startTime, value: shift.value, hadRecentInput: shift.hadRecentInput });
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  let releaseBoard!: () => void;
+  let holdBoard: Promise<void> | null = new Promise<void>((resolve) => {
+    releaseBoard = resolve;
+  });
+  await page.route("**/api/tasks/board", async (route) => {
+    if (holdBoard) {
+      const wait = holdBoard;
+      holdBoard = null;
+      await wait;
+    }
+    const response = await fetchUnconditional(route);
+    const data = await response.json();
+    const p = data.tasks.find((t: { id: string }) => t.id === parentTask.id);
+    const c = data.tasks.find((t: { id: string }) => t.id === childWaiting.id);
+    if (p) {
+      const runWorkflow = {
+        overlap: "parallel",
+        depends_on: [],
+        steps: ["翌朝レポート共有", "翌々日振り返り"],
+        step_starts: [{ day_offset: 1, hour: 9, minute: 0 }, { day_offset: 2, hour: 10, minute: 0 }],
+      };
+      Object.assign(p, {
+        scheduleId: "sched-step-wait",
+        scheduledAt: data.today + "T19:00:00+09:00",
+        status: "in_progress",
+        runWorkflow,
+      });
+      data.schedules.push({
+        id: "sched-step-wait",
+        title: "夜間配信ワークフロー",
+        enabled: true,
+        timeZone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 19, minute: 0 },
+        workflow: runWorkflow,
+      });
+    }
+    if (c) {
+      Object.assign(c, { flowStep: 0, stepStartAt: futureStartIso, assignedAgentId: agent.id });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(`**/api/tasks/${childWaiting.id}`, async (route) => {
+    const response = await fetchUnconditional(route);
+    const data = await response.json();
+    Object.assign(data, { flowStep: 0, stepStartAt: futureStartIso, assignedAgentId: agent.id });
+    await route.fulfill({ response, json: data });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/app?step-wait#schedules");
+  await expect(page.locator("#plans .taka-sk-schedules")).toBeVisible();
+  const shellBefore = await Promise.all([
+    page.getByRole("heading", { name: "定期タスク" }).boundingBox(),
+    page.locator("#active").boundingBox(),
+  ]);
+  await page.waitForTimeout(300);
+  const clsStart = await page.evaluate(() => performance.now());
+  releaseBoard();
+  const timeline = page.locator("#day-timeline");
+  await expect(timeline).toBeVisible();
+  const shellAfter = await Promise.all([
+    page.getByRole("heading", { name: "定期タスク" }).boundingBox(),
+    page.locator("#active").boundingBox(),
+  ]);
+  expect(shellAfter).toEqual(shellBefore);
+  const scheduleCls = await page.evaluate(async (since) => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const list = (window as unknown as { __stepStartCls?: Array<{ startTime: number; value: number; hadRecentInput: boolean }> }).__stepStartCls ?? [];
+    return list.filter((item) => item.startTime >= since && !item.hadRecentInput).reduce((sum, item) => sum + item.value, 0);
+  }, clsStart);
+  expect(scheduleCls).toBeLessThan(0.001);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await timeline.locator("summary").click();
+  const runStop = timeline.locator(".track-stop").filter({ hasText: "夜間配信ワークフロー" });
+  await expect(runStop.locator(".run-stops .stop-start")).toContainText("〜");
+  await expect(runStop.locator(".run-stops")).toContainText("翌々日振り返り · 2日後 10:00〜 · 未生成");
+  await capture(page, "step-starts-timeline-390");
+
+  // Open waiting step from timeline -> detail shows 開始時刻待ち, 実行予定, and waiting message.
+  await runStop.locator(".run-stops a").first().click();
+  await expect(page.locator("#w02")).toBeVisible();
+  await expect(page.locator("#w02 .wait-label")).toHaveText("開始時刻待ち");
+  await expect(page.locator("#w02 .wait-hint")).toHaveText("予定時刻になると着手できます");
+  await expect(page.locator("#w02 dl")).toContainText("実行予定");
+  await expect(page.locator("#w02 .w-empty")).toHaveText("開始時刻になると担当 AI が引き受けられます。");
+  await capture(page, "step-starts-task-detail-390");
+
+  // Also verify task list displays 開始時刻待ち on the waiting subtask card with zero CLS.
+  holdBoard = new Promise<void>((resolve) => {
+    releaseBoard = resolve;
+  });
+  await page.goto("/app?step-wait-list#tasks");
+  await expect(page.locator("#list .taka-sk-list")).toBeVisible();
+  await page.waitForTimeout(300);
+  const listClsStart = await page.evaluate(() => performance.now());
+  releaseBoard();
+  const waitingCard = page.locator("#list .task-list-card").filter({ hasText: "翌朝レポート共有" });
+  await expect(waitingCard).toContainText("開始時刻待ち");
+  const tasksCls = await page.evaluate(async (since) => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const list = (window as unknown as { __stepStartCls?: Array<{ startTime: number; value: number; hadRecentInput: boolean }> }).__stepStartCls ?? [];
+    return list.filter((item) => item.startTime >= since && !item.hadRecentInput).reduce((sum, item) => sum + item.value, 0);
+  }, listClsStart);
+  expect(tasksCls).toBeLessThan(0.001);
+  await capture(page, "step-starts-task-list-390");
 });

@@ -67,6 +67,7 @@ export function readyCandidate(now: Date, taskScope?: SQL) {
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker LEFT JOIN task pt ON pt.id = task_blocker.prerequisite WHERE task_blocker.task_id = ${task.id}${bound} AND pt.owner_completed_at IS NULL))`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+    or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
   );
 }
 

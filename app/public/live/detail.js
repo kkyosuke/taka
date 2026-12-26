@@ -170,10 +170,12 @@ async function openTask(row, origin) {
         ? "先行タスクの完了を待っています。"
         : task.assignedToOwner && task.status === "pending"
           ? task.assignedToMe
-            ? (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
+            ? ((task.scheduledAt || task.stepStartAt) && Date.parse(task.scheduledAt || task.stepStartAt) > Date.now()
                 ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
                 : "自分担当のタスクです。作業が終わったら完了を記録できます。")
             : `${escapeHtml(task.assignedUserName || "所有者")}担当のタスクです。`
+        : task.status === "pending" && task.stepStartAt && Date.parse(task.stepStartAt) > Date.now()
+          ? "開始時刻になると担当 AI が引き受けられます。"
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"

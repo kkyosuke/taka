@@ -129,6 +129,7 @@ function resolveChoiceKind(key, name, hasMemberRole = false) {
   if (key === "enabled") return "enabled";
   if (key === "frequency") return "frequency";
   if (key === "day" || key === "monthDay") return "calendar";
+  if (key === "stepDay") return "stepDay";
   if (key === "overlap") return "overlap";
   if (key === "deps") return "deps";
   if (key === "intent" || (name && name.includes("目的"))) return "intent";
@@ -201,6 +202,8 @@ function resolveBoardChoiceIcon(kind, value = "") {
       return CHOICE_ICON_PATHS.repeat;
     case "calendar":
       return CHOICE_ICON_PATHS.calendar;
+    case "stepDay":
+      return v === "" ? CHOICE_ICON_PATHS.playCircle : CHOICE_ICON_PATHS.clock;
     case "overlap":
       return v === "serial" ? CHOICE_ICON_PATHS.serial : CHOICE_ICON_PATHS.parallel;
     case "deps":

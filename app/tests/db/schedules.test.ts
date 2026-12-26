@@ -21,8 +21,12 @@ import {
   jstDate,
   occurrences,
   nextRun,
+  resolveStepStartAt,
   type Revision,
 } from "../../src/server/schedules/clock.ts";
+import { claimableTasks } from "../../src/server/db/queries.ts";
+import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
+import { listTodoNotices } from "../../src/server/tasks/todo-notices.ts";
 import {
   assignTask,
   boardSnapshot,
@@ -1023,4 +1027,188 @@ test("工程の担当候補は有効な自ボードの別AIに限り、無効化
   await assert.rejects(assign("c"), { status: 400 });
   await manage(db, owner, ["agents", "a"], "DELETE", {});
   assert.equal(await listScheduleStepCandidates(db, actor), undefined);
+});
+
+test("工程ごとの開始タイミングを相対日数と時刻で制御し、待機中の着手拒否・遅延起算・親の停滞抑止・版固定を検証する", async (t) => {
+  const { sqlite, db } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const daily19 = {
+    title: "夜の配信ワークフロー",
+    brief: { goal: "翌日まで段階実行する", work: "3工程を順に処理する", done: "最終報告を残す" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily" as const, hour: 19, minute: 0 },
+  };
+  const workflow = {
+    overlap: "parallel" as const,
+    depends_on: [],
+    steps: ["下準備", "当日確認", "翌日共有", "翌日午前仕上げ"],
+    step_starts: [
+      null,
+      { day_offset: 0, hour: 21, minute: 30 },
+      { day_offset: 1 },
+      { day_offset: 1, hour: 9, minute: 15 },
+    ],
+  };
+
+  // Validation: length mismatch, earlier than parent, earlier than previous step (including across null).
+  await assert.rejects(
+    saveSchedule(db, actor, { ...daily19, workflow: { ...workflow, step_starts: [null] } }, at(10)),
+    { status: 400 },
+  );
+  await assert.rejects(
+    saveSchedule(db, actor, {
+      ...daily19,
+      workflow: { ...workflow, step_starts: [{ day_offset: 0, hour: 18, minute: 59 }, null, null, null] },
+    }, at(10)),
+    { status: 400 },
+  );
+  await assert.rejects(
+    saveSchedule(db, actor, {
+      ...daily19,
+      workflow: { ...workflow, step_starts: [null, { day_offset: 1, hour: 10, minute: 0 }, null, { day_offset: 1, hour: 9, minute: 59 }] },
+    }, at(10)),
+    { status: 400 },
+  );
+
+  const plan = await saveSchedule(db, actor, { ...daily19, workflow }, at(10));
+  assert.deepEqual(plan.workflow, workflow);
+
+  // Updating ONLY rule to 22:00 conflicts with stored step 2 (day 0 21:30) and must be rejected.
+  await assert.rejects(
+    saveSchedule(db, actor, {
+      schedule_id: plan.id,
+      version: plan.version,
+      rule: { frequency: "daily", hour: 22, minute: 0 },
+    }, at(10.5)),
+    { status: 400 },
+  );
+  // Updating ONLY rule to 20:00 stays valid (<= 21:30) and preserves step_starts.
+  const shifted = await saveSchedule(db, actor, {
+    schedule_id: plan.id,
+    version: plan.version,
+    rule: { frequency: "daily", hour: 20, minute: 0 },
+  }, at(10.6));
+  assert.deepEqual(shifted.workflow, workflow);
+  // Move back to 19:00 for the scenario run.
+  const restored = await saveSchedule(db, actor, {
+    schedule_id: plan.id,
+    version: shifted.version,
+    rule: { frequency: "daily", hour: 19, minute: 0 },
+  }, at(10.7));
+
+  const all = (now?: Date) => listTasks(db, actor, new URLSearchParams(), undefined, false, now);
+  const run = (await all(at(19))).find((row) => row.scheduleId === plan.id && row.scheduledAt?.getTime() === +at(19))!;
+  assert.ok(run);
+
+  // Claim parent at 19:00 -> Step 1 created with stepStartAt=null and immediately claimable.
+  await recordEvent(db, actor, run.id, "claim", {}, undefined, at(19));
+  const stepByTitle = async (title: string, now?: Date) =>
+    (await all(now)).find((row) => row.parentId === run.id && row.title === title)!;
+  const step1 = await stepByTitle("下準備", at(19));
+  assert.equal(step1.stepStartAt, null);
+  assert.ok((await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, at(19))).some((r) => r.id === step1.id));
+
+  await recordEvent(db, actor, step1.id, "claim", {}, undefined, at(19.1));
+  await recordEvent(db, actor, step1.id, "complete", { version: 1, message: "下準備完了" }, undefined, at(19.2));
+
+  // Step 2 created at 19:12 with stepStartAt = Day 0 21:30 JST.
+  const step2 = await stepByTitle("当日確認", at(19.2));
+  const step2Start = at(21.5);
+  assert.equal(step2.stepStartAt?.getTime(), step2Start.getTime());
+
+  // Pinning check: edit schedule's step_starts after run already started; run must keep original pinned revision.
+  await saveSchedule(db, actor, {
+    schedule_id: plan.id,
+    version: restored.version,
+    workflow: { ...workflow, step_starts: [null, null, { day_offset: 5, hour: 12, minute: 0 }, null] },
+  }, at(19.5));
+
+  // Before 21:30 (at 21:29:59.999): excluded from assigned_only, claimable_only, claimableTasks, pendingActions, inbox.
+  const justBefore = new Date(step2Start.getTime() - 1);
+  assert.equal((await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, justBefore)).some((r) => r.id === step2.id), false);
+  assert.equal((await listTasks(db, actor, new URLSearchParams("claimable_only=true"), undefined, false, justBefore)).some((r) => r.id === step2.id), false);
+  assert.equal((await claimableTasks(db, actor.agentId, justBefore)).some((r) => r.taskId === step2.id), false);
+  assert.equal((await getPendingActions(db, actor, { limit: 20, offset: 0 }, justBefore)).actions.some((a) => a.id === step2.id), false);
+
+  // Claiming before start time fails with 409 and specific message.
+  await assert.rejects(
+    recordEvent(db, actor, step2.id, "claim", {}, undefined, justBefore),
+    (err: unknown) => taskErrorStatus(err) === 409 && err instanceof Error && err.message.includes("開始時刻になっていません"),
+  );
+
+  // Parent claimed at 19:00 is > 1h old at 20:30, yet must NOT be flagged stalled while step 2 waits for 21:30.
+  const parentAt2030 = (await all(at(20.5))).find((row) => row.id === run.id)!;
+  assert.equal(parentAt2030.stalled, false);
+  assert.equal((await getPendingActions(db, actor, { limit: 20, offset: 0 }, at(20.5))).actions.some((a) => a.id === run.id && a.reason === "stalled"), false);
+  assert.equal((await listTodoNotices(db, owner, at(20.5))).some((n) => n.kind === "stalled" && n.taskId === run.id), false);
+
+  // At exact 21:30 boundary: step 2 becomes assigned_ready (NOT falsely assigned_overdue despite created_at 19:12).
+  assert.ok((await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, step2Start)).some((r) => r.id === step2.id));
+  assert.ok((await claimableTasks(db, actor.agentId, step2Start)).some((r) => r.taskId === step2.id));
+  const pendingAtStart = await getPendingActions(db, actor, { limit: 20, offset: 0 }, step2Start);
+  const step2Action = pendingAtStart.actions.find((a) => a.id === step2.id)!;
+  assert.equal(step2Action.reason, "assigned_ready");
+  assert.equal(step2Action.since.getTime(), step2Start.getTime());
+
+  // 1 hour after step2Start (22:30): step 2 becomes assigned_overdue anchored at 21:30.
+  const oneHourLater = new Date(step2Start.getTime() + HOUR);
+  const overduePage = await getPendingActions(db, actor, { limit: 20, offset: 0 }, oneHourLater);
+  assert.equal(overduePage.actions.find((a) => a.id === step2.id)?.reason, "assigned_overdue");
+  assert.equal((await agentInbox(db, actor, oneHourLater)).assigned_overdue, 1);
+
+  // Claim and complete step 2 at 21:40 -> Step 3 created using pinned revision ({ day_offset: 1 } => next day 00:00 JST).
+  await recordEvent(db, actor, step2.id, "claim", {}, undefined, at(21.6));
+  await recordEvent(db, actor, step2.id, "complete", { version: 1, message: "確認済み" }, undefined, at(21.7));
+  const step3 = await stepByTitle("翌日共有", at(21.7));
+  const nextMidnight = at(24);
+  assert.equal(step3.stepStartAt?.getTime(), nextMidnight.getTime());
+
+  // Step 3 completed late (next day 10:00, after step 4's 09:15) -> Step 4 is immediately ready, not overdue.
+  await recordEvent(db, actor, step3.id, "claim", {}, undefined, at(24));
+  const lateFinish = at(24 + 10);
+  await recordEvent(db, actor, step3.id, "complete", { version: 1, message: "共有完了" }, undefined, lateFinish);
+  const step4 = await stepByTitle("翌日午前仕上げ", lateFinish);
+  const step4Start = new Date(at(24 + 9).getTime() + 15 * 60_000);
+  assert.equal(step4.stepStartAt?.getTime(), step4Start.getTime());
+  const latePage = await getPendingActions(db, actor, { limit: 20, offset: 0 }, lateFinish);
+  assert.equal(latePage.actions.find((a) => a.id === step4.id)?.reason, "assigned_ready");
+  assert.equal(latePage.actions.find((a) => a.id === step4.id)?.since.getTime(), lateFinish.getTime());
+
+  // Atomic INSERT SQL guard: if step_start_at becomes future between service read and INSERT, claim still aborts.
+  const racing = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key === "insert") {
+        sqlite.prepare("UPDATE task SET step_start_at = ? WHERE id = ?").run(lateFinish.getTime() + 60_000, step4.id);
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  await assert.rejects(
+    recordEvent(racing, actor, step4.id, "claim", {}, undefined, lateFinish),
+    (err: unknown) => taskErrorStatus(err) === 409,
+  );
+  assert.equal((await detail(db, actor, step4.id)).status, "pending");
+});
+
+test("resolveStepStartAt は月またぎ・うるう年・夏時間の切替を予定のタイムゾーンで正しく解決する", () => {
+  // Month boundary: 2026-05-31 19:00 JST + 1 day 09:00 => 2026-06-01 09:00 JST
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-05-31T19:00:00+09:00"), "Asia/Tokyo", { day_offset: 1, hour: 9, minute: 0 }).toISOString(),
+    "2026-06-01T00:00:00.000Z",
+  );
+  // Leap year: 2024-02-28 19:00 JST + 1 day (time omitted => 00:00) => 2024-02-29 00:00 JST
+  assert.equal(
+    resolveStepStartAt(Date.parse("2024-02-28T19:00:00+09:00"), "Asia/Tokyo", { day_offset: 1 }).toISOString(),
+    "2024-02-28T15:00:00.000Z",
+  );
+  // DST spring-forward in America/New_York: 2026-03-08 02:30 doesn't exist -> shifts forward to 03:30 EDT (-04:00)
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-03-07T19:00:00-05:00"), "America/New_York", { day_offset: 1, hour: 2, minute: 30 }).toISOString(),
+    "2026-03-08T07:30:00.000Z",
+  );
+  // DST fall-back in America/New_York: 2026-11-01 01:30 occurs twice -> picks earlier EDT (-04:00)
+  assert.equal(
+    resolveStepStartAt(Date.parse("2026-10-31T19:00:00-04:00"), "America/New_York", { day_offset: 1, hour: 1, minute: 30 }).toISOString(),
+    "2026-11-01T05:30:00.000Z",
+  );
 });

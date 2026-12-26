@@ -541,7 +541,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は get_pending_actions または list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。修正依頼に revisionImage があれば attachmentId で get_attachment を取得し、marks の width・height と左上原点の circles（番号順の x, y, radius）と任意の strokes（線ごとの [x, y] の列、いずれもピクセル単位）を本文と併せて確認してください。実行許可は permissionDecision（allow が許可、deny が拒否）だけで判断します。両方 null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。",
+        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は get_pending_actions または list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。修正依頼に revisionImage があれば attachmentId で get_attachment を取得し、marks の width・height と左上原点の circles（番号順の x, y, radius）と任意の strokes（線ごとの [x, y] の列、いずれもピクセル単位）を本文と併せて確認してください。実行許可は permissionDecision（allow が許可、deny が拒否）だけで判断します。両方 null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。定期フローの子タスクに stepStartAt がある場合はその時刻以降に引き受けられます。",
       inputSchema: z.strictObject({
         task_id: id.optional(),
         task_number: z.number().int().positive().safe().optional().describe("ボード内のタスク番号。task_idとどちらか一方。"),
@@ -731,7 +731,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: create,
       description:
-        "人が新規登録を明示した予定を鷹に登録します。子タスクの担当は list_schedules の stepAgentCandidates から workflow.step_agent_ids で指定できます。登録した AI が新しい実行回の初期担当です。目的・作業・完了条件の brief が必要です。先に list_schedules で既存予定を調べます。duplicate=true なら既存の予定と担当を維持します。巡回や実行回の処理中は登録しません。",
+        "人が新規登録を明示した予定を鷹に登録します。子タスクの担当は list_schedules の stepAgentCandidates から workflow.step_agent_ids で、開始タイミングは親の予定日基準の相対日数と任意の時刻で workflow.step_starts に指定できます。登録した AI が新しい実行回の初期担当です。目的・作業・完了条件の brief が必要です。先に list_schedules で既存予定を調べます。duplicate=true なら既存の予定と担当を維持します。巡回や実行回の処理中は登録しません。",
       inputSchema: createScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),
@@ -757,7 +757,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "現在の担当 AI が予定を変更します。工程を維持する場合は workflow を省略します。子タスクの担当変更は list_schedules の stepAgentCandidates を確認し、他の工程と開始条件を保った workflow 全体に step_agent_ids を指定します。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
+        "現在の担当 AI が予定を変更します。工程を維持する場合は workflow を省略します。子タスクの担当や開始タイミングの変更は、他の工程と開始条件を保った workflow 全体に step_agent_ids や step_starts を指定します（別AIへの割り当ては list_schedules の stepAgentCandidates を確認）。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),

@@ -6,7 +6,7 @@ import { eventPush } from "./db/schema/event-push.ts";
 import { heartbeat as beats } from "./db/schema/telemetry.ts";
 import { taskState as state } from "./db/schema/task.ts";
 import { DAY, HOUR } from "./schedules/clock.ts";
-import { isStalled, pendingProposal, resumeOverdue } from "./tasks/activity.ts";
+import { isStalled, pendingProposal, resumeOverdue, waitingScheduledChild } from "./tasks/activity.ts";
 
 type Job = typeof beats.$inferSelect["job"];
 const minute = 60000;
@@ -68,6 +68,7 @@ export function healthQueries(db:TaskDatabase, now=new Date()) {
       status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
       paused:state.paused, stallAt:state.stallAt,
       pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
+      waitingScheduledChild: waitingScheduledChild(now).as("waiting_scheduled_child"),
     }).from(state).where(and(
       sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
       sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
@@ -83,7 +84,7 @@ export function healthQueries(db:TaskDatabase, now=new Date()) {
 
 export function formatHealth(
   beatRows: (typeof beats.$inferSelect)[],
-  active: { status: string; updatedAt: Date; latestKind: string | null; paused: boolean; stallAt: Date | null; pendingProposal: boolean }[],
+  active: { status: string; updatedAt: Date; latestKind: string | null; paused: boolean; stallAt: Date | null; pendingProposal: boolean; waitingScheduledChild?: boolean }[],
   emails: { n: number },
   web: { n: number },
   reminders: { n: number },

@@ -3,24 +3,33 @@
 .plan-steps .step-fields input, .plan-steps .taka-select { width:100%; min-width:0; }
 .plan-steps .step-fields input { margin:0; padding-inline:7px; }
 .plan-steps .step-fields .taka-select { margin:0; }
-.plan-steps .taka-select.ask-project button[role=combobox] { padding-inline:5px; gap:2px; font-size:13px; }
-.plan-steps [role=combobox] .ask-project-name { display:none; }
-.plan-steps [role=combobox] .ask-project-icon { width:22px; }
-.plan-steps [role=combobox] > svg { width:14px; }
-.plan-flow li > div { display:flex; align-items:center; gap:8px; min-width:0; }
+.plan-steps [name="stepAgent"] + .taka-select.ask-project button[role=combobox] { padding-inline:5px; gap:2px; font-size:13px; }
+.plan-steps [name="stepAgent"] + .taka-select [role=combobox] .ask-project-name { display:none; }
+.plan-steps [name="stepAgent"] + .taka-select [role=combobox] .ask-project-icon { width:22px; }
+.plan-steps [name="stepAgent"] + .taka-select [role=combobox] > svg { width:14px; }
+.plan-steps .step-start { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:5px; align-items:center; min-width:0; }
+.plan-steps .step-start .taka-select { flex:1 1 130px; min-width:0; }
+.plan-steps .step-start .taka-select.ask-project button[role=combobox] { min-height:44px; padding-inline:8px; gap:5px; font-size:13px; }
+.plan-steps .step-start .taka-select [role=combobox] .ask-project-icon { width:18px; }
+.plan-steps .step-start .taka-select [role=combobox] > svg { width:14px; }
+.plan-steps .step-start [name="stepClock"] { flex:0 0 auto; width:auto; min-width:140px; max-width:100%; min-height:44px; padding:7px 10px; font-size:16px; }
+.plan-steps .step-start [name="stepClock"][hidden] { display:none; }
+.plan-flow .step-item { display:grid; gap:3px; min-width:0; align-self:center; }
+.plan-flow .step-row { display:flex; align-items:center; gap:8px; min-width:0; }
 .plan-flow .step-agent { margin-left:auto; max-width:50%; flex:none; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.plan-flow .step-start-meta { font-size:12px; font-weight:600; color:var(--soft,#41597e); font-variant-numeric:tabular-nums; }
 @media (max-width:380px) {
   .plan-steps { --step-grip:28px; }
 }
 .plan-steps legend { padding:0; font-size:15px; font-weight:700; }
 .plan-steps > small { font-size:12px; }
 .plan-steps ol { padding:0; margin:8px 0 0; counter-reset:step; }
-.plan-steps li { position:relative; display:flex; align-items:center; gap:2px; padding:5px 0; }
-.plan-steps li::before { content:counter(step); counter-increment:step; display:grid; place-items:center; width:23px; height:23px; margin-right:3px; border-radius:50%; background:#e2ecff; color:#1749be; font-size:12px; font-weight:700; flex:none; }
-.plan-steps li:not(:last-child)::after { content:""; position:absolute; left:calc(var(--step-grip,40px) + 13px); top:calc(50% + 14px); height:calc(100% - 28px); border-left:2px solid #d7e5ff; }
+.plan-steps li { position:relative; display:flex; align-items:flex-start; gap:2px; padding:7px 0; }
+.plan-steps li::before { content:counter(step); counter-increment:step; display:grid; place-items:center; width:23px; height:23px; margin:11px 3px 0 0; border-radius:50%; background:#e2ecff; color:#1749be; font-size:12px; font-weight:700; flex:none; }
+.plan-steps li:not(:last-child)::after { content:""; position:absolute; left:calc(var(--step-grip,40px) + 13px); top:44px; bottom:-15px; border-left:2px solid #d7e5ff; }
 .plan-form .plan-steps button { color:#2049bb; background:#edf3ff; margin:0; font-size:14px; }
 .plan-steps button:disabled { opacity:.35; }
-.plan-form .plan-steps li > button { padding:0; width:clamp(30px,9vw,42px); flex:none; font-size:18px; }
+.plan-form .plan-steps li > button { padding:0; width:clamp(30px,9vw,42px); margin-top:1px; flex:none; font-size:18px; }
 .plan-form .plan-steps .step-handle { order:-1; width:var(--step-grip,40px); touch-action:none; user-select:none; -webkit-touch-callout:none; cursor:grab; display:grid; place-items:center; color:#48679f; background:transparent; }
 .plan-steps li.step-dragging { z-index:1; background:#f1f6ff; border-radius:12px; box-shadow:0 5px 16px #132e6026; outline:2px solid #3763de; }
 .plan-form .plan-steps .step-dragging .step-handle { cursor:grabbing; color:#2049bb; }
@@ -311,6 +320,8 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 }
 .run-stops :is(a, li > div) { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 13px; }
 .run-stops small { font-weight: 600; color: var(--soft, var(--muted)); }
+.run-stops .stop-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.run-stops .stop-start { font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (min-width: 801px) {
   .timeline-list { --marker-y: 22px; scroll-padding-top: 0; }
   .timeline-slot {

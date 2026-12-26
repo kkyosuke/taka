@@ -130,3 +130,22 @@ export function skippedMonth(r: Timing, now: Date, next: Date | null) {
   return Temporal.PlainDate.compare(previous,start) >= 0 && previous.daysInMonth < r.monthDay
     ? previous.month : null;
 }
+
+// Compute the earliest UTC start timestamp for a workflow step anchored to the
+// parent occurrence's local date in the schedule's IANA time zone.
+export function resolveStepStartAt(
+  parentScheduledAtMs: number,
+  zone: string,
+  stepStart: { day_offset: number; hour?: number; minute?: number },
+): Date {
+  const targetDate = localDate(parentScheduledAtMs, zone).add({
+    days: stepStart.day_offset,
+  });
+  const wall = targetDate.toPlainDateTime({
+    hour: stepStart.hour ?? 0,
+    minute: stepStart.minute ?? 0,
+  });
+  return new Date(
+    wall.toZonedDateTime(zone, { disambiguation: "compatible" }).epochMilliseconds,
+  );
+}

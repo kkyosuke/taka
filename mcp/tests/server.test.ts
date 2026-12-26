@@ -453,6 +453,79 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
   assert.deepEqual((await call("create_schedule", { ...create, workflow })).structuredContent.workflow, workflow);
   assert.deepEqual((await call("update_schedule", change)).structuredContent.workflow, workflow);
   assert.equal((await call("update_schedule", { ...change, workflow: { ...workflow, step_agent_ids: ["muse"] } })).isError, true);
+  const daily19 = { ...create, rule: { frequency: "daily", hour: 19, minute: 0 } };
+  const timedWorkflow = {
+    overlap: "parallel",
+    steps: ["準備", "集計", "翌日共有", "最終確認"],
+    depends_on: [],
+    step_starts: [null, { day_offset: 0, hour: 19, minute: 0 }, { day_offset: 1 }, { day_offset: 30, hour: 23, minute: 59 }],
+  };
+  assert.deepEqual(
+    (await call("create_schedule", { ...daily19, workflow: timedWorkflow })).structuredContent.workflow,
+    timedWorkflow,
+  );
+  assert.deepEqual(
+    (await call("create_schedule", {
+      ...create,
+      rule: { frequency: "hourly", minute: 15 },
+      workflow: {
+        overlap: "parallel",
+        steps: ["最終回後", "翌日"],
+        depends_on: [],
+        step_starts: [{ day_offset: 0, hour: 23, minute: 15 }, { day_offset: 1 }],
+      },
+    })).structuredContent.workflow.step_starts,
+    [{ day_offset: 0, hour: 23, minute: 15 }, { day_offset: 1 }],
+  );
+  assert.deepEqual(
+    (await call("update_schedule", {
+      schedule_id: "s",
+      version: 12,
+      rule: { frequency: "daily", hour: 19, minute: 0 },
+      workflow: timedWorkflow,
+    })).structuredContent.workflow,
+    timedWorkflow,
+  );
+  for (const badStarts of [
+    [{ day_offset: 1 }],
+    [null, { day_offset: -1 }, null, null],
+    [null, { day_offset: 31 }, null, null],
+    [null, { day_offset: 1, hour: 9 }, null, null],
+    [null, { day_offset: 1, minute: 30 }, null, null],
+    [null, { day_offset: 0 }, null, null],
+    [null, { day_offset: 0, hour: 18, minute: 59 }, null, null],
+    [null, { day_offset: 1, hour: 10, minute: 0 }, null, { day_offset: 1, hour: 9, minute: 59 }],
+  ]) {
+    assert.equal(
+      (await call("create_schedule", {
+        ...daily19,
+        workflow: { ...timedWorkflow, step_starts: badStarts },
+      })).isError,
+      true,
+    );
+  }
+  assert.equal(
+    (await call("create_schedule", {
+      ...create,
+      rule: { frequency: "hourly", minute: 15 },
+      workflow: {
+        overlap: "parallel",
+        steps: ["当日"],
+        depends_on: [],
+        step_starts: [{ day_offset: 0, hour: 23, minute: 14 }],
+      },
+    })).isError,
+    true,
+  );
+  assert.equal(
+    (await call("update_schedule", {
+      schedule_id: "s",
+      version: 12,
+      rule: { frequency: "daily", hour: 20, minute: 0 },
+      workflow: timedWorkflow,
+    })).isError,
+    true,
+  );
   const denied = await call("update_schedule", change, {
     ...tasks, saveSchedule: async () => { throw new Error("private"); }, errorStatus: () => 403,
   });

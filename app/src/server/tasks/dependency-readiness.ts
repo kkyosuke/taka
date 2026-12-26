@@ -5,6 +5,7 @@ type SnapshotTask = {
   status: string;
   blockedBy: string[];
   scheduledAt: Date | null;
+  stepStartAt?: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
 };
