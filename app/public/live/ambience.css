@@ -426,6 +426,16 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & :is(#cards, #w02) .artifact-open-sub { color:var(--soft); }
     & :is(#cards, #w02) .artifact-open-chevron { color:var(--accent); }
     & .later-popup p { color:var(--soft); }
+    & .later-popup .hayate-top h2 .later-icon { color:var(--accent); }
+    & .menu-icon-tile,
+    & .rules-learning-mode-icon {
+      color:color-mix(in srgb, var(--menu-icon, var(--accent)) 44%, white);
+      background:color-mix(in srgb, currentColor 16%, transparent);
+    }
+    & #account-controls :is(.account-group:not(.profile-editor) > summary, .account-support, .account-exit) > svg:first-child {
+      color:color-mix(in srgb, var(--menu-icon, var(--accent)) 44%, white);
+      background:color-mix(in srgb, currentColor 16%, transparent);
+    }
     & #settings-menu .identity {
       background:linear-gradient(115deg,#192f51 15%,#233c63 68%,#294672);
     }
@@ -434,7 +444,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       color:var(--bright);
       background:var(--header-shortcut-active);
     }
-    & #settings-menu .preferences-list a svg {
+    & #settings-menu .preferences-list :is(a, [data-ask-companion]) svg:first-child {
       color:color-mix(in srgb, var(--menu-icon, var(--blue)) 42%, white);
     }
     & #settings-menu [data-action=logout] { color:var(--danger); }

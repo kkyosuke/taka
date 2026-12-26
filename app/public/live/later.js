@@ -154,19 +154,31 @@ function laterDialog(task, trigger, opts = {}) {
   dialog.className = "hayate-panel later-popup";
   dialog.setAttribute("aria-label", "あとで確認");
   if (opts.flick) dialog.dataset.laterFlick = "true";
-  dialog.innerHTML = `<div class="hayate-top"><h2>あとで確認</h2><button aria-label="閉じる">×</button></div>
+  const laterIcons = {
+    header: '<svg class="later-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    soon: '<svg class="later-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/></svg>',
+    noon: '<svg class="later-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>',
+    evening: '<svg class="later-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/></svg>',
+    morning: '<svg class="later-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m-6.4 3.6 2.1 2.1M18.4 9.6l-2.1 2.1M3 18h18M7 18a5 5 0 0 1 10 0"/></svg>',
+  };
+  dialog.innerHTML = `<div class="hayate-top"><h2>${laterIcons.header}あとで確認</h2><button aria-label="閉じる">×</button></div>
     <p>${opts.flick ? "指を滑らせて離すと確定（日本時間）" : "返信待ちに戻す時刻（日本時間）"}</p>
     <div class="hayate-choices"></div>`;
   dialog.querySelector("button").onclick = () => dialog.close();
   const now = Date.now();
   const day = Date.parse(new Date(now + 9 * 3600000).toISOString().slice(0,10) + "T00:00:00+09:00");
   const options = [];
-  for (const [label, until] of [["30分後", now + 1800000], ["お昼 12時", day + 12 * 3600000],
-    ["今夜 20時", day + 20 * 3600000], ["明日 9時", day + 33 * 3600000]]) {
+  for (const [label, until, kind] of [
+    ["30分後", now + 1800000, "soon"],
+    ["お昼 12時", day + 12 * 3600000, "noon"],
+    ["今夜 20時", day + 20 * 3600000, "evening"],
+    ["明日 9時", day + 33 * 3600000, "morning"],
+  ]) {
     if (until <= now) continue;
     const option = document.createElement("button");
     option.type = "button";
-    option.textContent = label;
+    option.dataset.laterOption = kind;
+    option.innerHTML = `${laterIcons[kind]}<span>${label}</span>`;
     option.onclick = () => setLater(task, until, option, dialog);
     dialog.querySelector(".hayate-choices").append(option);
     options.push({ option, until });
