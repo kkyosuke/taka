@@ -13,6 +13,7 @@ import { eventPush } from "./schema/event-push.ts";
 import { scheduleEmail } from "./schema/schedule-email.ts";
 import * as legal from "./schema/legal.ts";
 import * as sharing from "./schema/sharing.ts";
+import * as live from "./schema/live.ts";
 
 export const appSchema = {
   ...authSchema,
@@ -27,6 +28,7 @@ export const appSchema = {
   ...telemetry,
   ...legal,
   ...sharing,
+  ...live,
 };
 
 export function createAppDatabase(binding: D1Database) {

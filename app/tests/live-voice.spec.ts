@@ -9,6 +9,7 @@ async function installLiveVoiceMocks(page: Page) {
     const state = {
       sockets: [] as Array<{
         url: string;
+        protocols: string[];
         sent: string[];
         closed: boolean;
         emit(msg: unknown): void;
@@ -30,13 +31,21 @@ async function installLiveVoiceMocks(page: Page) {
       CLOSED = 3;
       readyState = 1;
       url: string;
+      protocol = "";
       record: (typeof state.sockets)[number];
 
-      constructor(url: string) {
+      constructor(url: string, protocols?: string | string[]) {
         super();
         this.url = url;
+        const normalizedProtocols = Array.isArray(protocols)
+          ? protocols.map(String)
+          : protocols
+            ? [String(protocols)]
+            : [];
+        this.protocol = normalizedProtocols[0] ?? "";
         this.record = {
           url,
+          protocols: normalizedProtocols,
           sent: [],
           closed: false,
           emit: (msg: unknown) => {
@@ -260,6 +269,15 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
     const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
     return Boolean(st && st.sockets.length === 1);
   });
+  const firstSocketInfo = await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ url: string; protocols: string[] }> } })
+      .__liveTest.sockets[0];
+    return { url: ws.url, protocols: ws.protocols };
+  });
+  expect(firstSocketInfo.url).toMatch(/\/api\/tasks\/live$/);
+  expect(firstSocketInfo.url).not.toContain("ticket=");
+  expect(firstSocketInfo.url).not.toContain("e2e-ticket-token");
+  expect(firstSocketInfo.protocols).toEqual(["taka-live.v1", "taka-ticket.e2e-ticket-token"]);
 
   // Emit ready -> transcripts -> proposal card -> audio (speaking).
   await page.evaluate(() => {
@@ -348,15 +366,23 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await installLiveVoiceMocks(page);
 
-  let failWithPlanLimit = false;
+  let failMode: "none" | "plan_limit" | "conflict" = "none";
   await enableLiveVoiceRoutes(page, {
     sessionHandler: (body) => {
-      if (failWithPlanLimit) {
+      if (failMode === "plan_limit") {
         return {
           status: 429,
           json: {
             error: "今月の相棒 AI の利用上限に達しました。",
             code: "AI_PLAN_LIMIT",
+          },
+        };
+      }
+      if (failMode === "conflict") {
+        return {
+          status: 409,
+          json: {
+            error: "すでに別の音声会話が接続中です。終了してからもう一度お試しください。",
           },
         };
       }
@@ -397,6 +423,13 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
     const st = (window as unknown as { __liveTest?: { sockets: unknown[] } }).__liveTest;
     return Boolean(st && st.sockets.length === 1);
   });
+  const pcSocketInfo = await page.evaluate(() => {
+    const ws = (window as unknown as { __liveTest: { sockets: Array<{ url: string; protocols: string[] }> } })
+      .__liveTest.sockets[0];
+    return { url: ws.url, protocols: ws.protocols };
+  });
+  expect(pcSocketInfo.url).toMatch(/\/api\/tasks\/live$/);
+  expect(pcSocketInfo.protocols).toEqual(["taka-live.v1", "taka-ticket.e2e-pc-ticket"]);
   await page.evaluate(() => {
     const ws = (window as unknown as { __liveTest: { sockets: Array<{ emit(m: unknown): void }> } }).__liveTest
       .sockets[0];
@@ -418,8 +451,17 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   await stage.locator("[data-live-end]").click();
   await expect(stage).toBeHidden();
 
-  // 2) Error scenario (429 plan limit) -> shows plan link and allows returning to text input.
-  failWithPlanLimit = true;
+  // 2) Error scenario (409 concurrent session conflict) -> shows conflict message without plan link.
+  failMode = "conflict";
+  await trigger.click();
+  await expect(stage).toHaveAttribute("data-live-state", "error");
+  await expect(stage).toContainText("すでに別の音声会話が接続中です");
+  await expect(stage.locator('a[href="#plan"]')).toHaveCount(0);
+  await stage.getByRole("button", { name: "文字入力に戻る" }).click();
+  await expect(stage).toBeHidden();
+
+  // 3) Error scenario (429 plan limit) -> shows plan link and allows returning to text input.
+  failMode = "plan_limit";
   await trigger.click();
   await expect(stage).toHaveAttribute("data-live-state", "error");
   await expect(stage).toContainText("利用上限に達しました");

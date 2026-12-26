@@ -3,9 +3,14 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
+import { eq } from "drizzle-orm";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { liveGatewayModel } from "../../src/server/ai-usage.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { project } from "../../src/server/db/schema/board.ts";
+import { liveSession } from "../../src/server/db/schema/live.ts";
+import { userRestriction } from "../../src/server/db/schema/operations.ts";
+import { boardAiUsage } from "../../src/server/db/schema/plan.ts";
 import { daily } from "../../src/server/db/schema/telemetry.ts";
 import type { LiveGatewayEnv, LiveSocket } from "../../src/server/live/gateway.ts";
 import {
@@ -19,7 +24,12 @@ import {
 } from "../../src/server/live/relay.ts";
 import {
   createLiveSession,
+  extractLiveTicket,
+  LIVE_SESSION_MAX_DURATION_SEC,
   LIVE_SESSION_TICKET_TTL_MS,
+  LIVE_WS_SUBPROTOCOL,
+  LIVE_WS_TICKET_PREFIX,
+  releaseLiveSession,
   signLiveTicket,
   verifyLiveTicket,
 } from "../../src/server/live/session.ts";
@@ -117,7 +127,8 @@ function makeFakeSocket(): FakeSocket {
   return socket;
 }
 
-test("Live セッションチケットの署名と検証は改ざん・期限切れ・相棒声不一致を拒否する", () => {
+test("Live セッションチケットの署名と検証は改ざん・期限切れ・相棒声不一致・URL クエリ持ち込みを拒否する", () => {
+  assert.equal(LIVE_SESSION_TICKET_TTL_MS, 20_000);
   const now = 1_750_000_000_000;
   for (const companion of [hayate, nagi, akane]) {
     const token = signLiveTicket(
@@ -151,9 +162,22 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
     },
     fakeSecret,
   );
-  // Expiry boundary & far-future forgery.
+  // Expiry boundary & far-future forgery (60s old TTL must now be rejected).
   assert.equal(verifyLiveTicket(valid, fakeSecret, now + LIVE_SESSION_TICKET_TTL_MS), undefined);
   assert.equal(verifyLiveTicket(valid, fakeSecret, now - 60_000), undefined);
+  const tooLongTtl = signLiveTicket(
+    {
+      sid: "sid-long",
+      uid: "u",
+      bid: "b-1",
+      cid: "hayate",
+      vp: "Puck",
+      gh: false,
+      exp: now + 60_000,
+    },
+    fakeSecret,
+  );
+  assert.equal(verifyLiveTicket(tooLongTtl, fakeSecret, now), undefined);
   // Wrong secret & tampered signature.
   assert.equal(verifyLiveTicket(valid, "w".repeat(32), now), undefined);
   assert.equal(verifyLiveTicket(valid.slice(0, -2) + "xx", fakeSecret, now), undefined);
@@ -169,7 +193,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       cid: "nagi",
       vp: "Puck",
       gh: false,
-      exp: now + 30_000,
+      exp: now + 10_000,
     },
     fakeSecret,
   );
@@ -184,11 +208,77 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       vp: "Puck",
       sc: "UnknownScreen",
       gh: false,
-      exp: now + 30_000,
+      exp: now + 10_000,
     },
     fakeSecret,
   );
   assert.equal(verifyLiveTicket(invalidScreen, fakeSecret, now), undefined);
+
+  // Sec-WebSocket-Protocol extraction: accepts strict protocol pair, rejects URL query & malformed headers.
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    valid,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${valid}, ${LIVE_WS_SUBPROTOCOL}` },
+      }),
+    ),
+    valid,
+  );
+  // Query parameter ?ticket= is strictly rejected even alongside a valid header.
+  assert.equal(
+    extractLiveTicket(new Request(`https://taka.example.test${liveWsPath}?ticket=${valid}`)),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}?ticket=${valid}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  // Malformed subprotocol combinations are rejected.
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `other.v1, ${LIVE_WS_TICKET_PREFIX}${valid}` },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: {
+          "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${valid}, extra`,
+        },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    extractLiveTicket(
+      new Request(`https://taka.example.test${liveWsPath}`, {
+        headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}` },
+      }),
+    ),
+    undefined,
+  );
 });
 
 test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン上限を検証する", async (t) => {
@@ -521,86 +611,348 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.match(buildLiveSystemInstruction(akane, { screen: "Todo", projectScoped: true }), /アカネ/);
 });
 
-test("handleLiveWebSocket は Upgrade・Origin・署名チケット・レート制限を検証し、接続後にメトリクスを記録する", async (t) => {
-  const { db, actor } = await fixture(t);
+test("handleLiveWebSocket は Upgrade・Origin・Sec-WebSocket-Protocol・AI_LIMIT・ワンタイム消費・同時1セッション・権限再検証を強制する", async (t) => {
+  const { db, actor, other, sqlite } = await fixture(t);
   const env: LiveRelayEnv = {
     ...liveEnv,
     BETTER_AUTH_SECRET: fakeSecret,
     BETTER_AUTH_URL: "https://taka.example.test",
     WEB_LIMIT: { limit: async () => ({ success: true }) },
   };
-  const ticket = signLiveTicket(
-    {
-      sid: "sid-ws",
-      uid: actor.userId!,
-      bid: actor.boardId,
-      cid: "hayate",
-      vp: "Puck",
-      gh: false,
-      exp: Date.now() + 60_000,
-    },
-    fakeSecret,
-  );
-  const makeReq = (overrides: { method?: string; headers?: Record<string, string>; qs?: string } = {}) =>
-    new Request(`https://taka.example.test${liveWsPath}${overrides.qs ?? `?ticket=${ticket}`}`, {
+  let clock = 1_750_000_000_000;
+  const nowFn = () => clock;
+  const issueTicket = (targetActor = actor, extra: Record<string, unknown> = {}) =>
+    createLiveSession(
+      db,
+      targetActor,
+      { consent: true, ...extra },
+      env,
+      fakeSecret,
+      undefined,
+      undefined,
+      undefined,
+      new Date(clock),
+    );
+  const makeReq = (
+    ticket: string,
+    overrides: { method?: string; headers?: Record<string, string>; qs?: string } = {},
+  ) =>
+    new Request(`https://taka.example.test${liveWsPath}${overrides.qs ?? ""}`, {
       method: overrides.method ?? "GET",
       headers: {
         Upgrade: "websocket",
         Origin: "https://taka.example.test",
         "CF-Connecting-IP": "192.0.2.10",
+        "Sec-WebSocket-Protocol": `${LIVE_WS_SUBPROTOCOL}, ${LIVE_WS_TICKET_PREFIX}${ticket}`,
         ...overrides.headers,
       },
     });
 
-  // Method, Upgrade, Origin, Ticket, Rate-limit, Config guards.
-  assert.equal((await handleLiveWebSocket(makeReq({ method: "POST" }), env)).status, 405);
-  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Upgrade: "h2c" } }), env)).status, 426);
-  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Origin: "https://evil.example" } }), env)).status, 403);
-  assert.equal((await handleLiveWebSocket(makeReq({ qs: "?ticket=invalid" }), env)).status, 401);
+  const baseGrant = await issueTicket();
+
+  // Method, Upgrade, Origin, URL query ticket rejection, Subprotocol, Rate-limit, Config guards.
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { method: "POST" }), env, { now: nowFn })).status, 405);
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { headers: { Upgrade: "h2c" } }), env, { now: nowFn })).status, 426);
+  assert.equal((await handleLiveWebSocket(makeReq(baseGrant.ticket, { headers: { Origin: "https://evil.example" } }), env, { now: nowFn })).status, 403);
   assert.equal(
-    (await handleLiveWebSocket(makeReq(), { ...env, WEB_LIMIT: { limit: async () => ({ success: false }) } })).status,
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket, {
+          qs: `?ticket=${baseGrant.ticket}`,
+        }),
+        env,
+        { now: nowFn },
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket, {
+          headers: { "Sec-WebSocket-Protocol": `${LIVE_WS_TICKET_PREFIX}${baseGrant.ticket}` },
+        }),
+        env,
+        { now: nowFn },
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, WEB_LIMIT: { limit: async () => ({ success: false }) } },
+        { now: nowFn },
+      )
+    ).status,
     429,
   );
-  assert.equal((await handleLiveWebSocket(makeReq(), { ...env, AI_GATEWAY_TOKEN: undefined })).status, 503);
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_GATEWAY_TOKEN: undefined },
+        { now: nowFn },
+      )
+    ).status,
+    503,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_LIMIT: { limit: async () => ({ success: false }) } },
+        { createDb: () => db, now: nowFn },
+      )
+    ).status,
+    429,
+  );
+  assert.equal(
+    (
+      await handleLiveWebSocket(
+        makeReq(baseGrant.ticket),
+        { ...env, AI_LIMIT: undefined },
+        { createDb: () => db, now: nowFn },
+      )
+    ).status,
+    503,
+  );
 
-  // Upstream failure returns generic 502 without leaking secrets.
-  const failed = await handleLiveWebSocket(makeReq(), env, {
+  // Signed ticket without a DB row (unissued / forged) is rejected.
+  const orphanToken = signLiveTicket(
+    {
+      sid: "sid-orphan",
+      uid: actor.userId!,
+      bid: actor.boardId,
+      cid: "hayate",
+      vp: "Puck",
+      gh: false,
+      exp: clock + LIVE_SESSION_TICKET_TTL_MS,
+    },
+    fakeSecret,
+  );
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(orphanToken), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Upstream failure returns generic 502 without leaking secrets, keeps ticket non-replayable,
+  // and releases the concurrency lease so a new ticket succeeds immediately.
+  const failed = await handleLiveWebSocket(makeReq(baseGrant.ticket), env, {
     createDb: () => db,
+    now: nowFn,
     connect: async () => {
       throw new Error(fakeKey);
     },
   });
   assert.equal(failed.status, 502);
   assert.equal((await failed.text()).includes(fakeKey), false);
+  const [failedRow] = await db.select().from(liveSession).where(eq(liveSession.id, baseGrant.sessionId));
+  assert.ok(failedRow?.consumedAt !== null);
+  assert.ok(failedRow?.endedAt !== null);
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(baseGrant.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
 
-  // Happy path upgrades, sets binaryType="arraybuffer" before accept(), relays, and persists telemetry.
-  const pairClient = makeFakeSocket();
-  const pairServer = makeFakeSocket();
-  const upstream = makeFakeSocket();
-  let pendingMetric: Promise<unknown> | undefined;
-  const upgraded = await handleLiveWebSocket(makeReq(), env, {
+  // Pre-issue two tickets before either connects to verify atomic concurrency serialization.
+  const grant1 = await issueTicket();
+  const grant2 = await issueTicket();
+  const pairClient1 = makeFakeSocket();
+  const pairServer1 = makeFakeSocket();
+  const upstream1 = makeFakeSocket();
+  let negotiatedHeaders: Record<string, string> | undefined;
+  let pendingFinish1: Promise<unknown> | undefined;
+
+  const upgraded1 = await handleLiveWebSocket(makeReq(grant1.ticket), env, {
     createDb: () => db,
-    connect: async () => upstream,
-    createPair: () => ({ 0: pairClient, 1: pairServer }),
-    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
-    ctx: { waitUntil(p) { pendingMetric = p; } },
+    now: nowFn,
+    connect: async () => upstream1,
+    createPair: () => ({ 0: pairClient1, 1: pairServer1 }),
+    createUpgradeResponse: (ws, headers) => {
+      negotiatedHeaders = headers;
+      return { status: 101, webSocket: ws } as unknown as Response;
+    },
+    ctx: { waitUntil(p) { pendingFinish1 = p; } },
   });
-  assert.equal(upgraded.status, 101);
-  assert.equal(pairServer.accepted, true);
-  assert.equal(pairServer.binaryTypeAtAccept, "arraybuffer");
-  upstream.emitMessage({ setupComplete: {} });
-  pairServer.emitMessage({ type: "close" });
-  await pendingMetric;
+  assert.equal(upgraded1.status, 101);
+  assert.equal(negotiatedHeaders?.["Sec-WebSocket-Protocol"], LIVE_WS_SUBPROTOCOL);
+  assert.equal(pairServer1.accepted, true);
+  assert.equal(pairServer1.binaryTypeAtAccept, "arraybuffer");
+
+  // Replaying grant1 while active is rejected with 401.
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(grant1.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Connecting pre-issued grant2 while grant1 is active is rejected with 409 conflict.
+  const conflictWs = await handleLiveWebSocket(makeReq(grant2.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(conflictWs.status, 409);
+
+  // Calling createLiveSession while active fails with 409 (even if monthly quota is 0) and does NOT burn quota.
+  const [usageBefore] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  await assert.rejects(
+    createLiveSession(
+      db,
+      actor,
+      { consent: true },
+      env,
+      fakeSecret,
+      undefined,
+      undefined,
+      resolveBoardPlan("free", { monthlyAiCallsLimit: 0 }),
+      new Date(clock),
+    ),
+    (err: unknown) => err instanceof TaskError && err.status === 409,
+  );
+  const [usageAfter] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfter?.usedCount, usageBefore?.usedCount);
+
+  // Different user can still connect concurrently (isolation per user).
+  const otherGrant = await issueTicket(other);
+  const otherUp = makeFakeSocket();
+  const otherServer = makeFakeSocket();
+  let pendingOther: Promise<unknown> | undefined;
+  const otherRes = await handleLiveWebSocket(makeReq(otherGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => otherUp,
+    createPair: () => ({ 0: makeFakeSocket(), 1: otherServer }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingOther = p; } },
+  });
+  assert.equal(otherRes.status, 101);
+  otherUp.emitMessage({ setupComplete: {} });
+  otherServer.emitMessage({ type: "close" });
+  await pendingOther;
+
+  // Closing session 1 persists telemetry and releases concurrency lease; replaying grant1 still fails 401.
+  upstream1.emitMessage({ setupComplete: {} });
+  pairServer1.emitMessage({ type: "close" });
+  await pendingFinish1;
   const rows = await db.select().from(daily);
   assert.ok(rows.some((r) => r.channel === "live" && r.result === "client_close"));
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(grant1.ticket), env, { createDb: () => db, now: nowFn })).status,
+    401,
+  );
+
+  // Now previously conflicting grant2 can connect cleanly!
+  const pairServer2 = makeFakeSocket();
+  const upstream2 = makeFakeSocket();
+  let pendingFinish2: Promise<unknown> | undefined;
+  const upgraded2 = await handleLiveWebSocket(makeReq(grant2.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => upstream2,
+    createPair: () => ({ 0: makeFakeSocket(), 1: pairServer2 }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingFinish2 = p; } },
+  });
+  assert.equal(upgraded2.status, 101);
+
+  // Crash recovery: even if session 2 never wrote ended_at, once clock passes lease_until, a new session succeeds.
+  clock += LIVE_SESSION_MAX_DURATION_SEC * 1000 + 1;
+  const afterLeaseGrant = await issueTicket();
+  const afterLeaseServer = makeFakeSocket();
+  const afterLeaseUpstream = makeFakeSocket();
+  let pendingAfterLease: Promise<unknown> | undefined;
+  const afterLeaseRes = await handleLiveWebSocket(makeReq(afterLeaseGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+    connect: async () => afterLeaseUpstream,
+    createPair: () => ({ 0: makeFakeSocket(), 1: afterLeaseServer }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingAfterLease = p; } },
+  });
+  assert.equal(afterLeaseRes.status, 101);
+  pairServer2.emitMessage({ type: "close" });
+  afterLeaseServer.emitMessage({ type: "close" });
+  await Promise.all([pendingFinish2, pendingAfterLease]);
+  await releaseLiveSession(db, afterLeaseGrant.sessionId, clock);
+
+  // Re-validation at WS upgrade: project archived after ticket issuance -> 404 PROJECT_NOT_FOUND.
+  const proj = await saveProject(db, actor, { name: "アーカイブ検証PJ", color: "#205bda" });
+  const projGrant = await issueTicket(actor, { projectId: proj.id });
+  await db.update(project).set({ archivedAt: new Date(clock) }).where(eq(project.id, proj.id));
+  const archivedRes = await handleLiveWebSocket(makeReq(projGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(archivedRes.status, 404);
+
+  // Re-validation at WS upgrade & issuance: user restricted after ticket issuance -> 403.
+  const restrictGrant = await issueTicket();
+  await db.insert(userRestriction).values({
+    userId: actor.userId!,
+    kind: "suspended",
+    reason: "abuse",
+    since: new Date(clock),
+  });
+  const restrictedWs = await handleLiveWebSocket(makeReq(restrictGrant.ticket), env, {
+    createDb: () => db,
+    now: nowFn,
+  });
+  assert.equal(restrictedWs.status, 403);
+  const [usageBeforeRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  await assert.rejects(
+    issueTicket(),
+    (err: unknown) => err instanceof TaskError && err.status === 403,
+  );
+  const [usageAfterRestrict] = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
+  assert.equal(usageAfterRestrict?.usedCount, usageBeforeRestrict?.usedCount);
+
+  // DB CHECK constraints on live_session guard invariants at the schema level.
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, created_at) VALUES ('bad-exp', '${actor.userId}', '${actor.boardId}', 100, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, consumed_at, lease_until, created_at) VALUES ('bad-lease', '${actor.userId}', '${actor.boardId}', 200, 150, NULL, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, consumed_at, lease_until, created_at) VALUES ('bad-lease-ord', '${actor.userId}', '${actor.boardId}', 200, 150, 150, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
+  assert.throws(
+    () =>
+      sqlite.exec(
+        `INSERT INTO live_session(id, user_id, board_id, expires_at, ended_at, created_at) VALUES ('bad-end', '${actor.userId}', '${actor.boardId}', 200, -1, 100)`,
+      ),
+    /CHECK constraint failed/,
+  );
 });
 
-test("hayate-live.js のオーブ判定・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
+test("hayate-live.js のオーブ判定・サブプロトコル生成・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
   const source = readFileSync("public/live/hayate-live.js", "utf8");
+  assert.equal(source.includes("?ticket="), false, "ticket must never be passed in URL query string");
   const mod = runInNewContext(
-    `${source}\n({ resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
+    `${source}\n({ buildLiveWebSocketProtocols, resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
     { Buffer, Float32Array, Uint8Array, DataView },
   );
+
+  assert.deepEqual([...mod.buildLiveWebSocketProtocols("abc.def")], [
+    LIVE_WS_SUBPROTOCOL,
+    `${LIVE_WS_TICKET_PREFIX}abc.def`,
+  ]);
+  assert.equal(mod.buildLiveWebSocketProtocols(""), null);
+  assert.equal(mod.buildLiveWebSocketProtocols("   "), null);
+  assert.equal(mod.buildLiveWebSocketProtocols(null), null);
 
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
   assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");

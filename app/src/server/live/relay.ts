@@ -2,6 +2,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { drizzle } from "drizzle-orm/d1";
 import { catalog, type Companion } from "../../ui/companions.ts";
+import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { sampleServer } from "../metrics.ts";
 import { jstDate } from "../schedules/clock.ts";
@@ -27,9 +28,13 @@ import {
   readLiveMessageData,
 } from "./protocol.ts";
 import {
+  consumeLiveSession,
+  extractLiveTicket,
   LIVE_SESSION_IDLE_TIMEOUT_SEC,
   LIVE_SESSION_MAX_DURATION_SEC,
+  LIVE_WS_SUBPROTOCOL,
   liveWsPath,
+  releaseLiveSession,
   verifyLiveTicket,
   type LiveTicketPayload,
 } from "./session.ts";
@@ -514,7 +519,10 @@ type WebSocketPairLike = {
 export type HandleLiveWebSocketOptions = {
   connect?: LiveSocketConnector;
   createPair?: () => WebSocketPairLike;
-  createUpgradeResponse?: (clientSocket: LiveSocket) => Response;
+  createUpgradeResponse?: (
+    clientSocket: LiveSocket,
+    headers?: Record<string, string>,
+  ) => Response;
   createDb?: (binding: D1Database) => TaskDatabase;
   github?: GithubSource;
   ctx?: { waitUntil(promise: Promise<unknown>): void };
@@ -556,9 +564,10 @@ export async function handleLiveWebSocket(
   }
 
   const secret = env.BETTER_AUTH_SECRET ?? process.env.BETTER_AUTH_SECRET;
-  const ticketToken = new URL(request.url).searchParams.get("ticket");
+  const ticketToken = extractLiveTicket(request);
   const now = options.now ?? (() => Date.now());
-  const ticket = verifyLiveTicket(ticketToken, secret, now());
+  const nowMs = now();
+  const ticket = verifyLiveTicket(ticketToken, secret, nowMs);
   if (!ticket) return jsonError(401, "INVALID_TICKET");
 
   const config = liveGatewayConfig(env);
@@ -566,83 +575,114 @@ export async function handleLiveWebSocket(
     return jsonError(503, "LIVE_NOT_CONFIGURED");
   }
 
+  const aiLimit = await checkAiUserLimit(env, ticket.uid);
+  if (aiLimit === "limited") return jsonError(429, "AI_USER_RATE_LIMITED");
+  if (aiLimit === "unavailable") return jsonError(503, "AI_LIMIT_UNAVAILABLE");
+
   const db = options.createDb
     ? options.createDb(env.DB as D1Database)
     : (drizzle(env.DB!) as unknown as TaskDatabase);
-  const github = options.github ?? githubSource();
-  const baseTools = selectHayateTools();
-  const toolsProfile =
-    (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || baseTools;
 
-  let upstream: LiveSocket;
+  const maxDurationMs = LIVE_SESSION_MAX_DURATION_SEC * 1000;
+  const consumed = await consumeLiveSession(db, ticket, maxDurationMs, nowMs);
+  if (!consumed.ok) {
+    if (consumed.reason === "restricted") return jsonError(403, "ACCOUNT_RESTRICTED");
+    if (consumed.reason === "conflict") return jsonError(409, "LIVE_SESSION_CONFLICT");
+    if (consumed.reason === "project_unavailable") return jsonError(404, "PROJECT_NOT_FOUND");
+    return jsonError(401, "INVALID_TICKET");
+  }
+
+  let handedOff = false;
   try {
-    upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
-  } catch {
-    return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
-  }
+    const github = options.github ?? githubSource();
+    const baseTools = selectHayateTools();
+    const toolsProfile =
+      (ticket.gh && (await linkedChatTools(db, ticket.uid, github))) || baseTools;
 
-  const PairCtor = (globalThis as unknown as { WebSocketPair?: new () => WebSocketPairLike })
-    .WebSocketPair;
-  const pair = options.createPair
-    ? options.createPair()
-    : PairCtor
-      ? new PairCtor()
-      : undefined;
-  if (!pair) {
+    let upstream: LiveSocket;
     try {
-      upstream.close(1011, "unsupported");
+      upstream = await (options.connect ?? connectLiveGatewaySocket)(config);
     } catch {
-      /* ignore */
+      return jsonError(502, "LIVE_UPSTREAM_UNAVAILABLE");
     }
-    return jsonError(503, "WEBSOCKET_UNSUPPORTED");
-  }
 
-  const clientSocket = pair[0];
-  const serverSocket = pair[1];
-  let response: Response;
-  try {
-    response = options.createUpgradeResponse
-      ? options.createUpgradeResponse(clientSocket)
-      : new Response(null, { status: 101, webSocket: clientSocket } as ResponseInit);
-  } catch {
+    const PairCtor = (globalThis as unknown as { WebSocketPair?: new () => WebSocketPairLike })
+      .WebSocketPair;
+    const pair = options.createPair
+      ? options.createPair()
+      : PairCtor
+        ? new PairCtor()
+        : undefined;
+    if (!pair) {
+      try {
+        upstream.close(1011, "unsupported");
+      } catch {
+        /* ignore */
+      }
+      return jsonError(503, "WEBSOCKET_UNSUPPORTED");
+    }
+
+    const clientSocket = pair[0];
+    const serverSocket = pair[1];
+    const responseHeaders = { "Sec-WebSocket-Protocol": LIVE_WS_SUBPROTOCOL };
+    let response: Response;
     try {
-      upstream.close(1011, "upgrade_response_failed");
+      response = options.createUpgradeResponse
+        ? options.createUpgradeResponse(clientSocket, responseHeaders)
+        : new Response(null, {
+            status: 101,
+            webSocket: clientSocket,
+            headers: responseHeaders,
+          } as ResponseInit);
     } catch {
-      /* ignore */
+      try {
+        upstream.close(1011, "upgrade_response_failed");
+      } catch {
+        /* ignore */
+      }
+      return jsonError(503, "WEBSOCKET_UNSUPPORTED");
     }
-    return jsonError(503, "WEBSOCKET_UNSUPPORTED");
+    serverSocket.binaryType = "arraybuffer";
+    serverSocket.accept();
+
+    const executeTool = boardTools(
+      db,
+      { userId: ticket.uid, boardId: ticket.bid },
+      new Date(now()),
+      ticket.sid,
+      ticket.pid,
+      toolsProfile.allows("list_github_reviews") ? github : undefined,
+    );
+
+    handedOff = true;
+    bridgeLiveSession({
+      client: serverSocket,
+      upstream,
+      ticket,
+      model: config.model,
+      toolsProfile,
+      executeTool,
+      maxDurationMs,
+      now,
+      onFinish: (summary) => {
+        const finish = Promise.allSettled([
+          releaseLiveSession(db, ticket.sid, now()),
+          sampleServer(db, {
+            channel: "live",
+            result: summary.outcome,
+            elapsed: summary.elapsedMs,
+            ...(summary.usage ? { usage: summary.usage } : {}),
+          }),
+        ]);
+        if (options.ctx?.waitUntil) options.ctx.waitUntil(finish);
+        else void finish;
+      },
+    });
+
+    return response;
+  } finally {
+    if (!handedOff) {
+      await releaseLiveSession(db, ticket.sid, now()).catch(() => {});
+    }
   }
-  serverSocket.binaryType = "arraybuffer";
-  serverSocket.accept();
-
-  const executeTool = boardTools(
-    db,
-    { userId: ticket.uid, boardId: ticket.bid },
-    new Date(now()),
-    ticket.sid,
-    ticket.pid,
-    toolsProfile.allows("list_github_reviews") ? github : undefined,
-  );
-
-  bridgeLiveSession({
-    client: serverSocket,
-    upstream,
-    ticket,
-    model: config.model,
-    toolsProfile,
-    executeTool,
-    now,
-    onFinish: (summary) => {
-      const write = sampleServer(db, {
-        channel: "live",
-        result: summary.outcome,
-        elapsed: summary.elapsedMs,
-        ...(summary.usage ? { usage: summary.usage } : {}),
-      });
-      if (options.ctx?.waitUntil) options.ctx.waitUntil(write);
-      else void write;
-    },
-  });
-
-  return response;
 }
