@@ -42,3 +42,17 @@ test("共有モーダルは固定サイズ・コンパクト上部余白・メ�
     "招待リンク発行後にリンクタブを維持して再描画すること",
   );
 });
+
+test("招待承諾フォームはクライアントハイドレーション完了まで参加ボタンを無効化し早期クリック取りこぼしを防ぐ", () => {
+  const acceptForm = readFileSync("src/app/invite/[token]/accept-form.tsx", "utf8");
+  assert.match(
+    acceptForm,
+    /const \[ready, setReady\] = useState\(false\);[\s\S]*?useEffect\(\(\) => setReady\(true\), \[\]\);/,
+    "ConsentForm と同じく useEffect でハイドレーション完了を検知すること",
+  );
+  assert.match(
+    acceptForm,
+    /disabled=\{!ready\}/,
+    "ハイドレーション前のクリックが失われないよう BusyButton に disabled={!ready} を渡すこと",
+  );
+});

@@ -2528,7 +2528,8 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     height: 48px;
     min-height: 44px;
     border-radius: 14px;
-    background: linear-gradient(135deg, #2b63dc, #1b4ec4);
+    background-color: #1b4ec4;
+    background-image: linear-gradient(135deg, #2b63dc, #1b4ec4);
     color: #ffffff;
     box-shadow: 0 3px 10px rgba(27, 78, 196, 0.24);
     font-size: 15px;
@@ -2536,7 +2537,8 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     transition: background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
   }
   #cards .deck .reply button[type="submit"]:disabled {
-    background: #4671bf;
+    background-color: #4671bf;
+    background-image: none;
     color: #ffffff;
     box-shadow: none;
     opacity: 0.68;
@@ -3235,6 +3237,7 @@ dialog.draft-discard,dialog.hayate-duplicate {
 #cards .card-owner-todo .owner-todo-label time {
   color: #1a6657;
 }
+#cards .deck .owner-complete-form button[type="submit"].owner-complete-submit,
 .owner-complete-form .owner-complete-submit {
   display: inline-flex;
   align-items: center;
@@ -3242,20 +3245,28 @@ dialog.draft-discard,dialog.hayate-duplicate {
   gap: 6px;
   min-height: 44px;
   padding: 0 16px;
-  background: #0b7a61;
+  background-color: #0b7a61;
+  background-image: none;
   color: #ffffff;
   font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
 }
+#cards .deck .owner-complete-form button[type="submit"].owner-complete-submit {
+  box-shadow: 0 3px 10px rgba(11, 122, 97, 0.24);
+}
 .deck .owner-complete-form .owner-complete-submit {
   padding: 0 10px;
 }
+#cards .deck .owner-complete-form button[type="submit"].owner-complete-submit:enabled:hover,
 .owner-complete-form .owner-complete-submit:enabled:hover {
-  background: #09644f;
+  background-color: #09644f;
+  background-image: none;
 }
+#cards .deck .owner-complete-form button[type="submit"].owner-complete-submit:disabled,
 .owner-complete-form .owner-complete-submit:disabled {
-  background: #4a9685;
+  background-color: #4a9685;
+  background-image: none;
 }
 .owner-complete-form .owner-complete-submit svg {
   width: 18px;

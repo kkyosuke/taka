@@ -76,6 +76,10 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
   await expect(mobileCard.locator(".owner-todo-label")).toContainText("自分のタスク");
   await readable(mobileCard.locator(".owner-todo-label"));
   await readable(mobileCard.locator(".owner-complete-submit"));
+  await expect(mobileCard.locator(".owner-complete-submit")).toHaveCSS(
+    "background-color",
+    "rgb(11, 122, 97)",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await capture(page, "self-todo-mobile-light");
 
@@ -84,6 +88,10 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
   await readable(mobileCard.locator(".owner-todo-label"));
   await readable(mobileCard.locator(".owner-complete-submit"));
+  await expect(mobileCard.locator(".owner-complete-submit")).toHaveCSS(
+    "background-color",
+    "rgb(11, 122, 97)",
+  );
   await capture(page, "self-todo-mobile-night");
   await page.evaluate(() => localStorage.removeItem("taka.display.v1"));
   await page.reload();

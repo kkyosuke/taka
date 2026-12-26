@@ -1,6 +1,7 @@
 export default {
   files: {
     "boardCss": "public/live/board.css",
+    "inviteAcceptForm": "src/app/invite/[token]/accept-form.tsx",
     "mockupSettings": "../docs/mockups/settings.js",
   },
   cases: [
@@ -10,5 +11,6 @@ export default {
     ["boardCss", ".s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {\n  display: none;\n}", ".s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {\n  display: block;\n}"],
     ["mockupSettings", 'role="tablist" aria-label="招待方法"', 'class="no-tabs"'],
     ["mockupSettings", 'showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),\n            "link",', 'showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),'],
+    ["inviteAcceptForm", "disabled={!ready}", "disabled={false}"],
   ],
 };

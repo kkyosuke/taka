@@ -275,7 +275,7 @@ test("Grok Bot の混在登録から cursor:// を除外し、HTTPS とループ
   const legacyParams = new URLSearchParams(params);
   legacyParams.set("redirect_uri", "cursor://anysphere.cursor-mcp/oauth/callback");
   await page.goto(metadata.authorization_endpoint + "?" + legacyParams);
-  await expect(page.getByRole("alert")).toContainText("接続リクエストが無効です。");
+  await expect(page.locator("main").getByRole("alert")).toContainText("接続リクエストが無効です。");
 
   await page.goto(metadata.authorization_endpoint + "?" + params);
   await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
