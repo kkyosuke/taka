@@ -37,41 +37,48 @@ function denied(status: number, code: string, noindex = false) {
   );
 }
 
+function normalizePath(pathname: string) {
+  if (/%(?![0-9a-f]{2})/i.test(pathname)) return pathname;
+  return pathname.replace(/%[0-9a-f]{2}/gi, (seq) => {
+    const ch = String.fromCharCode(Number.parseInt(seq.slice(1), 16));
+    return /^[A-Za-z0-9\-._~]$/.test(ch) ? ch : seq.toUpperCase();
+  });
+}
+
 export async function handleWebRequest(
   request: Request,
   env: WebEnv,
   next: () => Promise<Response>,
 ) {
-  const path = new URL(request.url).pathname;
+  const path = normalizePath(new URL(request.url).pathname);
   const { method } = request;
-  // These routes independently require the Cron service's bearer secret or Stripe's webhook HMAC signature.
-  if (
-    method === "POST" &&
-    (path === "/api/internal/schedules" ||
-      path === "/api/internal/notifications" ||
-      path === "/api/internal/attachments" ||
-      path === "/api/internal/billing" ||
-      path === "/api/billing/webhook")
-  )
-    return next();
-
   const isDev = env.TAKA_STAGE === "dev";
   if (isDev || env.TAKA_STAGE === "prd") {
-    const ip = request.headers.get("CF-Connecting-IP");
-    const limiter =
-      path.startsWith("/api/auth/") ||
-      path === "/oauth/register" ||
-      path === "/oauth/authorize"
-        ? env.AUTH_LIMIT
-        : machine(path, method)
-          ? env.MCP_LIMIT
-          : env.WEB_LIMIT;
-    if (!ip || !limiter) return denied(503, "LIMIT_UNAVAILABLE", isDev);
-    try {
-      if (!(await limiter.limit({ key: ip })).success)
-        return denied(429, "RATE_LIMITED", isDev);
-    } catch {
-      return denied(503, "LIMIT_UNAVAILABLE", isDev);
+    // These routes independently require the Cron service's bearer secret or Stripe's webhook HMAC signature.
+    const bypassRateLimit =
+      method === "POST" &&
+      (path === "/api/internal/schedules" ||
+        path === "/api/internal/notifications" ||
+        path === "/api/internal/attachments" ||
+        path === "/api/internal/billing" ||
+        path === "/api/billing/webhook");
+    if (!bypassRateLimit) {
+      const ip = request.headers.get("CF-Connecting-IP");
+      const limiter =
+        path.startsWith("/api/auth/") ||
+        path === "/oauth/register" ||
+        path === "/oauth/authorize"
+          ? env.AUTH_LIMIT
+          : machine(path, method)
+            ? env.MCP_LIMIT
+            : env.WEB_LIMIT;
+      if (!ip || !limiter) return denied(503, "LIMIT_UNAVAILABLE", isDev);
+      try {
+        if (!(await limiter.limit({ key: ip })).success)
+          return denied(429, "RATE_LIMITED", isDev);
+      } catch {
+        return denied(503, "LIMIT_UNAVAILABLE", isDev);
+      }
     }
   } else {
     return denied(503, "STAGE_UNAVAILABLE");

@@ -24,8 +24,42 @@ export function json(body: unknown, status = 200) {
 export function invalid(error = "invalid_request") {
   return json({ error }, 400);
 }
+export function invalidClient(authHeader: string | null) {
+  if (authHeader === null) return invalid("invalid_client");
+  return Response.json(
+    { error: "invalid_client" },
+    {
+      status: 401,
+      headers: {
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+        "WWW-Authenticate": 'Basic realm="taka"',
+      },
+    },
+  );
+}
 
-export async function body(request: Request, json = false) {
+const recognizedAuthorizeParams = [
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "code_challenge",
+  "code_challenge_method",
+  "resource",
+  "scope",
+  "state",
+] as const;
+
+export function authorizationQuery(params: URLSearchParams) {
+  const filtered = new URLSearchParams();
+  for (const key of recognizedAuthorizeParams) {
+    const val = params.get(key);
+    if (val !== null) filtered.set(key, val);
+  }
+  return filtered.toString();
+}
+
+export async function body(request: Request, json = false, maxBytes = 16384) {
   const type = request.headers
     .get("content-type")
     ?.split(";")[0]
@@ -35,7 +69,7 @@ export async function body(request: Request, json = false) {
     type !== (json ? "application/json" : "application/x-www-form-urlencoded")
   )
     return null;
-  if (Number(request.headers.get("content-length")) > 16384) return null;
+  if (Number(request.headers.get("content-length")) > maxBytes) return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
   const decoder = new TextDecoder();
@@ -45,7 +79,7 @@ export async function body(request: Request, json = false) {
     const { done, value } = await reader.read();
     if (done) return raw + decoder.decode();
     size += value.byteLength;
-    if (size > 16384) {
+    if (size > maxBytes) {
       await reader.cancel();
       return null;
     }

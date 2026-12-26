@@ -274,3 +274,76 @@ test("公開デモ動画は 200・206 Range の両方で 1 日キャッシュを
   assert.equal(notFound.status, 404);
   assert.equal(notFound.headers.get("cache-control"), null);
 });
+
+test("RFC 3986 の非予約文字パーセントエンコードでも AUTH_LIMIT・Permissions-Policy が適用される", async () => {
+  const hits: string[] = [];
+  const track = (name: string) => ({
+    async limit({ key }: { key: string }) {
+      hits.push(`${name}:${key}`);
+      return { success: true };
+    },
+  });
+  const env = {
+    TAKA_STAGE: "prd",
+    AUTH_LIMIT: track("AUTH"),
+    MCP_LIMIT: track("MCP"),
+    WEB_LIMIT: track("WEB"),
+  };
+  for (const [encoded, method, expectedBucket] of [
+    ["/%6fauth/register", "POST", "AUTH"],
+    ["/%6fauth/authorize", "GET", "AUTH"],
+    ["/%61pi/auth/sign-in/email", "POST", "AUTH"],
+    ["/%6dcp", "POST", "MCP"],
+  ] as const) {
+    hits.length = 0;
+    const res = await handleWebRequest(request(encoded, "192.0.2.9", method), env, next);
+    assert.equal(res.status, 200, encoded);
+    assert.deepEqual(hits, [`${expectedBucket}:192.0.2.9`], encoded);
+  }
+  const appRes = await handleWebRequest(request("/%61pp", "192.0.2.9", "GET"), env, next);
+  assert.equal(
+    appRes.headers.get("permissions-policy"),
+    "camera=(), microphone=(self), geolocation=()",
+  );
+});
+
+test("内部 Cron・Webhook の POST も未設定ステージを 503 で拒否し、エッジのセキュリティヘッダーと dev の noindex を付与する", async () => {
+  for (const internal of [
+    "/api/internal/schedules",
+    "/api/internal/notifications",
+    "/api/internal/attachments",
+    "/api/internal/billing",
+    "/api/billing/webhook",
+  ]) {
+    let called = false;
+    const noStage = await handleWebRequest(
+      request(internal, "", "POST"),
+      {},
+      async () => {
+        called = true;
+        return new Response("ok");
+      },
+    );
+    assert.equal(noStage.status, 503, internal);
+    assert.equal(called, false, internal);
+
+    const devRes = await handleWebRequest(
+      request(internal, "", "POST"),
+      { TAKA_STAGE: "dev" },
+      async () => new Response("ok"),
+    );
+    assert.equal(devRes.status, 200, internal);
+    assert.equal(devRes.headers.get("x-robots-tag"), "noindex, nofollow", internal);
+    assert.equal(devRes.headers.get("x-content-type-options"), "nosniff", internal);
+    assert.equal(devRes.headers.get("strict-transport-security"), "max-age=31536000", internal);
+
+    const prdErr = await handleWebRequest(
+      request(internal, "", "POST"),
+      { TAKA_STAGE: "prd" },
+      async () => new Response("err", { status: 500 }),
+    );
+    assert.equal(prdErr.status, 500, internal);
+    assert.equal(prdErr.headers.get("x-robots-tag"), "noindex, nofollow", internal);
+  }
+});
+

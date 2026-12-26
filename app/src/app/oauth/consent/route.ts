@@ -17,7 +17,9 @@ export async function POST(request: Request) {
   if (request.headers.get("origin") !== issuer()) return invalid();
   const session = await getSession();
   if (!session) return invalid("login_required");
-  const p = new URLSearchParams((await body(request)) ?? "");
+  const raw = await body(request, false, 40960);
+  if (raw === null) return invalid();
+  const p = new URLSearchParams(raw);
   const query = p.get("query") ?? "",
     time = p.get("time") ?? "",
     decision = p.get("decision");
@@ -38,24 +40,25 @@ export async function POST(request: Request) {
     const db = getTaskDatabase();
     if (!(await accepted(db, { userId: session.user.id })))
       return consentRequired();
-    const owner = await resolveActor(db, null, async () => session.user.id);
+    let owner;
     let id = p.get("agent");
-    if (id === "new") {
-      try {
+    try {
+      owner = await resolveActor(db, null, async () => session.user.id);
+      if (id === "new") {
         const created = await manage(db, owner, ["agents"], "POST", {
           name: intent.clientName.trim().slice(0, 48),
         });
         if (!("id" in created)) return invalid();
         id = created.id;
-      } catch (error) {
-        if (error instanceof TaskError) {
-          return Response.json(
-            { error: error.message },
-            { status: error.status, headers: { "Cache-Control": "no-store" } },
-          );
-        }
-        throw error;
       }
+    } catch (error) {
+      if (error instanceof TaskError) {
+        return Response.json(
+          { error: error.message },
+          { status: error.status, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      throw error;
     }
     if (!id) return invalid();
     const code = await issueCode(db, owner.boardId, id, intent);
