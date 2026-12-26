@@ -1,0 +1,26 @@
+export default {
+  files: {
+    "liveGateway": "src/server/live/gateway.ts",
+    "liveProbe": "src/server/live/probe.ts",
+    "liveProtocol": "src/server/live/protocol.ts",
+  },
+  cases: [
+    ["liveProtocol", "if (sampleRate !== LIVE_INPUT_SAMPLE_RATE) {", "if (false) {"],
+    ["liveProtocol", "audio: {\n        mimeType: `audio/pcm;rate=${sampleRate}`,", "mediaChunks: {\n        mimeType: `audio/pcm;rate=${sampleRate}`,"],
+    ["liveProtocol", "if (options.voiceName && options.modalities.includes(\"AUDIO\")) {", "if (false) {"],
+    ["liveProtocol", "if (p.thought) continue;", "if (false) continue;"],
+    ["liveProtocol", "return Buffer.byteLength(raw, \"utf8\") <= maxBytes ? raw : undefined;", "return raw;"],
+    ["liveProtocol", "if (raw.size > maxBytes) return undefined;", "if (false) return undefined;"],
+    ["liveGateway", "if (stage !== \"dev\" && stage !== \"prd\") return undefined;", "if (false) return undefined;"],
+    ["liveGateway", "return `${liveGatewayEndpoint(config)}?api_key=${encodeURIComponent(config.geminiApiKey)}`;", "return liveGatewayEndpoint(config);"],
+    ["liveGateway", "\"cf-aig-collect-log\": \"false\",", "\"cf-aig-collect-log\": \"true\","],
+    ["liveGateway", "\"cf-aig-collect-log-payload\": \"false\",", "\"cf-aig-collect-log-payload\": \"true\","],
+    ["liveGateway", "if (response.status !== 101 || !response.webSocket) {", "if (!response.webSocket) {"],
+    ["liveGateway", "response.webSocket.binaryType = \"arraybuffer\";", "response.webSocket.binaryType = \"blob\";"],
+    ["liveGateway", "if (parsed.kind === \"error\") {", "if (false) {"],
+    ["liveGateway", "modalities: [\"AUDIO\"],", "modalities: [\"TEXT\"],"],
+    ["liveProbe", "Math.abs(Date.now() - time) > 60_000 ||", "false ||"],
+    ["liveProbe", "if (result.status === \"not_configured\") return reply(503);", "if (false) return reply(503);"],
+    ["liveProbe", "\"X-Taka-Live-Stage\": result.stage,", "\"X-Taka-Live-Stage\": \"unknown\","],
+  ],
+};
