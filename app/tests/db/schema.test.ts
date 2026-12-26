@@ -124,6 +124,9 @@ test("D1 の初期担当は作成時刻を使い、過去の割り振り時刻�
            ('stopped','b','中止','',1,'a','a',1,2)`);
   const before = Date.now();
   await migrate(binding, 42, Infinity);
+  // These agents predate the per-agent permission. No other existing permission grants it.
+  assert.equal(await binding.prepare("SELECT sum(assign_schedule_steps) AS n FROM agent").first("n"), 0);
+  await assert.rejects(exec("UPDATE agent SET assign_schedule_steps = 2 WHERE id = 'a'"));
   const stamp = await binding.prepare("SELECT assigned_at FROM task WHERE id='changed'").first<number>("assigned_at");
   assert.ok(stamp && stamp >= before && stamp <= Date.now());
   const store = createAppDatabase(binding);

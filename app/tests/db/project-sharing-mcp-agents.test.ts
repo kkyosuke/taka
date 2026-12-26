@@ -707,6 +707,12 @@ test("Step 5: 編集者 AI の共有タスク実行・添付・提案・定期�
   );
   assert.equal((sched as { sharedProject?: boolean }).sharedProject, true);
   assert.equal(sched.assigneeAgentId, bobProxyId);
+  // An editor cannot delegate the owner's agents using a grant on the editor's own board.
+  await manage(db, userEditor, ["agents", aiEditor.agentId], "PATCH", { assignScheduleSteps: true });
+  await assert.rejects(saveSchedule(db, aiEditor, {
+    schedule_id: sched.id, version: sched.version,
+    workflow: { overlap: "parallel", depends_on: [], steps: ["確認"], step_agent_ids: [aiOwner.agentId] },
+  }, new Date(now.getTime() + 1000)), { status: 403 });
   // Moving shared schedule out of shared project is rejected (403)
   await assert.rejects(
     () =>

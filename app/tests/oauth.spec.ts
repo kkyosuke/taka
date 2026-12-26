@@ -167,6 +167,22 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   expect(pending.structuredContent).toEqual({
     actions: [], nextOffset: null, agent_inbox: { has_pending_replies: false, has_pending_actions: false },
   });
+  const muse = await registerAgent(page, "ミューゼ");
+  const steps = page.getByRole("switch", { name: /子タスクの担当変更を許可/ });
+  const status = page.locator("#schedule-steps-permission-status");
+  const workflow = { overlap: "serial", depends_on: [], steps: ["検算"], step_agent_ids: [muse.id] };
+  const createSchedule = () => client.callTool({ name: "create_schedule", arguments: {
+    title: "日次チェック", brief: { goal: "売上の確認", work: "検算する", done: "結果を共有" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 9, minute: 0 }, workflow,
+  } });
+  expect((await createSchedule()).isError).toBe(true);
+  await steps.check();
+  await expect(status).toHaveText("許可しました。");
+  expect((await createSchedule()).structuredContent).toMatchObject({ assigneeAgentId: agent.id, workflow });
+  await steps.uncheck();
+  await expect(status).toHaveText("許可を取り消しました。");
+  expect((await client.callTool({ name: "list_schedules", arguments: {} })).structuredContent)
+    .not.toHaveProperty("stepAgentCandidates");
   await client.close();
   await page.goto("/app#mcp/" + agent.id);
   page.once("dialog", (d) => d.accept());

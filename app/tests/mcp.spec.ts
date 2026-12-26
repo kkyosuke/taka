@@ -608,3 +608,83 @@ test("MCP の共通件数と対応待ちの順序が一致し、報告・引き�
     await client.close();
   }
 });
+
+test.describe("定期予定の子タスクの担当権限", () => {
+  test.use({ hasTouch: true });
+  test("所有者が許可したCodexはMCPでミューゼに検算だけを割り当てられる", async ({ page, baseURL }) => {
+    await loginByAPI(page.request, "schedule-step-permission@example.test");
+    const codex = await registerAgent(page, "Codex");
+    const muse = await registerAgent(page, "ミューゼ");
+    const url = new URL("/mcp", baseURL);
+    const client = new Client({ name: "schedule-steps", version: "1" });
+    const authorization = "Bearer " + codex.token;
+    const settings = "/app#mcp/" + codex.id;
+    const permission = "/api/tasks/agents/" + codex.id;
+    const toggle = page.getByRole("switch", { name: /子タスクの担当変更を許可/ });
+    const status = page.locator("#schedule-steps-permission-status");
+    try {
+      await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization } } }));
+      const tools = (await client.listTools()).tools;
+      for (const name of ["create_schedule", "update_schedule"]) {
+        const schema = tools.find(tool => tool.name === name)!.inputSchema;
+        expect(schema).toHaveProperty("properties.workflow.properties.step_agent_ids");
+      }
+      const workflow = { overlap: "serial", depends_on: [], steps: ["集計", "検算"] };
+      const plan = await call(client, "create_schedule", {
+        title: "日次集計", brief: { goal: "売上の確認", work: "集計して検算", done: "結果を共有" },
+        time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 9, minute: 0 }, workflow,
+      });
+      const delegated = { ...workflow, step_agent_ids: [null, muse.id] };
+      const edit = { schedule_id: plan.id, version: plan.version, workflow: delegated };
+      expect(await call(client, "list_schedules")).not.toHaveProperty("stepAgentCandidates");
+      const blocked = await client.callTool({ name: "update_schedule", arguments: edit });
+      expect(blocked.isError).toBe(true);
+      expect(JSON.stringify(blocked.content)).toContain("子タスクの担当変更を許可");
+      expect((await page.request.patch(permission, { headers: { authorization }, data: { assignScheduleSteps: true } })).status()).toBe(403);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(settings);
+      await expect(toggle).not.toBeChecked();
+      await page.route("**" + permission, route => route.fulfill({ status: 503 }), { times: 1 });
+      await toggle.tap();
+      await expect(status).toContainText("保存を確認できませんでした");
+      await expect(toggle).not.toBeChecked();
+      await toggle.tap();
+      await expect(status).toHaveText("許可しました。");
+      await page.reload();
+      await expect(toggle).toBeChecked();
+      await expect(page.getByRole("switch", { name: /受付依頼の振り分けを許可/ })).not.toBeChecked();
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const group = page.getByRole("group", { name: "このAIの権限" });
+        await group.scrollIntoViewIfNeeded();
+        if (process.env.TAKA_SCREENSHOTS) {
+          await group.screenshot({ path: process.env.TAKA_SCREENSHOTS + "/schedule-steps-" + width + ".png", animations: "disabled" });
+        }
+      }
+      const list = await call(client, "list_schedules");
+      expect(list.stepAgentCandidates).toEqual([{ id: muse.id, name: "ミューゼ" }]);
+      const saved = await call(client, "update_schedule", edit);
+      expect(saved).toMatchObject({ assigneeAgentId: codex.id, workflow: delegated });
+      await page.goto("/app#schedules/plan/" + plan.id);
+      // The MCP client changed the plan outside the page. Returning to the board refreshes its snapshot.
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.locator("#plans .step-agent")).toHaveText("担当 · ミューゼ");
+      if (process.env.TAKA_SCREENSHOTS) {
+        await page.locator("#plans .plan-flow").screenshot({
+          path: process.env.TAKA_SCREENSHOTS + "/assigned-steps.png", animations: "disabled",
+        });
+      }
+      await page.goto(settings);
+      await toggle.press("Space");
+      await expect(status).toHaveText("許可を取り消しました。");
+      const after = await call(client, "list_schedules");
+      expect(after).not.toHaveProperty("stepAgentCandidates");
+      expect((await client.callTool({ name: "update_schedule", arguments: { ...edit, version: saved.version, workflow } })).isError).toBe(true);
+      expect(await call(client, "update_schedule", { schedule_id: plan.id, version: saved.version, enabled: false }))
+        .toMatchObject({ enabled: false, workflow: delegated });
+    } finally {
+      await client.close();
+    }
+  });
+});

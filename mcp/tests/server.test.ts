@@ -445,6 +445,20 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     (await call("create_schedule", create)).structuredContent,
     { ...create, ...emptyInbox },
   );
+  const candidates = [{ id: "muse", name: "ミューゼ" }];
+  const allowed = { ...tasks, scheduleStepCandidates: async () => candidates };
+  assert.deepEqual((await call("list_schedules", {}, allowed)).structuredContent.stepAgentCandidates, candidates);
+  const workflow = { overlap: "serial", steps: ["集計", "検算"], depends_on: [], step_agent_ids: [null, "muse"] };
+  const change = { schedule_id: "s", version: 12, workflow };
+  assert.deepEqual((await call("create_schedule", { ...create, workflow })).structuredContent.workflow, workflow);
+  assert.deepEqual((await call("update_schedule", change)).structuredContent.workflow, workflow);
+  assert.equal((await call("update_schedule", { ...change, workflow: { ...workflow, step_agent_ids: ["muse"] } })).isError, true);
+  const denied = await call("update_schedule", change, {
+    ...tasks, saveSchedule: async () => { throw new Error("private"); }, errorStatus: () => 403,
+  });
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /子タスクの担当変更を許可/);
+  assert.doesNotMatch(denied.content[0].text, /private/);
   const { brief, ...withoutBrief } = create;
   for (const invalid of [withoutBrief, { ...withoutBrief, description: "自由文" },
     { ...create, brief: { ...brief, goal: " " } },

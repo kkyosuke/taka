@@ -816,6 +816,7 @@ export async function ensureProxyAgent(
           lastPatrolAt: sql<Date | null>`NULL`.as("last_patrol_at"),
           manageInstructions: sql<boolean>`0`.as("manage_instructions"),
           routeIntake: sql<boolean>`0`.as("route_intake"),
+          assignScheduleSteps: sql<boolean>`0`.as("assign_schedule_steps"),
           manageProjects: sql<boolean>`0`.as("manage_projects"),
           iconPreset: agent.iconPreset,
           sourceAgentId: agent.id,

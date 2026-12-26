@@ -61,6 +61,7 @@ export const agent = sqliteTable(
     lastPatrolAt: integer("last_patrol_at", {mode:"timestamp_ms"}),
     manageInstructions: integer("manage_instructions", { mode: "boolean" }).notNull().default(false),
     routeIntake: integer("route_intake", { mode: "boolean" }).notNull().default(false),
+    assignScheduleSteps: integer("assign_schedule_steps", { mode: "boolean" }).notNull().default(false),
     manageProjects: integer("manage_projects", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -72,6 +73,7 @@ export const agent = sqliteTable(
     proxyUserId: text("proxy_user_id").references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [
+    check("agent_assign_schedule_steps", sql`${t.assignScheduleSteps} IN (0, 1)`),
     uniqueIndex("agent_board_id_uidx").on(t.boardId, t.id),
     uniqueIndex("agent_proxy_uidx")
       .on(t.boardId, t.sourceAgentId, t.proxyProjectId)

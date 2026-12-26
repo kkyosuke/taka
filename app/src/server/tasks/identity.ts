@@ -283,11 +283,11 @@ async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id
       canDelete,
     )),
     db.update(agent).set({
-      disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false,
+      disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false, assignScheduleSteps: false,
     }).where(and(
       eq(agent.sourceAgentId, id), isNull(agent.disabledAt), canDelete,
     )),
-    db.update(agent).set({ disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false })
+    db.update(agent).set({ disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false, assignScheduleSteps: false })
       .where(eligible).returning({ id: agent.id }),
   ]);
   if (!deleted) {
@@ -333,6 +333,7 @@ export async function manage(
               lastPatrolAt: sql`NULL`.as("last_patrol_at"),
               manageInstructions: sql<boolean>`0`.as("manage_instructions"),
               routeIntake: sql<boolean>`0`.as("route_intake"),
+              assignScheduleSteps: sql<boolean>`0`.as("assign_schedule_steps"),
               manageProjects: sql<boolean>`0`.as("manage_projects"),
               iconPreset: sql<AgentIconPresetId | null>`${iconPreset}`.as("icon_preset"),
               sourceAgentId: sql<string | null>`NULL`.as("source_agent_id"),
@@ -360,14 +361,10 @@ export async function manage(
       return deleteAgent(db, boardId, actor.userId, id);
     }
     if (path.length === 2 && method === "PATCH") {
-      fields(input, "manageProjects", "manageInstructions", "routeIntake", "iconPreset");
-      const changes: {
-        manageProjects?: boolean;
-        manageInstructions?: boolean;
-        routeIntake?: boolean;
-        iconPreset?: AgentIconPresetId | null;
-      } = {};
-      for (const key of ["manageProjects", "manageInstructions", "routeIntake"] as const) {
+      const permissions = ["manageProjects", "manageInstructions", "routeIntake", "assignScheduleSteps"] as const;
+      fields(input, ...permissions, "iconPreset");
+      const changes: Partial<Pick<typeof agent.$inferInsert, typeof permissions[number] | "iconPreset">> = {};
+      for (const key of permissions) {
         if (!Object.hasOwn(input, key)) continue;
         const enabled = input[key];
         if (typeof enabled !== "boolean") bad();
@@ -387,6 +384,7 @@ export async function manage(
           manageProjects: agent.manageProjects,
           manageInstructions: agent.manageInstructions,
           routeIntake: agent.routeIntake,
+          assignScheduleSteps: agent.assignScheduleSteps,
           iconPreset: agent.iconPreset,
         });
       const [updated] = "iconPreset" in changes
@@ -409,6 +407,7 @@ export async function manage(
         ...("manageProjects" in changes ? { manageProjects: updated.manageProjects } : {}),
         ...("manageInstructions" in changes ? { manageInstructions: updated.manageInstructions } : {}),
         ...("routeIntake" in changes ? { routeIntake: updated.routeIntake } : {}),
+        ...("assignScheduleSteps" in changes ? { assignScheduleSteps: updated.assignScheduleSteps } : {}),
         ...("iconPreset" in changes ? { iconPreset: updated.iconPreset } : {}),
       };
     }

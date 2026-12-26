@@ -1215,6 +1215,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       manageProjects: agent.manageProjects,
       manageInstructions: agent.manageInstructions,
       routeIntake: agent.routeIntake,
+      assignScheduleSteps: agent.assignScheduleSteps,
       lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: sql`${mcpGrant.expiresAt}`.mapWith(mcpGrant.expiresAt).as("oauth_expires_at"),

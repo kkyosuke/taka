@@ -558,6 +558,9 @@ const preferences = (() => {
           <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
             <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
           <p class="s-note" id="intake-permission-status" role="status"></p>
+          <label class="s-line"><div><strong>子タスクの担当変更を許可</strong><small>担当する定期予定で、同じボードの他のAIに子タスクを割り当てられます。</small></div>
+            <input type="checkbox" role="switch" data-schedule-steps-permission="${agent.id}" ${agent.assignScheduleSteps ? "checked" : ""}></label>
+          <p class="s-note" id="schedule-steps-permission-status" role="status"></p>
         </div>
         <h3>API キー</h3>
         <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
@@ -1242,6 +1245,7 @@ const preferences = (() => {
       ["projectsPermission", "manageProjects", "#project-permission-status"],
       ["instructionsPermission", "manageInstructions", "#instructions-permission-status"],
       ["intakePermission", "routeIntake", "#intake-permission-status"],
+      ["scheduleStepsPermission", "assignScheduleSteps", "#schedule-steps-permission-status"],
     ].find(([name]) => input.dataset?.[name]);
     if (permission) {
       const [name, key, selector] = permission;

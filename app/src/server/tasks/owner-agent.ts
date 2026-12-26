@@ -22,6 +22,7 @@ export async function ensureOwnerAgent(db: TaskDatabase, boardId: string) {
       manageProjects: false,
       manageInstructions: false,
       routeIntake: false,
+      assignScheduleSteps: false,
     })
     .onConflictDoNothing({ target: agent.id });
   return id;

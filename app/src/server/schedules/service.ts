@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, gt, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -11,7 +11,7 @@ import {
   type ScheduleChange,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
-import type { TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
@@ -256,6 +256,26 @@ export function summarizeScheduleRows(
       summary(h, now, ownBoardId, sharedRoles, currentUserId, assignedUserNames, sharedOwnerNames),
     );
 }
+function stepAgentScope(boardId: string) {
+  return and(eq(agent.boardId, boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId));
+}
+
+function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
+  return db.select({ id: agent.id }).from(agent).where(and(
+    activeAgentOnBoard(boardId, agentId), eq(agent.assignScheduleSteps, true),
+  ));
+}
+
+// The caller is itself a native agent, so an empty query means no permission.
+// Exclude it from the public list: null already means inherit the parent.
+export async function listScheduleStepCandidates(db: TaskDatabase, actor: Actor) {
+  if (!actor.agentId) forbidden();
+  const rows = await db.select({ id: agent.id, name: agent.name }).from(agent)
+    .where(and(stepAgentScope(actor.boardId), exists(stepPermission(db, actor.boardId, actor.agentId))))
+    .orderBy(asc(agent.name), asc(agent.id));
+  return rows.length ? rows.filter(row => row.id !== actor.agentId) : undefined;
+}
+
 export async function listSchedules(
   db: TaskDatabase,
   actor: Actor,
@@ -679,16 +699,21 @@ export async function saveSchedule(
   const effectiveWorkflow = input.workflow ?? prior?.workflow ?? null;
   if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)
     bad("自分担当の定期タスクでは子タスクの実行順は設定できません。");
+  let delegationGuard: SQL | undefined;
   let stepGuard: SQL | undefined;
   if (input.workflow) {
     const ids = [...new Set(input.workflow.step_agent_ids?.filter((id): id is string => id !== null))];
-    // Only a human editor can delegate work to other agents. An agent can still
-    // change timing, but cannot replace a delegated workflow via an old client.
+    // Replacing the entire workflow can also remove an existing delegation.
+    // Timing-only updates omit workflow and preserve the stored assignments.
     if (effectiveAgentId && (ids.some(id => id !== effectiveAgentId) ||
-      prior?.workflow?.step_agent_ids?.some(id => id && id !== effectiveAgentId))) forbidden();
+      prior?.workflow?.step_agent_ids?.some(id => id && id !== effectiveAgentId))) {
+      const permission = stepPermission(db, boardId, effectiveAgentId);
+      if (!(await permission).length) forbidden();
+      delegationGuard = exists(permission);
+    }
     if (ids.length) {
       const eligible = db.select({ id: agent.id }).from(agent).where(and(
-        eq(agent.boardId, boardId), inArray(agent.id, ids), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
+        stepAgentScope(boardId), inArray(agent.id, ids),
       ));
       const active = await eligible;
       stepGuard = sql`(SELECT count(*) FROM (${eligible})) = ${ids.length}`;
@@ -761,7 +786,7 @@ export async function saveSchedule(
       : override?.assigneeKind === "agent" && override.agentGuardSql
         ? override.agentGuardSql
         : undefined;
-  const writeGuard = and(sharedGuard, assigneeGuard, stepGuard);
+  const writeGuard = and(sharedGuard, assigneeGuard, delegationGuard, stepGuard);
   // Recheck the version (and live shared edit role / assignable member / proxy agent) inside the batch.
   // On mismatch the append-only trigger or NOT NULL constraint rolls back the revision and all its children.
   const append = db.insert(scheduleRevision).values({

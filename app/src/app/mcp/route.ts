@@ -12,7 +12,7 @@ import { consentRequired } from "@/server/legal";
 import { authenticateOAuth } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
 import { deferWork, report } from "@/lib/operations";
-import { listSchedules, saveSchedule } from "@/server/schedules/service";
+import { listSchedules, listScheduleStepCandidates, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { authenticateBearer } from "@/server/tasks/identity";
@@ -86,6 +86,7 @@ async function respond(request: Request) {
       },
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),
+      scheduleStepCandidates: () => listScheduleStepCandidates(db, actor),
       saveSchedule: (change) => saveSchedule(db, actor, change),
       getInstructions: scope => getInstructions(db, actor, scope),
       updateInstructionsBatch: change => updateInstructionsBatch(db, actor, change),
