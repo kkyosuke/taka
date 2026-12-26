@@ -41,8 +41,15 @@ const preferences = (() => {
     clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
     mail: "M3 5h18v14H3zM3 6l9 7 9-7",
     share: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
+    todo: "M4 13V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6l-4 6H8zM4 13h5l1.5 2.5h3L15 13h5",
+    routing: "M3 12h5a4 4 0 0 0 4-4V5h8m-3-3 3 3-3 3M8 12a4 4 0 0 1 4 4v3h8m-3-3 3 3-3 3",
+    schedule: "M21 10A9 9 0 0 0 4 8l-1 2m0-6v6h6M3 14a9 9 0 0 0 17 2l1-2m0 6v-6h-6M12 8v4l3 1",
+    alert: "M12 9v4m0 4h.01M10.3 3.8L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z",
+    megaphone: "M3 11v2a1 1 0 0 0 1 1h2l4 5V5L6 10H4a1 1 0 0 0-1 1Zm12-3.5a5 5 0 0 1 0 9M18 5a8.5 8.5 0 0 1 0 14",
   };
   const glyph = (name) => icon(paths[name]);
+  const menuTile = (name, tone = name) =>
+    `<span class="menu-icon-tile" data-menu-tone="${tone}" aria-hidden="true">${glyph(name)}</span>`;
   const palette = [
     ["#205bda", "青"],
     ["#8354d6", "紫"],
@@ -276,7 +283,7 @@ const preferences = (() => {
     return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
   }
   function agentsView(expanded = new Set()) {
-    const guide = live ? `<a class="s-line s-guide-link" href="/#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "";
+    const guide = live ? `<a class="s-line s-guide-link" href="/#plugins">${menuTile("integrations")}<strong>プラグインの接続ガイド</strong>${arrow}</a>` : "";
     return (
       listHeading("agent", "エージェント", agents.length,
         live ? `直近5分に通信あり ${agents.filter(a => a.recentlyActive).length}件 · 日本時間`
@@ -435,17 +442,20 @@ const preferences = (() => {
     const pname = escape(p.name);
     return `<div class="project-pref-controls" data-project-pref-group="${pid}">
       <label class="project-pref-row" data-disabled="${viewerOnly}">
-        <span>Todo に表示${viewerOnly ? "<small>閲覧者は変更できません</small>" : "<small>質問カード・提案・お知らせを Todo に表示</small>"}</span>
+        ${menuTile("todo")}
+        <span class="project-pref-copy">Todo に表示${viewerOnly ? "<small>閲覧者は変更できません</small>" : "<small>質問カード・提案・お知らせを Todo に表示</small>"}</span>
         <input type="checkbox" role="switch" aria-label="${pname}のTodo に表示"
           data-project-pref="showInTodo" data-project-id="${pid}" ${showChecked ? "checked" : ""} ${viewerOnly ? "disabled" : ""}>
       </label>
       <label class="project-pref-row">
-        <span>メール通知<small>このプロジェクトのメール通知を受け取る</small></span>
+        ${menuTile("mail")}
+        <span class="project-pref-copy">メール通知<small>このプロジェクトのメール通知を受け取る</small></span>
         <input type="checkbox" role="switch" aria-label="${pname}のメール通知"
           data-project-pref="emailEnabled" data-project-id="${pid}" ${emailChecked ? "checked" : ""}>
       </label>
       <label class="project-pref-row">
-        <span>プッシュ通知<small>このプロジェクトの端末通知を受け取る</small></span>
+        ${menuTile("notifications")}
+        <span class="project-pref-copy">プッシュ通知<small>このプロジェクトの端末通知を受け取る</small></span>
         <input type="checkbox" role="switch" aria-label="${pname}のプッシュ通知"
           data-project-pref="pushEnabled" data-project-id="${pid}" ${pushChecked ? "checked" : ""}>
       </label>
@@ -493,20 +503,28 @@ const preferences = (() => {
       ${live ? `<section id="project-notification-preferences" class="project-prefs-section" aria-labelledby="project-prefs-heading" hidden></section>` : ""}
     </div>`;
   }
+  const topicIcons = {
+    question: ["question", "question"],
+    completion: ["check", "check"],
+    schedule_start: ["schedule", "schedule"],
+    schedule_overdue: ["alert", "alert"],
+    announcement: ["megaphone", "notifications"],
+  };
   function channelTable(choices) {
     const columns = Object.entries(channels);
     return `<table class="channel-table" aria-labelledby="channels-heading">
-      <thead><tr><th scope="col">通知の種類</th>${columns.map(([, title]) =>
-        `<th scope="col">${title}</th>`).join("")}</tr></thead>
-      <tbody>${alerts.map(([topic, title, sub]) =>
-        `<tr><th scope="row">${title}<small>${sub}</small></th>${columns.map(([key, label]) =>
+      <thead><tr><th scope="col">通知の種類</th>${columns.map(([key, title]) =>
+        `<th scope="col"><span class="channel-th-label">${glyph(key === "push" ? "notifications" : "mail")}<span>${title}</span></span></th>`).join("")}</tr></thead>
+      <tbody>${alerts.map(([topic, title, sub]) => {
+        const [iconName, tone] = topicIcons[topic] || ["notifications", "notifications"];
+        return `<tr><th scope="row"><span class="notice-topic-head">${menuTile(iconName, tone)}<span class="notice-topic-copy">${title}<small>${sub}</small></span></span></th>${columns.map(([key, label]) =>
           `<td data-slot="${key}-${topic}"><label class="topic-choice">
-            <span>${title}${topic === "schedule_overdue" ? `<small>${sub}</small>` : ""}</span>
+            <span class="topic-choice-label">${menuTile(iconName, tone)}<span class="topic-choice-copy">${title}${topic === "schedule_overdue" ? `<small>${sub}</small>` : ""}</span></span>
             <input type="checkbox" role="switch" aria-label="${title}の${label}通知"
               data-notice="${topic}" data-channel="${key}" ${choices[key][topic] ? "checked" : ""}>
           </label></td>`,
-        ).join("")}</tr>`,
-      ).join("")}</tbody>
+        ).join("")}</tr>`;
+      }).join("")}</tbody>
     </table>
     ${channelGroup("email", choices.emailEnabled)}
     <p class="s-note" id="notice-status" role="status">${live ? "変更は自動で保存されます。" : "デモでは通知は送信されません。"}</p>`;
@@ -570,16 +588,16 @@ const preferences = (() => {
         <p id="oauth-status" role="status"></p>
         <div class="mcp-permissions" role="group" aria-labelledby="mcp-permissions-title">
           <h3 id="mcp-permissions-title">このAIの権限</h3>
-          <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
+          <label class="s-line">${menuTile("projects")}<div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
             <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
           <p class="s-note" id="project-permission-status" role="status"></p>
-          <label class="s-line"><div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
+          <label class="s-line">${menuTile("instructions")}<div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
             <input type="checkbox" role="switch" data-instructions-permission="${agent.id}" ${agent.manageInstructions ? "checked" : ""}></label>
           <p class="s-note" id="instructions-permission-status" role="status"></p>
-          <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
+          <label class="s-line">${menuTile("routing")}<div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
             <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
           <p class="s-note" id="intake-permission-status" role="status"></p>
-          <label class="s-line"><div><strong>子タスクの担当変更を許可</strong><small>担当する定期予定で、同じボードの他のAIに子タスクを割り当てられます。</small></div>
+          <label class="s-line">${menuTile("schedule")}<div><strong>子タスクの担当変更を許可</strong><small>担当する定期予定で、同じボードの他のAIに子タスクを割り当てられます。</small></div>
             <input type="checkbox" role="switch" data-schedule-steps-permission="${agent.id}" ${agent.assignScheduleSteps ? "checked" : ""}></label>
           <p class="s-note" id="schedule-steps-permission-status" role="status"></p>
         </div>
@@ -827,7 +845,7 @@ const preferences = (() => {
         <p class="channel-guide">このプロジェクトの Todo 表示とメール・プッシュ通知の受信を切り替えられます。変更は自動で保存されます。</p>
         <div class="project-pref-card project-detail-notify-card">${projectPrefControlsHtml(project)}</div>
         <p class="s-note" id="project-pref-status" role="status"></p>
-        <a class="s-line s-guide-link project-global-notices-link" href="#notifications"><strong>全体の通知チャンネル設定を開く</strong>${arrow}</a>
+        <a class="s-line s-guide-link project-global-notices-link" href="#notifications">${menuTile("notifications")}<strong>全体の通知チャンネル設定を開く</strong>${arrow}</a>
       </div>` : ""}
     </div>`;
   }
@@ -1738,11 +1756,11 @@ const preferences = (() => {
             <button type="button" role="tab" id="share-tab-email" aria-controls="share-panel-email"
               aria-selected="${currentTab === "email" ? "true" : "false"}"
               tabindex="${currentTab === "email" ? "0" : "-1"}"
-              data-share-tab="email">メールで招待</button>
+              data-share-tab="email">${glyph("mail")}<span>メールで招待</span></button>
             <button type="button" role="tab" id="share-tab-link" aria-controls="share-panel-link"
               aria-selected="${currentTab === "link" ? "true" : "false"}"
               tabindex="${currentTab === "link" ? "0" : "-1"}"
-              data-share-tab="link">招待リンクを発行</button>
+              data-share-tab="link">${glyph("integrations")}<span>招待リンクを発行</span></button>
           </div>
           <div id="share-panel-email" class="s-share-tabpanel" role="tabpanel" aria-labelledby="share-tab-email" ${currentTab === "email" ? "" : "hidden"}>
             <form class="s-share-form" data-share-email-form>

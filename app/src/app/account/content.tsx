@@ -47,7 +47,7 @@ function Group({
 }) {
   if (compact)
     return (
-      <details className="account-group">
+      <details className="account-group" data-account-icon={icon}>
         <summary>
           <SymbolIcon icon={icon} />
           <span>{title}</span>
@@ -160,7 +160,7 @@ function BoardPlanSection({
 }) {
   if (compact) {
     return (
-      <a className="account-support account-plan-link" href="#plan">
+      <a className="account-support account-plan-link" data-account-icon="plan" href="#plan">
         <SymbolIcon icon="plan" />
         <span>ボードのプラン</span>
         <small>{planMenuValue(plan)}</small>
@@ -322,7 +322,10 @@ export default function AccountContent({
           >
             <h2 id="account-support-heading">サポート</h2>
             <a className="account-forward-link" href="/account/support">
-              <span>サポートに問い合わせ</span>
+              <span className="account-forward-copy">
+                <SymbolIcon icon="support" />
+                <span>サポートに問い合わせ</span>
+              </span>
               <SymbolIcon icon="arrow" />
             </a>
           </section>
@@ -444,12 +447,12 @@ export default function AccountContent({
       </Group>
       {compact ? (
         <>
-          <a className="account-support" href="#support">
+          <a className="account-support" data-account-icon="support" href="#support">
             <SymbolIcon icon="support" />
             サポートに問い合わせ
             <SymbolIcon icon="arrow" />
           </a>
-          <button className="account-exit" data-action="logout">
+          <button className="account-exit" data-account-icon="logout" data-action="logout">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
             </svg>

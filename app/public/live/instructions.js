@@ -145,9 +145,15 @@ function mountInstructions(host, projects) {
     { id: "confirm", label: "都度確認", description: "修正依頼から抽出した修正方針をお知らせに出し、承認するとAIが最新のルールへ反映します。" },
     { id: "auto", label: "自動反映", description: "修正依頼から抽出したルールを完了後に自動で反映し、お知らせで通知します。" },
   ];
+  const learningModeIcons = {
+    off: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20ZM5.6 5.6l12.8 12.8",
+    confirm: "M9 12l2 2 4-4M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z",
+    auto: "M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3zM5 19h14",
+  };
   for (const item of learningModeList) {
     const label = document.createElement("label");
     label.className = "rules-learning-option";
+    label.dataset.learningMode = item.id;
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "instruction-learning-mode";
@@ -156,7 +162,14 @@ function mountInstructions(host, projects) {
     const body = document.createElement("span");
     body.className = "rules-learning-option-body";
     const titleEl = document.createElement("strong");
-    titleEl.textContent = item.label;
+    titleEl.className = "rules-learning-option-title";
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "rules-learning-mode-icon";
+    iconSpan.setAttribute("aria-hidden", "true");
+    iconSpan.innerHTML = icon(learningModeIcons[item.id] || learningModeIcons.confirm);
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = item.label;
+    titleEl.append(iconSpan, labelSpan);
     const descEl = document.createElement("small");
     descEl.textContent = item.description;
     body.append(titleEl, descEl);

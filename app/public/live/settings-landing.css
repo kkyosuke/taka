@@ -158,23 +158,48 @@
   gap:12px;
   font-weight:650;
   width:100%;
+  border-radius:12px;
+  padding-inline:6px;
+  transition:background-color .15s ease;
+}
+#account-controls :is(.account-group:not(.profile-editor) > summary, .account-support):is(:hover,:focus-visible) {
+  background:color-mix(in srgb, var(--account-accent) 8%, transparent);
+}
+#account-controls .account-exit:is(:hover,:focus-visible) {
+  background:color-mix(in srgb, currentColor 8%, transparent);
 }
 #account-controls .account-group, #account-controls .account-support {
   border-bottom:1px solid var(--edge,var(--line));
 }
-#account-controls summary { padding:8px 0; }
+#account-controls summary { padding:8px 6px; }
 #account-controls summary > small { white-space:nowrap; }
 #account-controls summary > span { min-width:0; }
 #account-controls .account-fields :is(.error,.notice) { margin-top:8px; }
 #account-controls summary::-webkit-details-marker { display:none; }
 #account-controls :is(summary,.account-support) svg { color:var(--account-accent); }
+#account-controls :is(.account-group:not(.profile-editor) > summary, .account-support, .account-exit) > svg:first-child {
+  width:32px;
+  height:32px;
+  padding:6px;
+  flex:none;
+  border-radius:10px;
+  stroke-width:1.9;
+  color:var(--menu-icon, var(--account-accent));
+  background:color-mix(in srgb, currentColor 11%, transparent);
+}
+#account-controls [data-account-icon="plan"] { --menu-icon:#b57200; }
+#account-controls [data-account-icon="key"] { --menu-icon:#4f46e5; }
+#account-controls [data-account-icon="routing"] { --menu-icon:#0f766e; }
+#account-controls [data-account-icon="history"] { --menu-icon:#2461be; }
+#account-controls [data-account-icon="support"] { --menu-icon:#0284c7; }
+#account-controls [data-account-icon="logout"] { --menu-icon:#bc3929; }
 #account-controls :is(summary,.account-support) svg:last-child {
   color:var(--soft,var(--muted));
   width:16px;
 }
 #account-controls .account-support svg:last-child, #account-controls summary>small { margin-left:auto; }
 #account-controls .account-group:not(.profile-editor)[open] summary svg:last-child { transform:rotate(90deg); }
-#account-controls .profile-editor summary { min-height:86px; padding:12px 0; }
+#account-controls .profile-editor summary { min-height:86px; padding:12px 6px; }
 #account-controls .account-avatar {
   background:#0d4bca;
   color:white;
@@ -189,6 +214,19 @@
   margin-left:auto;
   width:21px;
   color:var(--account-accent);
+}
+.account-forward-copy {
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+}
+.account-forward-copy svg {
+  width:28px;
+  height:28px;
+  padding:5px;
+  border-radius:9px;
+  color:#0284c7;
+  background:color-mix(in srgb, currentColor 11%, transparent);
 }
 #account-controls small { display:block; color:var(--soft,var(--muted)); font-weight:400; font-size:13px; }
 #account-controls .account-fields { font-size:14px; padding:0 0 16px; line-height:1.7; }

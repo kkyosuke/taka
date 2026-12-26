@@ -858,7 +858,10 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask .hayate-ctx-picker-tabs { display:flex; gap:4px; }
 .hayate-ask .hayate-ctx-picker-tabs button {
   height:36px; min-width:0; padding:0 12px; border-radius:10px; font-size:13px; font-weight:700;
-  background:transparent; color:var(--soft,#516687); display:inline-flex; align-items:center;
+  background:transparent; color:var(--soft,#516687); display:inline-flex; align-items:center; gap:5px;
+}
+.hayate-ask .hayate-ctx-picker-tabs button svg {
+  width:15px; height:15px; flex:none;
 }
 .hayate-ask .hayate-ctx-picker-tabs button[aria-selected=true] {
   background:var(--header-shortcut-tint,#edf4ff); color:var(--accent,#194cc2);

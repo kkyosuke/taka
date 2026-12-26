@@ -692,8 +692,8 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
   picker.hidden = true;
   picker.innerHTML = `<div class="hayate-ctx-picker-head">
       <div class="hayate-ctx-picker-tabs" role="tablist" aria-label="コンテキストの種類">
-        <button type="button" role="tab" data-tab="task" aria-selected="true">タスク</button>
-        <button type="button" role="tab" data-tab="instruction" aria-selected="false">AIへの指示</button>
+        <button type="button" role="tab" data-tab="task" aria-selected="true">${hayateContextIcons.task}<span>タスク</span></button>
+        <button type="button" role="tab" data-tab="instruction" aria-selected="false">${hayateContextIcons.instruction}<span>AIへの指示</span></button>
       </div>
       <button type="button" class="hayate-ctx-picker-close" aria-label="閉じる">${hayateContextIcons.close}</button>
     </div>
