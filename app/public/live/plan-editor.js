@@ -35,7 +35,7 @@ const USER_ASSIGNEE_PREFIX = "__user__:";
 const isHumanScheduleAssignee = (val) =>
   val === OWNER_ASSIGNEE_VALUE || String(val || "").startsWith(USER_ASSIGNEE_PREFIX);
 
-function editPlan(plan, seedRule) {
+function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
   const data = liveBoard.overview();
   if (!data || plan?.canEdit === false) return;
   const editableProjects = data.projects.filter((p) => p.canEditTasks !== false);
@@ -62,7 +62,7 @@ function editPlan(plan, seedRule) {
             : OWNER_ASSIGNEE_VALUE
       : (plan.assigneeAgentId ?? plan.createdBy ?? "")
     : (data.agents[0]?.id ?? OWNER_ASSIGNEE_VALUE);
-  const initialProjectId = plan?.projectId ?? "";
+  const initialProjectId = plan?.projectId ?? projectId ?? "";
   const buildAssignees = (projId, preferredValue) => {
     const proj = editableProjects.find((p) => p.id === projId) ?? null;
     const boardAgents = liveBoard.availableAgents(proj?.id);
@@ -127,7 +127,7 @@ function editPlan(plan, seedRule) {
     ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>' : ""}
     <label>担当<select name="agentId" ${initialAssignees.allowBlank ? "" : "required"}>${options(initialAssignees.list, [initialAssignees.selected])}</select></label>
     <small class="plan-owner-hint" hidden>自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。</small>
-    <label>プロジェクト<select name="project">${lockedShared ? "" : '<option value="">タグなし</option>'}${options(projectList,[plan?.projectId])}</select></label>
+    <label>プロジェクト<select name="project">${lockedShared ? "" : '<option value="">タグなし</option>'}${options(projectList,[initialProjectId])}</select></label>
     <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekdays">平日・曜日指定</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
     <label>日にち<select name="monthDay">
@@ -359,6 +359,7 @@ function editPlan(plan, seedRule) {
       box.close();
       await liveBoard.syncAfterSave();
       window.takaScheduleCalendar?.refresh?.();
+      onSaved?.();
     } catch (error) {
       form.querySelector("p").textContent = error.message;
       button.disabled = false;

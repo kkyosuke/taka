@@ -1461,3 +1461,57 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask .hayate-bulk ~ .hayate-ctx-chip .hayate-ctx-open { flex:1; }
 .hayate-ask .hayate-bulk ~ .hayate-ctx-chip[data-pinned] :is(.hayate-ctx-meta,.hayate-ctx-icon) { display:none; }
 .hayate-bulk-dialog .work-body > p { overflow-wrap:anywhere; }
+
+/* Starter prompts never submit a question. */
+.hayate-starters { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-bottom:12px; z-index:1; }
+.hayate-ask[data-conversation] .hayate-starters,
+.hayate-ask[data-todo-origin] .hayate-starters { display:none; }
+@media (max-height:530px) {
+  .hayate-ask .hayate-starters { display:none; }
+}
+.hayate-ask :is(.hayate-starters,.hayate-calendar,.hayate-report-scope) button {
+  width:auto; min-height:44px; height:auto; padding:6px 10px;
+  background:var(--surface,#fff); border:1px solid var(--edge,#c5d9fd); border-radius:12px;
+  color:var(--accent,#214ebe); font-size:13px; font-weight:650; line-height:1.4;
+}
+.hayate-ask .hayate-starters button:disabled { opacity:.65; }
+.hayate-ask .hayate-pick-row[hidden] { display:none; }
+.hayate-ask .hayate-result em {
+  grid-column:1; grid-row:4; font-size:12px; color:var(--accent,#214ebe); font-weight:650; font-style:normal;
+}
+.hayate-report { display:grid; gap:6px; margin:8px 0; }
+.hayate-report > div {
+  display:grid; gap:6px; padding:8px 10px 12px; border-radius:12px; min-height:44px;
+  position:relative; background:var(--surface,#fff); overflow-wrap:anywhere;
+}
+.hayate-report > div > div {
+  height:5px; border-radius:8px; background:var(--edge,#d9e6fb);
+}
+.hayate-report i { display:block; height:100%; border-radius:inherit; background:var(--accent,#2454ce); }
+.hayate-ask .hayate-report button {
+  position:absolute; inset:0; width:100%; height:100%; background:transparent;
+  border:1px solid var(--edge,#c5d9fd); border-radius:inherit; z-index:2;
+}
+.hayate-report button::after { content:"›"; position:absolute; right:10px; top:5px; color:var(--accent,#214ebe); }
+.hayate-report span { padding-inline-end:16px; }
+.hayate-ask .hayate-report button:is([aria-pressed=true], :focus-visible) {
+  border:2px solid var(--accent,#214ebe);
+}
+.hayate-report-scope:not(:empty), .hayate-week-nav { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.hayate-week-nav { justify-content:space-between; }
+.hayate-calendar { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:6px; overflow-wrap:anywhere; }
+.hayate-week { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:2px; }
+.hayate-ask .hayate-calendar .hayate-week button {
+  display:block; min-width:0; padding:6px 0; white-space:pre-line; position:relative;
+  font-size:13px; line-height:1.45; border-radius:10px;
+}
+.hayate-week [data-event]::after {
+  content:""; position:absolute; bottom:3px; left:calc(50% - 2px); width:4px; height:4px; background:currentColor; border-radius:50%;
+}
+.hayate-ask .hayate-week button[aria-pressed=true] { color:white; background:#204bc4; border-color:#204bc4; }
+.hayate-appointment {
+  padding:10px; background:var(--surface,#fff); border-radius:12px; display:flex;
+  align-items:center; gap:5px; flex-wrap:wrap;
+}
+.hayate-appointment b, .hayate-appointment span { width:100%; }
+.hayate-appointment span { color:var(--soft,#506586); font-size:13px; }

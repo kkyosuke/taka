@@ -526,3 +526,35 @@ test("複数のタスクがあるときだけ全件の操作案を受け付け�
   for (const args of [{action:"reply"}, {action:"assign",taskIds:[tasks[0].id]}, {action:"approve"}])
     await assert.rejects(askBoard(db,actor,question,offer(args).env), {status:502});
 });
+
+test("予定表は対応するチャットだけに表示日を返し、他の引数や無効日を拒否する", async t => {
+  const { db, actor } = await fixture(t);
+  const calendar = (args:object) => provider([{functionCall:{name:"show_calendar",args}}]);
+  const workspace = { ...input, workspace:true };
+  const valid = calendar({date:"2028-02-29"});
+  assert.deepEqual(await askBoard(db,actor,workspace,valid.env), {tool:"show_calendar",date:"2028-02-29"});
+  assert.equal(valid.queries.length, 1);
+  const run = boardTools(db, actor, new Date("2028-02-29T15:05:00Z"));
+  assert.deepEqual((await run({name:"show_calendar"}))?.card, {tool:"show_calendar",date:"2028-03-01"});
+  for (const args of [{date:"2027-02-29"}, {date:"2101-01-01"}, {date:"1999-12-31"}, {projectId:"x"}])
+    assert.equal(await run({name:"show_calendar", args}), undefined);
+  await assert.rejects(askBoard(db,actor,input,calendar({}).env), {status:502});
+  const tools = selectHayateTools(["search_tasks"]);
+  await assert.rejects(askBoard(db,actor,workspace,calendar({}).env,undefined,tools), {status:502});
+  await assert.rejects(askBoard(db,actor,{...input,workspace:"yes"},calendar({}).env), {status:400});
+});
+
+test("成果物の有無で絞り込み、集計の各区分を同じページの位置に対応させる", async t => {
+  const { db, actor, add } = await fixture(t);
+  await add("準備中の資料");
+  await add("新しい告知");
+  const run = boardTools(db, actor, new Date());
+  assert.equal((await run({name:"search_tasks",args:{hasArtifacts:true}}))?.view?.total, 0);
+  assert.equal((await run({name:"search_tasks",args:{hasArtifacts:false}}))?.view?.total, 2);
+  const report = (await run({name:"aggregate_tasks",args:{by:"status",offset:1}}))?.view;
+  assert.ok(report);
+  assert.deepEqual(report.counts, [{label:"pending",count:2}]);
+  assert.deepEqual(report.segments, [[0]]);
+  const morning = (await run({name:"aggregate_tasks",args:{by:"morning"}}))?.view;
+  assert.deepEqual(morning?.segments, [[],[],[],[]]);
+});

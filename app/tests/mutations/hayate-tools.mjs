@@ -7,6 +7,10 @@ export default {
     "tools": "src/server/tasks/hayate-tools.ts",
   },
   cases: [
+    ["diagnostic", "question && input.workspace &&", "question &&"],
+    ["tools", 'date > "2100-12-31"', 'false'],
+    ["tools", "f.hasArtifacts !== Boolean(t.artifactCount)", "false"],
+    ["tools", "labelFor(t) === label", "false"],
     ["tools", 'count === 1 ? "propose_action"', 'true ? "propose_action"'],
     ["tools", "if (!count) return tools;", ""],
     ["hayatePrompt", "item.tier === tier", "true"],

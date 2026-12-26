@@ -255,7 +255,9 @@ test("文章の推敲を頼んだ後、本人が依頼した時点で同じ会�
   expect(queries).toHaveLength(2);
   for (const query of queries) {
     expect(query).not.toHaveProperty("toolConfig");
-    expect(query).toHaveProperty("tools.0.functionDeclarations.length",5);
+    expect(query).toHaveProperty("tools.0.functionDeclarations", [
+      "search_tasks", "aggregate_tasks", "get_task", "ask_user", "show_calendar", "propose_task",
+    ].map(name => expect.objectContaining({name})));
   }
   await capture(page,"context-chat-390");
   await openProposal(dialog);

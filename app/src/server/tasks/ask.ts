@@ -13,6 +13,7 @@ import {
   boardTools,
   linkedChatTools,
   withTaskAction,
+  withCalendar,
   selectHayateTools,
   type SharedHayateProject,
 } from "./hayate-tools.ts";
@@ -49,7 +50,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   trace = new Diagnostic("tasks"), tools = chatTools, github = githubSource(), plan?: BoardPlan, now = new Date()) {
   if (!actor.userId || (input.boardId !== undefined && input.boardId !== actor.boardId)) forbidden();
   if ((input.images !== undefined || input.contexts !== undefined) && input.boardId !== actor.boardId) forbidden();
-  fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images", "contexts");
+  fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images", "contexts", "workspace");
+  if (input.workspace !== undefined && input.workspace !== true) bad();
   if (input.consent !== true) bad();
   const question = value(input.question, 10000, input.images !== undefined || input.contexts !== undefined);
   const screen = input.screen;
@@ -110,6 +112,8 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   } else if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
   }
+  if (interactiveChat && question && input.workspace && tools.allows("search_tasks"))
+    tools = withCalendar(tools);
   if (interactiveChat && question && tools.allows("propose_task"))
     tools = withTaskAction(tools, attachedContexts.filter(c => c.kind === "task").length);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);

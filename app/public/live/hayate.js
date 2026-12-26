@@ -37,7 +37,7 @@ function hayateLinks(items) {
   return items.map(t => `<div class="hayate-pick-row"><a class="hayate-result" href="${escapeHtml(link(t, "tasks"))}"
     data-task="${escapeHtml(t.id)}" data-number="${t.number}" data-status="${escapeHtml(t.status)}">
     <small>#${t.number} · ${escapeHtml(statusLabels[t.status])}</small>
-    <strong>${escapeHtml(t.title)}</strong>
+    <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(formatTime(t.updatedAt))} 更新</small>
     <span aria-hidden="true">›</span></a>
     <button type="button" class="hayate-pick" aria-label="タスク #${t.number} を選択" aria-pressed="false">選択</button></div>`).join("");
@@ -378,7 +378,7 @@ function hayateChat(dialog, section, answer, companion, openContextModal) {
       const proposal = reply.querySelector("button.hayate-task-row");
       if (proposal) proposal.replaceWith(proposal.querySelector("strong").textContent);
       // History keeps readable text/links, not stale approval or retry actions.
-      reply.querySelectorAll("button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
+      reply.querySelectorAll(".hayate-calendar, .hayate-suggestions, button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
         else node.remove();
       });
@@ -1059,6 +1059,11 @@ function openHayate(orb = null, consultation = null, options = null) {
       <i></i><i></i><i></i><i></i>
       <img src="${companion.front}" alt="">
     </div>
+    <div class="hayate-starters" aria-label="質問の例" role="group">
+      <button type="button" data-draft="今日の定期予定のカレンダーを見せて">予定表</button>
+      <button type="button" data-draft="成果物のあるタスクを見せて">成果物</button>
+      <button type="button" data-draft="朝のレポート">朝のレポート</button>
+    </div>
     <section hidden tabindex="0" aria-label="会話の履歴">
       <div class="hayate-chat-history"></div>
       <div class="hayate-chat-prompt"></div>
@@ -1248,7 +1253,17 @@ function openHayate(orb = null, consultation = null, options = null) {
   });
   measure.observe(field);
   dialog.addEventListener("close", () => measure.disconnect(), { once:true });
+  function draftPrompt(prompt) {
+    if (field.value || sending || field.readOnly) return field.focus();
+    field.value = prompt;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus();
+  }
+  for (const button of dialog.querySelectorAll(".hayate-starters button"))
+    button.onclick = () => draftPrompt(button.dataset.draft);
   function syncSubmit() {
+    for (const button of dialog.querySelectorAll(".hayate-starters button"))
+      button.disabled = Boolean(field.value || sending || field.readOnly);
     const suggestions = answer.querySelector(".hayate-suggestions");
     if (suggestions) suggestions.hidden = Boolean(field.value);
     fitMessage();
@@ -1325,6 +1340,20 @@ function openHayate(orb = null, consultation = null, options = null) {
       return;
     }
     quick.clear();
+    if (result.tool === "show_calendar") {
+      focus = undefined;
+      const title = document.createElement("p");
+      turn.answer = title.textContent = "定期予定のカレンダー";
+      answer.append(title);
+      hayateCalendar(dialog, answer, result.date, selectedProject?.id, item => {
+        if (contexts.pin(item)) openContextModal(item, title);
+      }, day => {
+        turn.answer = day + " の定期予定を表示しました。";
+        focus = JSON.stringify({ calendarDate: day });
+      });
+      feedback.show("ask");
+      return;
+    }
     if (result.tool === "propose_bulk") {
       const targets = sentContexts.filter(c => c.kind === "task");
       if (targets.length < 2) throw Error();
@@ -1391,13 +1420,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (!compact) answer.append(heading);
     const lines = compact ? [] : [heading.textContent];
     const labels = view.filter.by === "status" ? statusLabels : view.filter.by === "priority" ? priorityLabels : null;
-    for (const {label,count} of view.counts) {
-      const row = document.createElement("div");
-      const translate = labels && Object.hasOwn(labels,label);
-      row.textContent = (translate ? labels[label] : label) + "　" + count + "件";
-      lines.push(row.textContent);
-      answer.append(row);
-    }
+    const preview = 4;
+    const report = hayateReport(answer, view, labels, lines, preview);
     if (view.label === "昨夜の完了" || view.filter.by === "morning")
       answer.append("昨夜は前日18時〜今日6時（日本時間）");
     if (!view.total && !result.answer) answer.append("該当するタスクはありません。");
@@ -1410,7 +1434,6 @@ function openHayate(orb = null, consultation = null, options = null) {
       answer.append(range);
     }
     const list = document.createElement("div");
-    const preview = 4;
     list.innerHTML = hayateLinks(view.items.slice(0, preview));
     if (view.items.length > preview) {
       const more = document.createElement("details");
@@ -1422,22 +1445,24 @@ function openHayate(orb = null, consultation = null, options = null) {
     answer.append(list);
     const next = document.createElement("div");
     next.className = "hayate-suggestions";
-    for (const [label, prompt] of hayateSuggestions(view)) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.onclick = () => {
-        if (field.value || sending) return field.focus();
-        field.value = prompt;
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.focus();
-      };
-      next.append(button);
+    function suggest(indices, group) {
+      const items = indices ? indices.map(i => view.items[i]) : view.items;
+      const more = group ? group.count > items.length : view.more;
+      focus = JSON.stringify({ filter: view.filter, segment: group?.label, numbers: items.map(t => t.number), more });
+      next.replaceChildren();
+      for (const [label, prompt] of hayateSuggestions({ total: group?.count ?? view.total, items, more })) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.onclick = () => draftPrompt(prompt);
+        next.append(button);
+      }
     }
+    report?.(list, draftPrompt, suggest);
+    suggest();
     answer.append(next);
     highlightSelection();
     for (const item of view.items) lines.push("#" + item.number + " " + item.title);
-    focus = JSON.stringify({ filter: view.filter, numbers: view.items.map(t => t.number), more: view.more });
     turn.answer = [turn.answer, ...lines].filter(Boolean).join("\n");
     if (view.tool === "search_tasks") feedback.show("ai_search",view.items);
     else feedback.show("ai_summary");
@@ -1526,7 +1551,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       const result = await liveBoard.api("ask", "POST", {
         ...(images.length ? { images } : {}),
         ...(sentContexts.length ? { contexts: sentContexts.map(hayateContextRef) } : {}),
-        question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
+        question: text, consent: true, workspace: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
