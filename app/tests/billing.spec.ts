@@ -828,7 +828,13 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(dialog).toBeVisible();
   const legacyCheckoutButton = dialog.getByRole("button", { name: "お支払いへ進む" });
   await expect(legacyCheckoutButton).toBeEnabled();
-  await legacyCheckoutButton.click();
+  const [returnSync] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/api/billing/sync") &&
+      response.request().method() === "POST"),
+    legacyCheckoutButton.click(),
+  ]);
+  expect(returnSync.status()).toBe(200);
+  await expect(page).toHaveURL(/\/app#plan$/);
   await expect(content.getByRole("status")).toContainText(
     "お支払い手続きを受け付けました。",
   );

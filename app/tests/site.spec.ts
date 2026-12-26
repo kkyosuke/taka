@@ -413,9 +413,7 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
         await page.screenshot({ path: `${dir}/home-cases-1280.png` });
         await page.locator("#setup").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-setup-1280.png` });
-        await page.locator("#plans").scrollIntoViewIfNeeded();
-        await plans.locator(".plans-grid").evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
-        await page.screenshot({ path: `${dir}/home-plans-1280.png` });
+        await plans.screenshot({ path: `${dir}/home-plans-1280.png` });
         await page.locator("#refund-policy").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-refund-1280.png` });
       } else if (width === 390) {
