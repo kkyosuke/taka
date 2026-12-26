@@ -16,38 +16,58 @@ export async function issueCode(
   agentId: string,
   request: Approval,
 ) {
-  const [owned] = await db
-    .select({ id: agent.id })
-    .from(agent)
-    .where(
-      and(
-        eq(agent.boardId, boardId),
-        eq(agent.id, agentId),
-        isNull(agent.disabledAt),
-        isNull(agent.sourceAgentId),
-      ),
-    );
-  if (!owned) return null;
   const code = random();
+  const id = randomUUID();
+  const codeHash = hash(code);
+  const expiresAt = new Date(Date.now() + 300_000);
   const row = {
-    id: randomUUID(),
+    id,
     agentId,
     clientHash: request.clientHash,
     clientName: request.clientName,
-    codeHash: hash(code),
+    codeHash,
     challenge: request.challenge,
     redirectUri: request.redirectUri,
     accessHash: null,
     accessUntil: null,
     refreshHash: null,
     lastUsedAt: null,
-    expiresAt: new Date(Date.now() + 300_000),
+    expiresAt,
   };
-  await db
+  const [issued] = await db
     .insert(grant)
-    .values(row)
-    .onConflictDoUpdate({ target: grant.agentId, set: row });
-  return code;
+    .select(
+      db
+        .select({
+          id: sql<string>`${id}`.as("id"),
+          agentId: agent.id,
+          clientHash: sql<string>`${request.clientHash}`.as("client_hash"),
+          clientName: sql<string>`${request.clientName}`.as("client_name"),
+          codeHash: sql<string | null>`${codeHash}`.as("code_hash"),
+          challenge: sql<string | null>`${request.challenge}`.as("challenge"),
+          redirectUri: sql<string | null>`${request.redirectUri}`.as("redirect_uri"),
+          accessHash: sql<string | null>`NULL`.as("access_hash"),
+          accessUntil: sql<Date | null>`NULL`.as("access_until"),
+          refreshHash: sql<string | null>`NULL`.as("refresh_hash"),
+          expiresAt: sql<Date>`${expiresAt.getTime()}`.as("expires_at"),
+          lastUsedAt: sql<Date | null>`NULL`.as("last_used_at"),
+        })
+        .from(agent)
+        .innerJoin(board, eq(board.id, agent.boardId))
+        .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+        .where(
+          and(
+            eq(agent.boardId, boardId),
+            eq(agent.id, agentId),
+            isNull(agent.disabledAt),
+            isNull(agent.sourceAgentId),
+            isNull(userRestriction.userId),
+          ),
+        ),
+    )
+    .onConflictDoUpdate({ target: grant.agentId, set: row })
+    .returning({ id: grant.id });
+  return issued ? code : null;
 }
 
 const ttl = 3600;

@@ -13,7 +13,7 @@ import {
 } from "@/shared/agent-icons";
 import { getBoardPlan } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
-import { approval, authorization } from "@/server/oauth/protocol";
+import { approval, authorization, authorizationQuery } from "@/server/oauth/protocol";
 import { loginId } from "@/lib/login-id";
 import LoginForm from "../../login-form";
 
@@ -98,7 +98,7 @@ export default async function Authorize({
   const canCreateAgent =
     plan.activeAgentLimit === null || choices.length < plan.activeAgentLimit;
   const time = String(Date.now()),
-    query = params.toString();
+    query = authorizationQuery(params);
   return (
     <section className="oauth">
       <img src="/brand/mascot.svg" width="64" alt="" />

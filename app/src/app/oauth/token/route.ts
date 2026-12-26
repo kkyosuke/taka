@@ -4,15 +4,19 @@ import {
   authenticateClient,
   body,
   invalid,
+  invalidClient,
   json,
   targetError,
 } from "@/server/oauth/protocol";
 export async function POST(request: Request) {
-  const p = new URLSearchParams((await body(request)) ?? "");
+  const raw = await body(request);
+  if (raw === null) return invalid();
+  const p = new URLSearchParams(raw);
   const error = targetError(p);
   if (error) return invalid(error);
-  const client = authenticateClient(p, request.headers.get("authorization"));
-  if (!client) return invalid("invalid_client");
+  const authHeader = request.headers.get("authorization");
+  const client = authenticateClient(p, authHeader);
+  if (!client) return invalidClient(authHeader);
   p.set("client_id", client);
   const type = p.get("grant_type");
   if (type !== "authorization_code" && type !== "refresh_token")

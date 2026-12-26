@@ -724,3 +724,160 @@ test("Meta Muse の固定 HTTPS 戻り先を完全一致で許可し、長い st
     );
   }
 });
+
+test("issueCode は利用制限中ユーザーおよび同時エージェント無効化で例外にせず null を返す", async (t) => {
+  const { db, sqlite, approval } = fixture();
+  t.after(() => sqlite.close());
+
+  // 利用制限中のユーザーには認可コードを発行しない
+  sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
+  await assert.doesNotReject(async () => {
+    assert.equal(await issueCode(db, "one", "a", approval), null);
+  });
+  sqlite.exec("DELETE FROM user_restriction");
+
+  // 同時エージェント無効化が割り込んでも SQLite トリガー例外(500)にならず null を返す
+  const origPrepare = sqlite.prepare.bind(sqlite);
+  let disabledOnce = false;
+  sqlite.prepare = ((sqlText: string) => {
+    const stmt = origPrepare(sqlText);
+    if (!disabledOnce && /insert into [`"]mcp_grant[`"]/i.test(sqlText)) {
+      disabledOnce = true;
+      origPrepare("UPDATE agent SET disabled_at = 1 WHERE id = 'a'").run();
+    }
+    return stmt;
+  }) as typeof sqlite.prepare;
+  t.after(() => {
+    sqlite.prepare = origPrepare;
+  });
+  await assert.doesNotReject(async () => {
+    assert.equal(await issueCode(db, "one", "a", approval), null);
+  });
+});
+
+test("protocol は invalidClient で Basic 失敗時に 401 + WWW-Authenticate を返し、authorizationQuery で認可パラメータのみ保持する", async () => {
+  const { authorizationQuery, body, invalidClient } = await import("../../src/server/oauth/protocol.ts");
+
+  const basic401 = invalidClient("Basic Zm9vOmJhcg==");
+  assert.equal(basic401.status, 401);
+  assert.match(basic401.headers.get("www-authenticate") ?? "", /^Basic /);
+  assert.deepEqual(await basic401.json(), { error: "invalid_client" });
+
+  const post400 = invalidClient(null);
+  assert.equal(post400.status, 400);
+  assert.equal(post400.headers.get("www-authenticate"), null);
+  assert.deepEqual(await post400.json(), { error: "invalid_client" });
+
+  const extra = new URLSearchParams({
+    client_id: "c1",
+    redirect_uri: redirect,
+    response_type: "code",
+    code_challenge: "ch",
+    code_challenge_method: "S256",
+    state: "st",
+    unknown_bloat: "x".repeat(5000),
+  });
+  const filtered = new URLSearchParams(authorizationQuery(extra));
+  assert.equal(filtered.has("unknown_bloat"), false);
+  assert.equal(filtered.get("client_id"), "c1");
+  assert.equal(filtered.get("state"), "st");
+
+  // 2048文字の非ASCII state を二重エンコードしたフォーム本文でも 40960 バイト上限なら受理し、上限超過は null
+  const big = "state=" + "a".repeat(25000);
+  assert.equal(
+    await body(new Request("https://taka.example.org/oauth/consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: big,
+    })),
+    null,
+  );
+  assert.equal(
+    await body(new Request("https://taka.example.org/oauth/consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: big,
+    }), false, 40960),
+    big,
+  );
+  assert.equal(
+    await body(new Request("https://taka.example.org/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    })),
+    null,
+  );
+});
+
+test("next.config.ts は /oauth/consent の Referrer-Policy: no-referrer を上書きしない", async () => {
+  const { default: nextConfig } = await import("../../next.config.ts");
+  const rules = await nextConfig.headers!();
+  const oauthRule = rules.find((r) => r.source === "/oauth/:path*");
+  assert.ok(oauthRule);
+  assert.equal(
+    oauthRule.headers.some((h) => h.key.toLowerCase() === "referrer-policy"),
+    false,
+  );
+});
+
+test("authSettings は sign-in 以外の OTP 種別を before フックで拒否し、未使用の検証エンドポイントを無効化する", async (t) => {
+  const { authSettings } = await import("../../src/lib/auth-settings.ts");
+  const { db, sqlite } = fixture();
+  t.after(() => sqlite.close());
+  const settings = authSettings(db, { sendCode: async () => {} }, "open");
+  for (const path of [
+    "/email-otp/verify-email",
+    "/email-otp/check-verification-otp",
+    "/send-verification-email",
+    "/verify-email",
+  ]) {
+    assert.ok(settings.disabledPaths.includes(path), path);
+  }
+  const before = settings.hooks.before as (ctx: unknown) => Promise<void>;
+  for (const badType of ["email-verification", "forget-password", "", undefined]) {
+    await assert.rejects(
+      before({
+        path: "/email-otp/send-verification-otp",
+        body: { email: "u@example.test", type: badType },
+        context: { internalAdapter: { findUserByEmail: async () => null } },
+      }),
+      { status: "BAD_REQUEST" },
+      String(badType),
+    );
+  }
+});
+
+test("rejectCron は秘密鍵未設定で 503、長短・不一致トークンで 401、一致で許可を返す", async (t) => {
+  const { rejectCron } = await import("../../src/server/cron.ts");
+  const prev = process.env.TAKA_CRON_SECRET;
+  t.after(() => {
+    if (prev === undefined) delete process.env.TAKA_CRON_SECRET;
+    else process.env.TAKA_CRON_SECRET = prev;
+  });
+
+  delete process.env.TAKA_CRON_SECRET;
+  assert.equal(rejectCron(new Request("https://taka.example.org/api/internal/schedules"))?.status, 503);
+
+  process.env.TAKA_CRON_SECRET = "short";
+  assert.equal(rejectCron(new Request("https://taka.example.org/api/internal/schedules"))?.status, 503);
+
+  const secret = "a".repeat(40);
+  process.env.TAKA_CRON_SECRET = secret;
+  assert.equal(
+    rejectCron(new Request("https://taka.example.org/api/internal/schedules", {
+      headers: { Authorization: "Bearer " + secret },
+    })),
+    undefined,
+  );
+  for (const header of ["", "Bearer wrong", "Bearer " + "a".repeat(39) + "b", "Basic " + secret]) {
+    assert.equal(
+      rejectCron(new Request("https://taka.example.org/api/internal/schedules", {
+        headers: header ? { Authorization: header } : {},
+      }))?.status,
+      401,
+      header,
+    );
+  }
+});
+

@@ -77,6 +77,10 @@ export function authSettings(
       "/forget-password/email-otp",
       "/email-otp/request-password-reset",
       "/email-otp/reset-password",
+      "/email-otp/verify-email",
+      "/email-otp/check-verification-otp",
+      "/send-verification-email",
+      "/verify-email",
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -107,12 +111,10 @@ export function authSettings(
           if (session && loginId(session.user.email))
             throw new APIError("FORBIDDEN", { message: "Password login only" });
         }
-        if (
-          ctx.path !== "/email-otp/send-verification-otp" ||
-          ctx.body?.type !== "sign-in" ||
-          typeof ctx.body.email !== "string"
-        )
-          return;
+        if (ctx.path !== "/email-otp/send-verification-otp") return;
+        if (ctx.body?.type !== "sign-in")
+          throw new APIError("BAD_REQUEST", { message: "Unsupported OTP purpose" });
+        if (typeof ctx.body.email !== "string") return;
         const email = ctx.body.email.toLowerCase();
         if (
           !canRegister(email) &&

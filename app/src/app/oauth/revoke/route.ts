@@ -4,13 +4,19 @@ import {
   authenticateClient,
   body,
   invalid,
+  invalidClient,
   unique,
 } from "@/server/oauth/protocol";
 export async function POST(request: Request) {
-  const p = new URLSearchParams((await body(request)) ?? "");
-  const id = authenticateClient(p, request.headers.get("authorization")),
-    token = p.get("token");
-  if (!id || !token || !unique(p)) return invalid();
+  const raw = await body(request);
+  if (raw === null) return invalid();
+  const p = new URLSearchParams(raw);
+  if (!unique(p)) return invalid();
+  const authHeader = request.headers.get("authorization");
+  const id = authenticateClient(p, authHeader);
+  if (!id) return invalidClient(authHeader);
+  const token = p.get("token");
+  if (!token) return invalid();
   await revoke(getTaskDatabase(), id, token);
   return new Response(null, { headers: { "Cache-Control": "no-store" } });
 }

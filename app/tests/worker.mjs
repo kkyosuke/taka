@@ -857,6 +857,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     body: fields.toString(),
     redirect: "manual",
   });
+  assert.equal(redirect.headers.get("referrer-policy"), "no-referrer");
   const code = new URL(redirect.headers.get("location")).searchParams.get(
     "code",
   );
