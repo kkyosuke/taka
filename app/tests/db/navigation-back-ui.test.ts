@@ -209,3 +209,96 @@ test("AIへの指示詳細は読込中でも戻るボタンと右スワイプが
     "returnToList が busy で早期 return せず、readSeq++ で進行中読取を無効化して一覧へ戻すこと",
   );
 });
+
+test("設定内の全詳細画面が右スライド遷移・インタラクティブスワイプバック・コンパクト戻るUIに統一されている", () => {
+  const landingJs = read("public/live/settings-landing.js");
+  const landingCss = read("public/live/settings-landing.css");
+  const instructionsJs = read("public/live/instructions.js");
+  const integrationsJs = read("public/live/integrations.js");
+  const integrationsCss = read("public/live/integrations.css");
+  const ambienceCss = read("public/live/ambience.css");
+
+  assert.match(
+    landingJs,
+    /const detailSections = new Set\(\["project", "mcp", "support"\]\);/,
+    "プロジェクト詳細・MCP接続設定・サポート問い合わせが設定内詳細画面として統一管理されること",
+  );
+  assert.match(
+    landingJs,
+    /const isPush = Boolean\(previous === "settings" && sections\.has\(prevTarget\) && detailSections\.has\(target\)\);/,
+    "一覧から詳細への遷移を push として検出すること",
+  );
+  assert.match(
+    landingJs,
+    /const isPop = Boolean\(previous === "settings" && detailSections\.has\(prevTarget\) && sections\.has\(target\)\);/,
+    "詳細から一覧への戻りを pop として検出すること",
+  );
+  assert.match(
+    landingJs,
+    /function stripSnapshotAttrs\(root\)/,
+    "トランジション用スナップショットの重複 id / role / data-* を除去すること",
+  );
+  assert.match(
+    landingJs,
+    /const integrationBack = content\.querySelector\?\.\("#integrations \.integration-back"\);/,
+    "外部連携詳細でも右スワイプバックが動作すること",
+  );
+  assert.match(
+    landingJs,
+    /return \{ before, navigate, heading, back, slideSubview \};/,
+    "サブビュー用の共通 slideSubview ヘルパーを公開すること",
+  );
+
+  assert.match(
+    landingCss,
+    /\.settings-detail-head\s*\{/,
+    "詳細画面用のコンパクトヘッダーが定義されていること",
+  );
+  assert.match(
+    landingCss,
+    /#page-settings\[data-settings-slide\] #settings-content\s*\{\s*overflow-x:clip;\s*\}/,
+    "スライド中のみ横方向オーバーフローをクリップして PC サイドバーや横スクロールを壊さないこと",
+  );
+  assert.match(
+    landingCss,
+    /\.settings-slide-foreground\s*\{[^}]*position:relative;[^}]*top:0;/s,
+    "スライド中の前面要素でモバイル固定ヘッダーの top オフセットを 0 にリセットすること",
+  );
+
+  assert.match(
+    instructionsJs,
+    /window\.takaSettings\.slideSubview\(\{[\s\S]*?direction:\s*"push"/,
+    "AIへの指示のタイミング詳細表示で共通右スライドを使うこと",
+  );
+  assert.match(
+    instructionsJs,
+    /direction:\s*"pop"/,
+    "AIへの指示の一覧復帰で共通右スライドを使うこと",
+  );
+
+  assert.match(
+    integrationsJs,
+    /const backIcon = icon\("M15 18l-6-6 6-6"\);/,
+    "外部連携詳細の戻るボタンも左向きシェブロンを使うこと",
+  );
+  assert.match(
+    integrationsJs,
+    /window\.takaSettings\.slideSubview\(\{[\s\S]*?direction:\s*"push"/,
+    "外部連携のサービス詳細表示で共通右スライドを使うこと",
+  );
+  assert.match(
+    integrationsJs,
+    /window\.takaSettings\.slideSubview\(\{[\s\S]*?direction:\s*"pop"/,
+    "外部連携の一覧復帰で共通右スライドを使うこと",
+  );
+  assert.match(
+    integrationsCss,
+    /#integrations \.integration-back\s*\{[^}]*min-height:44px;[^}]*border:0;[^}]*background:transparent;[^}]*box-shadow:none;/s,
+    "外部連携詳細の戻るボタンが枠や影のないコンパクトな44px以上リンクであること",
+  );
+  assert.match(
+    ambienceCss,
+    /& #integrations \.integration-back\s*\{[^}]*background:transparent;[^}]*color:#dbeaff;/s,
+    "夜空ダークモードでも外部連携詳細の戻るボタンが高コントラストであること",
+  );
+});

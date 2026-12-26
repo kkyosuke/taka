@@ -66,7 +66,8 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   const panel = page.locator("#integrations");
   const create = panel.getByRole("button", { name:"サービスを追加" });
   const dialog = panel.getByRole("dialog");
-  const row = panel.locator(".integration-row").first();
+  const detail = panel.locator('[data-view="detail"]');
+  const row = panel.locator('[data-view="list"] .integration-row').first();
   await page.locator("#profile").click();
   await capture(page, "integrations-menu");
   await page.locator("#settings-menu").getByRole("link", { name:"外部連携" }).click();
@@ -89,11 +90,14 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   await expect(row).toBeHidden();
   await expect(github).toBeEnabled();
   await github.click();
-  await expect(dialog).toHaveAccessibleName("GitHub");
-  await expect(dialog.getByRole("button", { name:"GitHubと連携" })).toBeVisible();
-  await expect(dialog.getByRole("link", { name:/自分宛て/ })).toHaveAttribute("href", /user-review-requested%3A%40me/);
+  await expect(dialog).toBeHidden();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("heading", { name:"GitHub" })).toBeVisible();
+  await expect(detail.getByRole("button", { name:"GitHubと連携" })).toBeVisible();
+  await expect(detail.getByRole("link", { name:/自分宛て/ })).toHaveAttribute("href", /user-review-requested%3A%40me/);
   await capture(page, "integrations-ready");
-  await dialog.getByRole("button", { name:"閉じる" }).click();
+  await detail.getByRole("button", { name:"外部連携一覧に戻る" }).click();
+  await expect(detail).toBeHidden();
   await expect(row).toContainText("未連携");
   await capture(page, "integrations-ready-compact");
   await page.locator(".settings-up").click();
@@ -102,14 +106,17 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   await page.goto("/app#integrations");
   await page.reload();
   await expect(row).toBeVisible();
+  await expect(detail).toBeHidden();
   await expect(dialog).toBeHidden();
   await create.click();
   await expect(github).toBeDisabled();
   await expect(github).toContainText("追加済み");
   await page.keyboard.press("Escape");
   await row.click();
-  await expect(dialog.getByRole("button", { name:"GitHubと連携" })).toBeVisible();
-  await dialog.getByRole("button", { name:"一覧から削除" }).click();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("button", { name:"GitHubと連携" })).toBeVisible();
+  await detail.getByRole("button", { name:"一覧から削除" }).click();
+  await expect(detail).toBeHidden();
   await expect(row).toBeHidden();
   await expect(dialog).toBeHidden();
   await expect(create).toBeFocused();
@@ -117,14 +124,16 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   expect((await (await page.request.get(path)).json()).added).toBe(false);
 });
 
-test("追加済みの1行から詳細ダイアログを開き、更新・再認証・解除できる", async ({ page }) => {
+test("追加済みの1行から詳細画面へ右スライド遷移し、更新・再認証・解除・スワイプバックができる", async ({ page }) => {
   await setup(page, "github-settings");
   await page.emulateMedia({ reducedMotion:"reduce" });
   const panel = page.locator("#integrations");
-  const row = panel.locator("button.integration-row").first();
+  const row = panel.locator('[data-view="list"] button.integration-row').first();
+  const detail = panel.locator('[data-view="detail"]');
   const dialog = panel.getByRole("dialog");
   async function compact(label: string) {
     await expect(row).toContainText(label);
+    await expect(detail).toBeHidden();
     await expect(dialog).toBeHidden();
     const height = await row.evaluate(el => el.getBoundingClientRect().height);
     expect(height).toBeGreaterThanOrEqual(44);
@@ -157,9 +166,14 @@ test("追加済みの1行から詳細ダイアログを開き、更新・再認�
   await expect(page.locator('#page-settings aside [aria-current="page"]')).toContainText("外部連携");
   await capture(page, "integrations-desktop-compact");
   await row.press("Enter");
-  await expect(dialog).toHaveAccessibleName("GitHub");
-  await expect(dialog.getByText("bookclub-team")).toBeVisible();
-  await expect(dialog.getByText("選択したリポジトリ")).toBeVisible();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("heading", { name:"GitHub" })).toBeVisible();
+  await expect(detail.getByText("bookclub-team")).toBeVisible();
+  await expect(detail.getByText("選択したリポジトリ")).toBeVisible();
+  await expect(page.locator("#integrations .is-subview-sliding")).toHaveCount(0);
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/integrations-github-detail-desktop-1280.png` });
+  }
   await capture(page, "integrations-desktop");
   await page.keyboard.press("Escape");
   await compact("連携済み");
@@ -172,38 +186,57 @@ test("追加済みの1行から詳細ダイアログを開き、更新・再認�
   await readable(row.locator(".integration-state"));
   await capture(page, "integrations-connected-compact");
   await row.getByText("連携済み").click();
-  await expect(dialog.getByText("@aozora")).toBeVisible();
-  await expect(dialog.getByText("bookclub-team")).toBeVisible();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByText("@aozora")).toBeVisible();
+  await expect(detail.getByText("bookclub-team")).toBeVisible();
+  await expect(page.locator("#integrations .is-subview-sliding")).toHaveCount(0);
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/integrations-github-detail-mobile-dark-390.png` });
+  }
   await capture(page, "integrations-connected-mobile");
+
+  // Swipe right on mobile returns from GitHub detail to service list
+  await page.evaluate(() => {
+    const target = document.elementFromPoint(48, 360) || document.body;
+    const base = { pointerId: 21, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
+    target.dispatchEvent(new PointerEvent("pointerdown", { ...base, clientX: 48, clientY: 360 }));
+    target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 110, clientY: 362 }));
+    target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: 190, clientY: 364 }));
+    target.dispatchEvent(new PointerEvent("pointerup", { ...base, clientX: 190, clientY: 364 }));
+  });
+  await compact("連携済み");
+
   await page.setViewportSize({ width:320, height:568 });
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await row.click();
+  await expect(detail).toBeVisible();
+  expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await capture(page, "integrations-night");
-  const disconnect = dialog.getByRole("button", { name:"連携を解除" });
+  const disconnect = detail.getByRole("button", { name:"連携を解除" });
   await disconnect.click();
-  await expect(dialog.getByRole("button", { name:"解除する" })).toBeVisible();
+  await expect(detail.getByRole("button", { name:"解除する" })).toBeVisible();
   await page.keyboard.press("Escape");
   await compact("連携済み");
   await row.press("Space");
-  await expect(dialog.getByRole("button", { name:"解除する" })).toBeHidden();
+  await expect(detail.getByRole("button", { name:"解除する" })).toBeHidden();
   await disconnect.click();
-  await dialog.getByRole("button", { name:"キャンセル" }).click();
+  await detail.getByRole("button", { name:"キャンセル" }).click();
   expect(removed).toBe(0);
   accounts.length = 0;
-  await dialog.getByRole("button", { name:"更新" }).click();
-  await expect(dialog.getByRole("link", { name:"GitHub Appをインストール" })).toBeVisible();
+  await detail.getByRole("button", { name:"更新" }).click();
+  await expect(detail.getByRole("link", { name:"GitHub Appをインストール" })).toBeVisible();
   status = "unavailable";
-  await dialog.getByRole("button", { name:"更新" }).click();
-  await expect(dialog).toContainText("確認できません");
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await detail.getByRole("button", { name:"更新" }).click();
+  await expect(detail).toContainText("確認できません");
+  expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   status = "reconnect";
-  await dialog.getByRole("button", { name:"再読み込み" }).click();
-  await expect(dialog.getByRole("button", { name:"GitHubで再認証" })).toBeVisible();
+  await detail.getByRole("button", { name:"再読み込み" }).click();
+  await expect(detail.getByRole("button", { name:"GitHubで再認証" })).toBeVisible();
   await disconnect.click();
-  await dialog.getByRole("button", { name:"解除する" }).click();
+  await detail.getByRole("button", { name:"解除する" }).click();
   await expect(panel.getByText(/解除しました/)).toBeVisible();
   expect(removed).toBe(1);
   await expect(row).toBeHidden();
-  await expect(dialog).toBeHidden();
+  await expect(detail).toBeHidden();
   status = "error";
   await page.reload();
   await expect(panel.getByRole("alert")).toBeVisible();
@@ -211,12 +244,13 @@ test("追加済みの1行から詳細ダイアログを開き、更新・再認�
   await panel.getByRole("button", { name:"再読み込み" }).click();
   await compact("準備中");
   await row.click();
-  await expect(dialog.getByRole("link", { name:/自分宛て/ })).toBeVisible();
-  await expect(dialog.getByRole("button", { name:"GitHubと連携" })).toHaveCount(0);
+  await expect(detail.getByRole("link", { name:/自分宛て/ })).toBeVisible();
+  await expect(detail.getByRole("button", { name:"GitHubと連携" })).toHaveCount(0);
   status = "connected";
   await page.goto("/app#tasks");
   await expect(page.locator("#integration-picker[open]")).toHaveCount(0);
   await page.goto("/app#integrations/connected");
   await expect(page).toHaveURL(/#integrations$/);
-  await expect(dialog.getByRole("link", { name:"GitHub Appをインストール" })).toBeVisible();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("link", { name:"GitHub Appをインストール" })).toBeVisible();
 });

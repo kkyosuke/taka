@@ -1,8 +1,11 @@
 export default {
   files: {
     "accountHeadingTsx": "src/app/account/heading.tsx",
+    "ambienceCss": "public/live/ambience.css",
     "boardTabSwipe": "public/live/board-tab-swipe.js",
     "instructionsUi": "public/live/instructions.js",
+    "integrationsCss": "public/live/integrations.css",
+    "integrationsJs": "public/live/integrations.js",
     "mockupApp": "../docs/mockups/app.js",
     "planEditorJs": "public/live/plan-editor.js",
     "planPanelTsx": "src/app/account/plan-panel.tsx",
@@ -21,5 +24,13 @@ export default {
     ["planPanelTsx", "className=\"plan-usage-shortcut-chevron\"", "className=\"plan-usage-shortcut-plain\""],
     ["instructionsUi", "backButton.disabled = false;", "backButton.disabled = busy;"],
     ["instructionsUi", "closeHistory();\n    readSeq++;\n    busy = false;", "if (busy) return;\n    closeHistory();\n    readSeq++;"],
+    ["settingsLandingJs", 'const detailSections = new Set(["project", "mcp", "support"]);', 'const detailSections = new Set(["mcp"]);'],
+    ["settingsLandingJs", 'const isPush = Boolean(previous === "settings" && sections.has(prevTarget) && detailSections.has(target));', "const isPush = false;"],
+    ["settingsLandingJs", 'const isPop = Boolean(previous === "settings" && detailSections.has(prevTarget) && sections.has(target));', "const isPop = false;"],
+    ["settingsLandingJs", 'const integrationBack = content.querySelector?.("#integrations .integration-back");', "const integrationBack = null;"],
+    ["integrationsJs", 'const backIcon = icon("M15 18l-6-6 6-6");', 'const backIcon = icon("M5 15l7-7 7 7");'],
+    ["integrationsCss", "#integrations .integration-back {\n  display:inline-flex;\n  align-items:center;\n  gap:3px;\n  min-height:44px;\n  padding:0 8px 0 2px;\n  margin-left:-4px;\n  border:0;\n  border-radius:8px;\n  background:transparent;\n  box-shadow:none;", "#integrations .integration-back {\n  display:inline-flex;\n  min-height:32px;\n  border:1px solid #ccc;\n  background:#fff;\n  box-shadow:0 2px 6px #0002;"],
+    ["ambienceCss", "& #integrations .integration-back {\n      background:transparent;\n      border:0;\n      color:#dbeaff;\n      box-shadow:none;\n    }", "& #integrations .integration-back {\n      background:#fff;\n      color:#000;\n    }"],
+    ["settingsLandingCss", ".settings-slide-foreground {\n  position:relative;\n  top:0;", ".settings-slide-foreground {\n  position:relative;"],
   ],
 };

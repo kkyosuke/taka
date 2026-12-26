@@ -328,20 +328,23 @@ test("共有プロジェクト別の通知・Todo設定とハヤテ相談導線�
     await expect(editorPage.locator("#cards")).not.toContainText("リリースノート最終確認");
     await expect(editorPage.locator("#badge")).toBeHidden();
 
-    // Re-enable showInTodo from #projects sharing dialog
+    // Re-enable showInTodo from #projects -> Project Detail -> 通知設定 tab
     await editorPage.goto(`${origin}/app#projects`);
-    await editorPage.locator(`[data-action="share-project"][data-project-id="${sharedProj.id}"]`).click();
-    const shareDialog = editorPage.locator("#edit-setting[open]");
-    await expect(shareDialog).toContainText("自分の Todo・通知設定");
-    const dialogShowSwitch = shareDialog.getByRole("switch", {
+    await editorPage.getByRole("link", { name: /製品リリース計画/ }).click();
+    const detailPanel = editorPage.locator("#project-detail");
+    await expect(detailPanel).toBeVisible();
+    await detailPanel.getByRole("tab", { name: "通知設定" }).click();
+    const notifyPanel = detailPanel.locator("#project-panel-notify");
+    const detailShowSwitch = notifyPanel.getByRole("switch", {
       name: "製品リリース計画のTodo に表示",
     });
-    await expect(dialogShowSwitch).not.toBeChecked();
-    await dialogShowSwitch.click();
-    await expect(shareDialog.locator("#share-status")).toContainText(
+    await expect(detailShowSwitch).not.toBeChecked();
+    await detailShowSwitch.click();
+    await expect(notifyPanel.locator("#project-pref-status")).toContainText(
       "「製品リリース計画」のTodo に表示をオンにしました。",
     );
-    await shareDialog.locator('[data-action="close"]').click();
+    await editorPage.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
+    await expect(editorPage).toHaveURL(/#projects$/);
 
     await editorPage.goto(`${origin}/app#todo`);
     await expect(editorPage.locator("#cards")).toContainText("リリースノート最終確認");
@@ -407,20 +410,20 @@ test("共有プロジェクト別の通知・Todo設定とハヤテ相談導線�
       viewerPage.getByRole("switch", { name: "製品リリース計画のメール通知" }),
     ).not.toBeChecked();
 
-    // Viewer opens #projects -> sharing dialog shows per-project prefs with disabled Todo toggle
-    await viewerPage.goto(`${origin}/app#projects`);
-    await viewerPage
-      .locator(`[data-action="share-project"][data-project-id="${sharedProj.id}"]`)
-      .click();
-    const mobileDialog = viewerPage.locator("#edit-setting[open]");
-    await expect(mobileDialog).toContainText("自分の Todo・通知設定");
+    // Viewer opens Project Detail (Notify tab) directly from #notifications and returns to #notifications
+    await viewerPage.getByRole("link", { name: "製品リリース計画の詳細を開く" }).click();
+    const viewerDetail = viewerPage.locator("#project-detail");
+    await expect(viewerDetail).toBeVisible();
+    await expect(viewerDetail.getByRole("tab", { name: "通知設定" })).toHaveAttribute("aria-selected", "true");
     await expect(
-      mobileDialog.getByRole("switch", { name: "製品リリース計画のTodo に表示" }),
+      viewerDetail.getByRole("switch", { name: "製品リリース計画のTodo に表示" }),
     ).toBeDisabled();
     await expect(
-      mobileDialog.getByRole("switch", { name: "製品リリース計画のメール通知" }),
+      viewerDetail.getByRole("switch", { name: "製品リリース計画のメール通知" }),
     ).not.toBeChecked();
-    await saveShot(viewerPage, "sharing-dialog-prefs-mobile.png");
+    await saveShot(viewerPage, "project-detail-notify-viewer-mobile.png");
+    await viewerPage.getByRole("link", { name: "通知設定に戻る" }).click();
+    await expect(viewerPage).toHaveURL(/#notifications$/);
   } finally {
     await ownerCtx.close();
     await editorCtx.close();

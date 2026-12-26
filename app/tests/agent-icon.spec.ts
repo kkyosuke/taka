@@ -224,15 +224,16 @@ test("エージェント名からの自動アイコン推測・プリセット�
   await expect(planDialog.getByRole("option", { name: "社内レビュー担当" }).locator(".agent img.agent-icon-img")).toHaveJSProperty("naturalWidth", 128);
   await planDialog.getByRole("button", { name: "閉じる" }).click();
 
-  // Project settings defaultAgent combobox
+  // Project settings defaultAgent combobox in Project Detail
   await page.goto("/app#projects");
-  await page.getByRole("button", { name: /アイコン確認PJ/ }).click();
-  const projDialog = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  const defaultAgent = projDialog.getByRole("combobox", { name: "既定の担当 AI" });
+  await page.getByRole("link", { name: /アイコン確認PJ/ }).click();
+  const projDetail = page.locator("#project-detail");
+  await expect(projDetail).toBeVisible();
+  const defaultAgent = projDetail.getByRole("combobox", { name: "既定の担当 AI" });
   await defaultAgent.click();
-  await expect(projDialog.getByRole("option", { name: "Claude Code" }).locator(".agent")).toHaveAttribute("data-agent-icon", "claude");
-  await expect(projDialog.getByRole("option", { name: "社内レビュー担当" }).locator(".agent img.agent-icon-img")).toHaveJSProperty("naturalWidth", 128);
-  await projDialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.getByRole("option", { name: "Claude Code" }).locator(".agent")).toHaveAttribute("data-agent-icon", "claude");
+  await expect(page.getByRole("option", { name: "社内レビュー担当" }).locator(".agent img.agent-icon-img")).toHaveJSProperty("naturalWidth", 128);
+  await page.keyboard.press("Escape");
 
   // Mobile task list + mobile filter sheet + image error fallback
   await page.setViewportSize({ width: 390, height: 844 });

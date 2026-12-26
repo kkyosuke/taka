@@ -3639,72 +3639,55 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   }
 }
 
-/* Project sharing */
+/* Project list rows & inline Project Detail (Edit / Share / Notify) */
 .s-project-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
   min-width: 0;
   border-bottom: 1px solid var(--line);
 }
-.s-project-row > .s-line {
+.s-project-row > .s-project-item {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   border-bottom: 0;
-  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
 }
-.s-share-btn {
-  position: relative;
+.s-project-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+.s-project-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.s-project-title-row strong {
+  overflow-wrap: anywhere;
+}
+.s-project-copy small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s-project-muted-badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: none;
-  height: 36px;
-  min-height: 36px;
-  min-width: 44px;
-  padding: 0 13px;
+  padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid #d0e1ff;
-  background: #eef4ff;
-  color: #1d4ed8;
-  font-size: 12.5px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  box-shadow: 0 1px 2px rgba(24, 79, 177, 0.06);
-  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
-}
-.s-share-btn::after {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-}
-.s-share-btn:hover {
-  background: #e0ecff;
-  border-color: #a8c7fb;
-  color: #163fb3;
-  box-shadow: 0 2px 6px rgba(24, 79, 177, 0.12);
-}
-.s-share-btn:active {
-  transform: scale(0.98);
-}
-.s-share-btn:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-.s-share-btn svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: none;
 }
 .s-shared-section {
   margin-top: 24px;
@@ -3715,50 +3698,218 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   font-weight: 700;
   color: var(--muted);
 }
-.s-line-shared .s-shared-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  flex: 1;
-  text-align: left;
+.project-pref-detail-link {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
-}
-.s-line-shared .s-shared-copy strong,
-.s-line-shared .s-shared-copy small {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: 44px;
+  padding: 0 6px 0 10px;
+  margin-left: auto;
+  flex: none;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--accent, var(--blue));
+  text-decoration: none;
   white-space: nowrap;
 }
-#edit-setting:has(.s-share-dialog) {
-  width: min(460px, calc(100vw - 24px));
-  height: min(620px, 86dvh);
-  padding: 0;
-  overflow: hidden;
-  box-sizing: border-box;
+.project-pref-detail-link:hover {
+  background: rgba(32, 91, 218, 0.08);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-#edit-setting[open]:has(.s-share-dialog) {
-  display: flex;
-  flex-direction: column;
-}
-.s-share-dialog {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  max-width: 100%;
-}
-.s-share-head {
+.project-pref-detail-link svg {
+  width: 15px;
+  height: 15px;
   flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Inline Project Detail tabs & panels */
+.project-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.project-detail-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #edf2fb;
+  border: 1px solid #dbe5f5;
+}
+.project-detail-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #465a7b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.project-detail-tabs [role="tab"] svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.project-detail-tabs [role="tab"][aria-selected="true"] {
+  background: #ffffff;
+  color: #1648b8;
+  box-shadow: 0 1px 4px rgba(16, 42, 86, 0.12);
+}
+.project-detail-tabs [role="tab"]:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.project-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(22, 72, 184, 0.12);
+  color: #1648b8;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.project-detail-panel[hidden] {
+  display: none;
+}
+.project-detail-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.project-detail-form > label {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 650;
 }
-.s-share-dialog .s-top {
-  margin-bottom: 0;
+.project-detail-form input[name="name"],
+.project-detail-form textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid var(--field-edge, #becde6);
+  background: var(--surface, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+}
+.project-detail-form input[name="name"] {
+  min-height: 46px;
+  padding: 0 12px;
+}
+.project-detail-form textarea {
+  padding: 10px 12px;
+  line-height: 1.55;
+  resize: vertical;
+  min-height: 92px;
+}
+.project-detail-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.project-detail-form legend {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0 0 8px;
+}
+.project-detail-form .project-upload {
+  margin-top: 0;
+}
+.project-detail-form > small {
+  display: block;
+  margin-top: -6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--soft, var(--muted));
+}
+.project-detail-form :is(#project-edit-error, #project-edit-status):empty {
+  display: none;
+}
+.project-detail-form :is(#project-edit-error, #project-edit-status) {
+  margin: 0;
+}
+.project-detail-form .s-primary {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 12px;
+}
+.project-readonly-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 16px;
+  background: var(--field, #f7faff);
+}
+.project-readonly-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.project-readonly-list > div {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.project-readonly-list > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.project-readonly-list dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--soft, var(--muted));
+}
+.project-readonly-list dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.project-detail-notify-card {
+  margin-top: 8px;
+}
+.project-global-notices-link {
+  margin-top: 12px;
+}
+
+/* Inline Sharing Panel */
+.s-share-panel {
+  min-height: 240px;
 }
 .s-share-role-line {
   display: flex;
@@ -3766,24 +3917,19 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   gap: 8px;
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
-  min-height: 24px;
+  color: var(--soft, var(--muted));
+  min-height: 28px;
 }
 .s-share-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
-.s-share-dialog .s-note,
-.s-share-dialog .s-danger {
+.s-share-panel .s-note,
+.s-share-panel .s-danger {
   margin: 0;
 }
-.s-share-dialog :is(#share-issued-url, #share-status, #share-error):empty {
+.s-share-panel :is(#share-issued-url, #share-status, #share-error):empty {
   display: none;
 }
 .s-share-skeleton {
@@ -3796,23 +3942,20 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   width: 112px;
   height: 22px;
   border-radius: 999px;
-  background: #e9eff8;
 }
 .s-share-skeleton-block {
   height: 76px;
   border-radius: 12px;
-  background: linear-gradient(90deg, #eff4fc 25%, #e4ecf8 50%, #eff4fc 75%);
-  background-size: 200% 100%;
 }
 .s-share-skeleton-tall {
-  height: 180px;
+  height: 164px;
 }
 .s-share-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  border-top: 1px solid var(--edge, var(--line));
 }
 .s-share-body > .s-share-block:first-of-type {
   padding-top: 0;
@@ -3843,7 +3986,6 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 .s-share-tabs [role="tab"][aria-selected="true"] {
   background: #ffffff;
@@ -3875,8 +4017,8 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 12px;
   flex-wrap: wrap;
 }
 .s-share-member-info {
@@ -3930,19 +4072,19 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   box-sizing: border-box;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-edge, var(--line));
   border-radius: 10px;
   font: inherit;
   font-weight: 400;
   background: var(--surface, #ffffff);
-  color: var(--ink);
+  color: var(--bright, var(--ink));
 }
 .s-share-remove,
 .s-share-subrow button {
   min-height: 44px;
   padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge, var(--line));
   background: transparent;
   color: #b91c1c;
   font-weight: 600;
@@ -3950,8 +4092,8 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 .s-share-issued {
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  border-radius: 12px;
+  border: 1px solid var(--edge, var(--line));
   background: rgba(32, 91, 218, 0.06);
 }
 .s-share-issued .s-code {
@@ -3992,43 +4134,46 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   body:has(#mobile-sky[data-light=night]) .s-project-row {
     border-bottom-color: var(--edge);
   }
-  body:has(#mobile-sky[data-light=night]) .s-share-btn {
-    background: #1b3155;
-    color: #b9d7ff;
-    border-color: #355484;
-    box-shadow: 0 1px 3px rgba(4, 12, 28, 0.28);
+  body:has(#mobile-sky[data-light=night]) .s-project-muted-badge {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
   }
-  body:has(#mobile-sky[data-light=night]) .s-share-btn:hover {
-    background: #244171;
-    border-color: #4b71ad;
-    color: #ffffff;
+  body:has(#mobile-sky[data-light=night]) .project-pref-detail-link:hover {
+    background: rgba(163, 200, 255, 0.14);
   }
-  body:has(#mobile-sky[data-light=night]) .s-share-head {
-    border-bottom-color: #263b5e;
-  }
-  body:has(#mobile-sky[data-light=night]) .s-share-role-line {
-    color: #b7c9e6;
-  }
-  body:has(#mobile-sky[data-light=night]) .s-share-skeleton-pill,
-  body:has(#mobile-sky[data-light=night]) .s-share-skeleton-block {
-    background: #1a2d4c;
-  }
+  body:has(#mobile-sky[data-light=night]) .project-detail-tabs,
   body:has(#mobile-sky[data-light=night]) .s-share-tabs {
     background: #11203a;
     border-color: #2a4066;
   }
+  body:has(#mobile-sky[data-light=night]) .project-detail-tabs [role="tab"],
   body:has(#mobile-sky[data-light=night]) .s-share-tabs [role="tab"] {
     color: #a9bedf;
   }
+  body:has(#mobile-sky[data-light=night]) .project-detail-tabs [role="tab"][aria-selected="true"],
   body:has(#mobile-sky[data-light=night]) .s-share-tabs [role="tab"][aria-selected="true"] {
     background: #233c65;
     color: #f3f7ff;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   }
+  body:has(#mobile-sky[data-light=night]) .project-tab-count {
+    background: rgba(147, 197, 253, 0.22);
+    color: #dbeafe;
+  }
+  body:has(#mobile-sky[data-light=night]) .project-detail-form input[name="name"],
+  body:has(#mobile-sky[data-light=night]) .project-detail-form textarea,
   body:has(#mobile-sky[data-light=night]) .s-share-form input[type="email"] {
-    background: #0d182b;
-    color: #eef4ff;
-    border-color: #2f466d;
+    background: var(--field, #0f203d);
+    color: var(--bright, #f0f5ff);
+    border-color: var(--field-edge, #546f99);
+    color-scheme: dark;
+  }
+  body:has(#mobile-sky[data-light=night]) .project-readonly-card {
+    background: #11203a;
+    border-color: #2a4066;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-role-line {
+    color: #b7c9e6;
   }
   body:has(#mobile-sky[data-light=night]) .s-share-issued {
     background: rgba(96, 165, 250, 0.12);
@@ -4061,15 +4206,15 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     border-color: #3a4f74;
   }
 }
-@media (max-width: 420px) {
-  .s-share-btn {
-    height: 34px;
-    min-height: 34px;
-    padding: 0 11px;
+@media (max-width: 360px) {
+  .project-detail-tabs [role="tab"] {
+    gap: 4px;
+    padding: 6px 4px;
     font-size: 12px;
   }
-  .s-share-btn::after {
-    inset: -5px 0;
+  .project-detail-tabs [role="tab"] svg {
+    width: 14px;
+    height: 14px;
   }
 }
 

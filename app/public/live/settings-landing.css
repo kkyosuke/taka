@@ -278,25 +278,28 @@
 }
 .settings-panel { display:contents; }
 @media (max-width:800px) and (min-height:541px) {
-  .settings-panel { clip-path:inset(var(--settings-scroll,0px) 0 0); }
+  .settings-scene + .settings-panel { clip-path:inset(var(--settings-scroll,0px) 0 0); }
 }
 @media (max-width:800px) {
-  body:has(#page-settings:not([hidden]) .settings-scene) .home-icon {
+  body:has(#page-settings:not([hidden]) :is(.settings-scene,.settings-detail-head)) .home-icon {
     --orb-motion:running;
     & .bird { visibility:hidden; }
   }
-  html:has(#page-settings:is(:not([hidden]),.settings-departure) .settings-scene) {
+  html:has(#page-settings:is(:not([hidden]),.settings-departure) :is(.settings-scene,.settings-detail-head)) {
     --scene-height:clamp(86px,min(22dvh,50vw),190px);
     --settings-clearance:calc(110px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
     scroll-padding-block:calc(var(--board-header-offset) + var(--scene-height) + 4px) var(--settings-clearance);
   }
-  body:has(#page-settings:not([hidden]) .settings-scene) main {
+  html:has(#page-settings:not([hidden]) .settings-detail-head) {
+    scroll-padding-block:calc(var(--board-header-offset) + 96px) var(--settings-clearance);
+  }
+  body:has(#page-settings:not([hidden]) :is(.settings-scene,.settings-detail-head)) main {
     padding-bottom:0;
     margin-top:0;
     padding-inline:0;
   }
-  #page-settings:has(.settings-scene) { padding:0; }
-  #settings-content:has(.settings-scene) {
+  #page-settings:has(:is(.settings-scene,.settings-detail-head)) { padding:0; }
+  #settings-content:has(:is(.settings-scene,.settings-detail-head)) {
     max-width:none;
   }
   /* Keep scrolled controls below the transparent sticky skyline. */
@@ -305,6 +308,9 @@
     padding:12px 5% calc(24px + var(--settings-clearance));
     min-height:calc(100dvh - var(--board-header-offset) - var(--scene-height));
     background:var(--surface,white);
+  }
+  .settings-detail-head + .settings-panel {
+    min-height:calc(100dvh - var(--board-header-offset) - 96px);
   }
   @media (max-width:360px) {
     #account-controls summary { gap:8px; }
@@ -327,6 +333,7 @@
   }
   .settings-hayate, .companion-picker { height:min(47%,25vw); top:71%; }
   .settings-up { margin:0 0 -4px 5%; font-size:13px; }
+  .settings-detail-head .settings-up { margin:0; }
   .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; }
   #settings-content .settings-scene h1 { max-width:70%; font-size:clamp(18px,5.45vw,23px); }
   /* The board can already lay out the return target behind this inert page. */
@@ -360,6 +367,16 @@
     & .settings-up:hover {
       background:rgba(163,200,255,.14);
     }
+    & .settings-detail-head {
+      background:var(--surface,#12213b);
+      border-bottom-color:var(--edge,#2a4066);
+    }
+    & .settings-detail-count {
+      background:var(--field,#1b3155);
+      color:var(--soft,#b8cae8);
+      border-color:var(--edge,#2f4871);
+    }
+    & .settings-detail-sub { color:var(--soft,#b8cae8); }
     & #account-controls :is(.account-exit,.remove,.error) { color:#ffb3a9; }
     & #account-controls .profile-icon-clear:hover { background:rgba(255,179,169,.16); color:#ffb3a9; }
   }
@@ -370,8 +387,8 @@
   body:has(.from-orb[open]) :is([data-settings-companion-anchor],.settings-traveler) { visibility:hidden; }
 }
 @media (max-height:540px) and (max-width:800px) {
-  .settings-scene { position:relative; top:auto; }
-  html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
+  .settings-scene, .settings-detail-head { position:relative; top:auto; }
+  html:has(#page-settings:not([hidden]) :is(.settings-scene,.settings-detail-head)) { scroll-padding-block-start:var(--board-header-offset); }
 }
 
 /* Device registration is independent of account-wide channel choices. */
@@ -1095,6 +1112,7 @@
 @media (max-width:800px) {
   .settings-panel:has(> #board-instructions),
   .settings-panel > #board-instructions,
+  #board-instructions .rules-views,
   #board-instructions .rules-detail-view:not([hidden]),
   #board-instructions .rules-list-view:not([hidden]) {
     display:flex;
@@ -1102,6 +1120,7 @@
   }
   .settings-panel:has(> #board-instructions) { padding-bottom:calc(var(--settings-clearance) + 8px); }
   .settings-panel > #board-instructions,
+  #board-instructions .rules-views,
   #board-instructions .rules-detail-view:not([hidden]),
   #board-instructions .rules-list-view:not([hidden]),
   #board-instructions .rules-editor { flex:1 0 auto; }
@@ -1113,3 +1132,255 @@
   }
   #board-instructions textarea { align-self:stretch; }
 }
+
+/* Compact header for pushed detail views (project detail, MCP detail, support). */
+.settings-detail-head {
+  position:relative;
+  display:grid;
+  gap:8px;
+  padding:4px 0 14px;
+  margin-bottom:16px;
+  border-bottom:1px solid var(--edge,var(--line));
+  background:var(--surface,white);
+}
+.settings-detail-bar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+}
+.settings-detail-head .settings-up {
+  margin:0 0 0 -4px;
+}
+.settings-detail-count {
+  display:inline-flex;
+  align-items:center;
+  padding:3px 10px;
+  border-radius:999px;
+  border:1px solid var(--edge,#dbe5f5);
+  background:var(--field,#f2f6ff);
+  color:var(--soft,#4f6484);
+  font-size:12px;
+  font-weight:700;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.settings-detail-head .s-page-heading {
+  margin:0;
+}
+#settings-content .settings-detail-head h1 {
+  margin:0;
+  font-size:clamp(20px,3.2vw,24px);
+  line-height:1.25;
+  overflow-wrap:anywhere;
+}
+.settings-detail-hero {
+  display:flex;
+  align-items:center;
+  gap:14px;
+  min-width:0;
+}
+.settings-detail-tile {
+  width:46px;
+  height:46px;
+  border-radius:14px;
+  flex:none;
+}
+.settings-detail-tile img {
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  border-radius:inherit;
+}
+.settings-detail-copy {
+  min-width:0;
+  flex:1;
+  display:grid;
+  gap:2px;
+}
+.settings-detail-sub {
+  margin:0;
+  font-size:13px;
+  color:var(--soft,#566b8c);
+  line-height:1.4;
+}
+@media (max-width:800px) {
+  .settings-detail-head {
+    position:sticky;
+    z-index:2;
+    top:var(--board-header-offset);
+    margin:0;
+    padding:4px 5% 12px;
+    gap:6px;
+  }
+  .settings-detail-head .settings-up {
+    margin:0 0 0 -4px;
+  }
+  .settings-detail-tile {
+    width:42px;
+    height:42px;
+    border-radius:12px;
+  }
+  #settings-content .settings-detail-head h1 {
+    font-size:clamp(18px,5.2vw,22px);
+  }
+}
+
+/* Unified GPU-composited right-slide push/pop transitions inside settings. */
+#settings-content {
+  position:relative;
+}
+#page-settings[data-settings-slide] {
+  isolation:isolate;
+}
+#page-settings[data-settings-slide] #settings-content {
+  overflow-x:clip;
+}
+.settings-slide-stage {
+  position:absolute;
+  inset:0 0 auto 0;
+  overflow:hidden;
+  pointer-events:none;
+}
+.settings-slide-stage.is-underlay {
+  z-index:1;
+}
+.settings-slide-stage.is-leaving {
+  z-index:4;
+}
+.settings-slide-layer {
+  position:relative;
+  width:100%;
+  background:var(--surface,white);
+  will-change:transform;
+}
+.settings-slide-layer.is-leaving {
+  z-index:2;
+}
+.settings-slide-layer.is-leaving::before,
+.settings-slide-foreground::before,
+.settings-subview-foreground::before {
+  content:"";
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:-24px;
+  width:24px;
+  pointer-events:none;
+  background:linear-gradient(to left, rgba(15,23,42,.15), transparent);
+}
+.settings-slide-scrim,
+.settings-subview-scrim {
+  position:absolute;
+  inset:0;
+  background:rgba(15,23,42,.16);
+  pointer-events:none;
+  will-change:opacity;
+}
+.settings-slide-stage.is-underlay .settings-slide-scrim {
+  z-index:2;
+}
+.settings-slide-stage.is-leaving .settings-slide-scrim {
+  z-index:1;
+}
+.settings-slide-stage :is(.settings-scene,.settings-detail-head) {
+  position:relative;
+  top:0;
+}
+.settings-slide-stage .settings-up-ghost {
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  gap:3px;
+  padding:0 8px 0 2px;
+  margin:2px 0 -4px 16px;
+  font-size:13px;
+  font-weight:650;
+  color:#143d8f;
+}
+.settings-slide-stage .settings-detail-head .settings-up-ghost {
+  margin:0 0 0 -4px;
+}
+.settings-slide-stage .settings-up-ghost svg {
+  width:16px;
+  height:16px;
+  stroke-width:2.35;
+  flex:none;
+}
+.settings-slide-stage .s-page-heading-ghost {
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.settings-slide-stage .settings-scene .s-page-heading-ghost {
+  margin:2px 0 0 22px;
+  width:62%;
+}
+.settings-slide-stage .settings-detail-head .s-page-heading-ghost {
+  margin:0;
+}
+.settings-slide-stage .settings-panel-ghost {
+  display:contents;
+}
+@media (max-width:800px) {
+  .settings-slide-stage .settings-scene .settings-up-ghost { margin:0 0 -4px 5%; }
+  .settings-slide-stage .settings-scene .s-page-heading-ghost { margin:0 0 0 5%; width:91%; }
+  .settings-slide-stage .settings-panel-ghost {
+    display:flow-root;
+    padding:12px 5% calc(24px + var(--settings-clearance));
+    min-height:calc(100dvh - var(--board-header-offset) - var(--scene-height));
+    background:var(--surface,white);
+  }
+  .settings-slide-stage .settings-detail-head + .settings-panel-ghost {
+    min-height:calc(100dvh - var(--board-header-offset) - 96px);
+  }
+  #mobile-sky[data-light=night] ~ main .settings-slide-stage .settings-up-ghost { color:#dbeaff; }
+  #mobile-sky[data-light=night] ~ main .settings-slide-stage .settings-panel-ghost { color:var(--bright); }
+}
+.settings-slide-foreground {
+  position:relative;
+  top:0;
+  z-index:3;
+  background:var(--surface,white);
+  will-change:transform;
+}
+
+[data-subview-stage] {
+  position:relative;
+}
+[data-subview-stage].is-subview-sliding {
+  overflow:clip;
+}
+.settings-subview-underlay {
+  position:relative;
+  z-index:1;
+  will-change:transform;
+}
+.settings-subview-scrim {
+  z-index:2;
+}
+.settings-subview-foreground {
+  position:relative;
+  z-index:3;
+  background:var(--surface,white);
+  will-change:transform;
+}
+:is(.settings-subview-underlay,.settings-subview-foreground).is-overlay-layer {
+  position:absolute;
+  inset:0 0 auto 0;
+}
+@media (max-width:800px) {
+  #mobile-sky[data-light=night] ~ main {
+    & .settings-slide-scrim,
+    & .settings-subview-scrim {
+      background:rgba(2,8,20,.45);
+    }
+    & .settings-slide-layer.is-leaving::before,
+    & .settings-slide-foreground::before,
+    & .settings-subview-foreground::before {
+      background:linear-gradient(to left, rgba(2,8,20,.38), transparent);
+    }
+  }
+}
+
