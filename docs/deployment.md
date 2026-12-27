@@ -98,7 +98,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 
 ## リリースフローとタグ保護（SemVer）
 
-- **PR**: 簡易検証（資格情報・D1 移行検査、`checks` の Lint・型・単体/結合・ビルド・`@api`、および変更された `app/tests/*.spec.ts` のみ）を実行し、`verify` で判定する。
+- **PR**: 簡易検証（資格情報・D1 移行検査、`checks` の Lint・型・単体/結合・ビルド・`@api`、差分に紐づくミューテーション、および変更された `app/tests/*.spec.ts`）を実行し、`verify` で判定する。
 - **`main` へのマージ（push）**: 全件検証（`checks` 全工程・全ミューテーション・Playwright 8 分割）→ `verify` → `dev` 反映と HTTPS 検査 → **`releasable`** の順に実行する。`dev` の反映が古いコミットでスキップされた場合や失敗した場合は `releasable` を記録しない。`main` から `prd` への自動反映は行わない。
 - **本番（`prd`）リリース**: `releasable` が成功した `main` コミットにセマンティックバージョニングのタグ（`vMAJOR.MINOR.PATCH`、例 `v0.1.0`）を作成して push（または GitHub Release を作成）する。
   - `release_tag` が厳密な SemVer 形式、タグが指すコミット SHA、`main` 履歴への到達性、既存の SemVer タグより古くないこと、GitHub Actions（`integration_id: 15368`）による `releasable` 成功、`ci.yml` の `main` push 実行で作成した有効な配布物の存在をすべて照合する。
@@ -167,7 +167,7 @@ bash infra/ci/test-age.sh
 | --- | --- |
 | `checks` | PR では Lint、型、単体・結合テスト、`@api` E2E、ビルドを実行。`main`・手動実行（`full`）では加えて配布物の暗号化テスト、ローカル D1 移行、Worker のビルドとテスト、dev・prd のローカル Pulumi プレビュー、配布ファイルの作成と保存を実行 |
 | `e2e_pr` | PR で新規追加・変更された `app/tests/*.spec.ts` のみを Playwright で実行 |
-| `mutations` | `full` 時のみ実行。アプリ、MCP、インフラのミューテーションテスト |
+| `mutations` | `full` 時はアプリ・MCP・インフラの全件を実行。PR 時は変更差分に紐づくアプリスイート（`--suite`）および `mcp` / `infra` の該当ミューテーションのみ並列実行 |
 | `e2e` | `full` 時のみ実行。Playwright がテストファイルを8組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
 | `releasable` | `main` への push で `verify`（全件テスト）と `deploy`（`dev` 反映＋HTTPS 検査）が両方成功したときにだけ成功を記録する。`v*` タグルールセットの必須チェック |
 | `release_tag` | `v*` タグ（またはタグでの手動実行）で SemVer・`main` 履歴・`releasable`・最新性・検証済み成果物を照合する |
