@@ -38,7 +38,7 @@ test("同一 PR の更新と連続 push で検証を置き換え、手動実行�
   }
 });
 
-test("plan の後に対象の検証を並列で開始し、PR は簡易・main は全件を実行する", () => {
+test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分変異・main は全件を実行する", () => {
   const { plan, checks, mutations, e2e, e2e_pr } = flow.jobs;
   assert.equal(plan.if, runChecks);
   assert.equal(plan.steps[0].with["fetch-depth"], 0);
@@ -47,11 +47,28 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易・main �
   assert.equal(plan.steps.at(-1).run, "node infra/ci-scope.ts");
   assert.equal(plan.outputs.scope, "${{ steps.scope.outputs.scope }}");
   assert.equal(plan.outputs.specs, "${{ steps.scope.outputs.specs }}");
+  assert.equal(plan.outputs.app_mutations, "${{ steps.scope.outputs.app_mutations }}");
+  assert.equal(plan.outputs.mcp_mutations, "${{ steps.scope.outputs.mcp_mutations }}");
+  assert.equal(plan.outputs.infra_mutations, "${{ steps.scope.outputs.infra_mutations }}");
   assert.doesNotMatch(JSON.stringify(plan), /secrets\./);
   assert.equal(checks.if, "needs.plan.outputs.scope != 'docs'");
   assert.equal(e2e_pr.if, "needs.plan.outputs.scope == 'pr-specs'");
-  assert.equal(mutations.if, "needs.plan.outputs.scope == 'full'");
+  assert.equal(
+    mutations.if.trim().replace(/\s+/g, " "),
+    "needs.plan.outputs.scope == 'full' || (needs.plan.outputs.scope != 'docs' && (needs.plan.outputs.app_mutations != '' || needs.plan.outputs.mcp_mutations == 'true' || needs.plan.outputs.infra_mutations == 'true'))",
+  );
   assert.equal(e2e.if, "needs.plan.outputs.scope == 'full'");
+  const [appMut, mcpMut, infraMut] = mutations.steps.slice(-3);
+  assert.equal(appMut.if, "needs.plan.outputs.scope == 'full' || needs.plan.outputs.app_mutations != ''");
+  assert.deepEqual(appMut.env, {
+    SCOPE: "${{ needs.plan.outputs.scope }}",
+    APP_MUTATIONS: "${{ needs.plan.outputs.app_mutations }}",
+  });
+  assert.match(appMut.run, /node tests\/planning-mutations\.mjs --suite "\$APP_MUTATIONS"/);
+  assert.equal(mcpMut.if, "needs.plan.outputs.scope == 'full' || needs.plan.outputs.mcp_mutations == 'true'");
+  assert.equal(mcpMut.run, "bun run --cwd mcp test:mutation");
+  assert.equal(infraMut.if, "needs.plan.outputs.scope == 'full' || needs.plan.outputs.infra_mutations == 'true'");
+  assert.equal(infraMut.run, "bun run --cwd infra test:mutation");
   assert.deepEqual(checks.steps.find((step: { run?: string }) => step.run?.includes("--grep @api")), {
     if: "needs.plan.outputs.scope != 'full'",
     run: "bun run test:e2e --grep @api",
@@ -79,7 +96,7 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易・main �
   assert.match(e2e_pr.steps.at(-3).run, /bun run test:e2e "\$\{specs\[@\]\}"/);
 });
 
-test("必須の verify は PR の簡易計画だけを認め、main・失敗・中断を見逃さない", () => {
+test("必須の verify は PR の簡易計画・差分変異だけを認め、main・失敗・中断を見逃さない", () => {
   const { verify } = flow.jobs;
   assert.deepEqual(verify.needs, ["plan", ...suites]);
   assert.equal(verify.if.trim().replace(/\s+/g, " "), `always() && ${runChecks}`);
@@ -90,6 +107,9 @@ test("必須の verify は PR の簡易計画だけを認め、main・失敗・�
     PLAN: "${{ needs.plan.result }}",
     SCOPE: "${{ needs.plan.outputs.scope }}",
     SPECS: "${{ needs.plan.outputs.specs }}",
+    APP_MUTATIONS: "${{ needs.plan.outputs.app_mutations }}",
+    MCP_MUTATIONS: "${{ needs.plan.outputs.mcp_mutations }}",
+    INFRA_MUTATIONS: "${{ needs.plan.outputs.infra_mutations }}",
     CHECKS: "${{ needs.checks.result }}",
     MUTATIONS: "${{ needs.mutations.result }}",
     E2E: "${{ needs.e2e.result }}",
@@ -102,6 +122,9 @@ test("必須の verify は PR の簡易計画だけを認め、main・失敗・�
     E2E: "success",
     E2E_PR: "skipped",
     SPECS: "",
+    APP_MUTATIONS: "",
+    MCP_MUTATIONS: "false",
+    INFRA_MUTATIONS: "false",
   };
   function run(results: Record<string, string>, event = "pull_request") {
     const env = { GITHUB_EVENT_NAME: event, ...results };
@@ -113,11 +136,20 @@ test("必須の verify は PR の簡易計画だけを認め、main・失敗・�
     run({ ...base, SCOPE: "pr-specs", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "" }),
     1,
   );
+  // docs with leaked mutation flags must fail.
+  assert.equal(
+    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" }),
+    1,
+  );
   for (const expected of [
     { ...base, SCOPE: "full" },
     { ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
     { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", APP_MUTATIONS: "billing" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", MCP_MUTATIONS: "true" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" },
     { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "tests/legal.spec.ts" },
+    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "success", SPECS: "tests/legal.spec.ts", APP_MUTATIONS: "hayate-live-parity" },
   ]) {
     assert.equal(run(expected), 0, expected.SCOPE);
     for (const event of ["push", "workflow_dispatch"])

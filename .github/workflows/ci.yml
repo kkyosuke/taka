@@ -50,6 +50,9 @@ jobs:
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       specs: ${{ steps.scope.outputs.specs }}
+      app_mutations: ${{ steps.scope.outputs.app_mutations }}
+      mcp_mutations: ${{ steps.scope.outputs.mcp_mutations }}
+      infra_mutations: ${{ steps.scope.outputs.infra_mutations }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -182,7 +185,12 @@ jobs:
 
   mutations:
     needs: plan
-    if: needs.plan.outputs.scope == 'full'
+    if: >-
+      needs.plan.outputs.scope == 'full' ||
+      (needs.plan.outputs.scope != 'docs' &&
+       (needs.plan.outputs.app_mutations != '' ||
+        needs.plan.outputs.mcp_mutations == 'true' ||
+        needs.plan.outputs.infra_mutations == 'true'))
     concurrency:
       group: taka-mutations-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
       cancel-in-progress: true
@@ -194,10 +202,22 @@ jobs:
       - *bun
       - *install
       - name: アプリのミューテーションテスト
+        if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.app_mutations != ''
         working-directory: app
-        run: node tests/planning-mutations.mjs
-      - run: bun run --cwd mcp test:mutation
-      - run: bun run --cwd infra test:mutation
+        env:
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          APP_MUTATIONS: ${{ needs.plan.outputs.app_mutations }}
+        run: |
+          if [[ "$SCOPE" == full ]]; then
+            node tests/planning-mutations.mjs
+          else
+            [[ "$APP_MUTATIONS" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]]
+            node tests/planning-mutations.mjs --suite "$APP_MUTATIONS"
+          fi
+      - if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.mcp_mutations == 'true'
+        run: bun run --cwd mcp test:mutation
+      - if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.infra_mutations == 'true'
+        run: bun run --cwd infra test:mutation
 
   e2e:
     needs: plan
@@ -255,6 +275,9 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           SCOPE: ${{ needs.plan.outputs.scope }}
           SPECS: ${{ needs.plan.outputs.specs }}
+          APP_MUTATIONS: ${{ needs.plan.outputs.app_mutations }}
+          MCP_MUTATIONS: ${{ needs.plan.outputs.mcp_mutations }}
+          INFRA_MUTATIONS: ${{ needs.plan.outputs.infra_mutations }}
           CHECKS: ${{ needs.checks.result }}
           MUTATIONS: ${{ needs.mutations.result }}
           E2E: ${{ needs.e2e.result }}
@@ -263,11 +286,15 @@ jobs:
           echo "plan=$PLAN scope=$SCOPE checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR"
           [[ "$PLAN" == success ]]
           [[ "$GITHUB_EVENT_NAME" == pull_request || "$SCOPE" == full ]]
+          expected_mutations=skipped
+          if [[ "$SCOPE" == full || -n "$APP_MUTATIONS" || "$MCP_MUTATIONS" == true || "$INFRA_MUTATIONS" == true ]]; then
+            expected_mutations=success
+          fi
           case "$SCOPE" in
             full)     expected="success success success skipped" ;;
-            docs)     expected="skipped skipped skipped skipped" ;;
-            pr-fast)  expected="success skipped skipped skipped" ;;
-            pr-specs) [[ -n "$SPECS" ]]; expected="success skipped skipped success" ;;
+            docs)     [[ -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped" ;;
+            pr-fast)  expected="success $expected_mutations skipped skipped" ;;
+            pr-specs) [[ -n "$SPECS" ]]; expected="success $expected_mutations skipped success" ;;
             *) exit 1 ;;
           esac
           [[ "$CHECKS $MUTATIONS $E2E $E2E_PR" == "$expected" ]]
