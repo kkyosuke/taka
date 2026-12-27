@@ -83,6 +83,13 @@ test("ハッシュ付きバンドルと縮小メール画像が生成され、_h
     "board-core must not import unhashed /live/account.bundle.js",
   );
   const board = readFileSync(".generated/board.html", "utf8");
+  const appScript = readFileSync("public/demo/app.js");
+  const appHash = createHash("sha256").update(appScript).digest("hex").slice(0, 10);
+  assert.equal(builtAssets.boardAppJs, `/live/bundles/board-app.${appHash}.bundle.js`);
+  assert.deepEqual(readFileSync(".open-next/assets" + builtAssets.boardAppJs), appScript);
+  assert.ok(board.includes(`<script src="${builtAssets.boardAppJs}"></script>`));
+  assert.ok(!board.includes("/demo/app.js"));
+  assert.ok(readFileSync(".open-next/assets/demo/preview.html", "utf8").includes('<script src="/demo/app.js"></script>'));
   const release = JSON.parse(readFileSync(".generated/release.json", "utf8"));
   const stylesheets = board.match(/<link[^>]+rel="stylesheet"[^>]*>/g) ?? [];
   const expectedStylesheets = [
@@ -357,6 +364,10 @@ test("dev は IP 制限なしで本番同様に動作しつつ、noindex・指�
   );
   assert.equal(
     (await check(builtAssets.boardCoreJs, 200, anyIp)).headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(
+    (await check(builtAssets.boardAppJs, 200, anyIp)).headers.get("cache-control"),
     "public, max-age=31536000, immutable",
   );
   assert.equal(

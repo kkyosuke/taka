@@ -483,11 +483,13 @@ test("assets.mjs・app/route.ts・launch-images.mjs のバンドル構成と画�
   assert.match(assetsScript, /\.replace\(filterSheet,\s*\(\)\s*=>\s*`<style data-task-filters>\$\{filterCss\}<\/style>`\)/);
   assert.match(assetsScript, /\.replace\(uiCssBlock,\s*`<link rel="stylesheet" href="\$\{boardUiCss\}">`\)/);
 
+  // The entry point must track the code it calls, even with an older /demo/app.js in cache.
+  assert.match(assetsScript, /bundleFiles\("board-app",\s*"bundle\.js",\s*\["public\/demo\/app\.js"\]/);
   // Deferred Hayate bundle and PWA startup injection slot between board-core and board-runtime.
   assert.match(assetsScript, /<script src="\$\{hayateJs\}" defer><\/script>/);
   assert.match(
     assetsScript,
-    /<script src="\$\{boardCoreJs\}"><\/script><!-- pwa-startup-slot --><script src="\$\{boardRuntimeJs\}"><\/script><script src="\/demo\/app\.js"><\/script>/,
+    /<script src="\$\{boardCoreJs\}"><\/script><!-- pwa-startup-slot --><script src="\$\{boardRuntimeJs\}"><\/script><script src="\$\{boardAppJs\}"><\/script>/,
   );
   assert.match(appRouteSource, /"<!-- pwa-startup-slot -->",\s*'<script src="\/live\/pwa-startup\.js"><\/script>'/);
   assert.match(appRouteSource, /href="\$\{assets\.companionBundle\}" as="script"/);

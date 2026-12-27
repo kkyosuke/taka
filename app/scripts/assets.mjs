@@ -333,6 +333,7 @@ const [
   companionBundle,
   boardCoreJs,
   boardRuntimeJs,
+  boardAppJs,
   hayateJs,
 ] = await Promise.all([
   emitBundle("preflight", "bundle.js", preflightSource),
@@ -424,6 +425,9 @@ const [
     "public/live/schedule-calendar.js",
     "public/live/viewport-zoom-lock.js",
   ], minifyJs),
+  // Keep the already-minified entry in its own script after the runtime.
+  // Only the public demo can use the fixed URL across board releases.
+  bundleFiles("board-app", "bundle.js", ["public/demo/app.js"], (source) => source),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",
     "public/live/hayate-reviews.js",
@@ -549,7 +553,7 @@ const board = demo
   .replace(/<template id="courier">[\s\S]*?<\/template>/, (match) => compactSvg(match))
   .replace(
     lateDemoScripts,
-    `<script src="${boardCoreJs}"></script><!-- pwa-startup-slot --><script src="${boardRuntimeJs}"></script><script src="/demo/app.js"></script>`,
+    `<script src="${boardCoreJs}"></script><!-- pwa-startup-slot --><script src="${boardRuntimeJs}"></script><script src="${boardAppJs}"></script>`,
   )
   .replace(
     '<!-- live-request-action -->',
@@ -612,6 +616,7 @@ await writeFile(
     companionBundle,
     boardCoreJs,
     boardRuntimeJs,
+    boardAppJs,
     hayateJs,
   }),
 );
