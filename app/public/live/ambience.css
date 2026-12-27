@@ -289,6 +289,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .todo-context, & .reports li { color:var(--soft); }
       & .todo-context strong { color:var(--bright); }
       & .reply { border-top-color:var(--edge); }
+      & .proposal-actions [data-vote=reject] { background:#401f32; color:#ffb7c4; border-color:#88405c; }
+      & .proposal-actions [data-vote=approve] { background:#83e8c0; color:#092f28; border-color:#83e8c0; }
       & .review-decision legend { color:var(--soft); }
       & .review-decision .voice-button:not(.voice-active) {
         background:#1a3157; border-color:#355484; color:var(--accent);

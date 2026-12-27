@@ -352,20 +352,24 @@ window.takaTodoFlight = (() => {
     };
   }
 
-  function land(state) {
+  function landingScale(target, rect, later) {
+    const size = later && target.naturalWidth
+      ? Math.min(rect.width * target.naturalHeight / target.naturalWidth, rect.height) : rect.width;
+    return size / birdSize;
+  }
+
+  function land(state, onArrival) {
     const target = destination(state);
     const perch = target?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
     const [x, y] = center(perch);
-    const size = state === "later" && target.naturalWidth
-      ? Math.min(perch.width * target.naturalHeight / target.naturalWidth, perch.height) : perch.width;
-    const contact = pose(x, y, size / birdSize);
+    const contact = pose(x, y, landingScale(target, perch, state === "later"));
     const kind = state === "card" ? "land" : state === "later" ? "later" : "greet";
     if (!motion) {
       // A tab switch can already have data. Skip the loading loop.
       return flyFromOrb(kind, contact);
     }
-    redirect(kind, contact);
+    redirect(kind, contact, quiet, onArrival);
   }
 
   // Reuse the same stage on a direction change. Read the exact rendered pose
@@ -417,17 +421,19 @@ window.takaTodoFlight = (() => {
 
   // The courier has left the viewport with the reply. Sweep back from the
   // same edge, bank past the perch and settle at the real target position.
-  function afterCard(sending) {
+  function afterCard(sending, direction) {
     stopReaction();
     if (!phone.matches || reducedMotion.matches || document.hidden || todo.hidden ||
         detailIsOpen() || motion || document.querySelector("dialog[open]")) return;
     const perch = destination("card");
     const paused = cards.querySelector(".paused img");
     if (!sending && !paused) return; // The kick lands on the new card itself.
-    const rect = (perch || paused || replay).getBoundingClientRect();
+    const later = todo.hasAttribute("data-todo-later-featured") && destination("later");
+    const target = perch || paused || later || replay;
+    const rect = target.getBoundingClientRect();
     if (!rect.width || rect.bottom < 0 || rect.top > innerHeight) return;
     const [x, y] = center(rect);
-    const contact = pose(x, y, rect.width / birdSize);
+    const contact = pose(x, y, landingScale(target, rect, later));
     const top = header.getBoundingClientRect().bottom + 37;
     if (paused) {
       const path = swoop(pose(x, top), contact, 340, 38);
@@ -436,15 +442,16 @@ window.takaTodoFlight = (() => {
     }
 
     // Return below the greeting so the message stays readable.
-    const start = pose(innerWidth + 42, y + 58, 1.18, 10);
-    const turn = pose(x - Math.min(48, innerWidth * .12), Math.max(top, y - 18), 1.24, -12);
-    const speed = [0, .16, 0, .08, 0];
-    const inbound = bridge(start, [-.64, -.36, 0, 0, 0], turn, speed, 380);
+    const side = direction === "left" ? -1 : 1;
+    const start = pose(side < 0 ? -42 : innerWidth + 42, y + 58, 1.18, 10 * side);
+    const turn = pose(x - side * Math.min(48, innerWidth * .12), Math.max(top, y - 18), 1.24, -12 * side);
+    const speed = [0, .16, 0, .08 * side, 0];
+    const inbound = bridge(start, [-.64 * side, -.36, 0, 0, 0], turn, speed, 380);
     const settle = bridge(turn, speed, contact, quiet, 310);
     const path = t => t < 380 ? inbound(t) : settle(t - 380);
-    animate(perch ? "land" : "greet", path, 690, follow(path, 690, { airborne: true }), () => {
+    animate(perch ? "land" : later ? "later" : "greet", path, 690, follow(path, 690, { airborne: true }), () => {
       clearFlight();
-      if (sending && !perch) celebrate();
+      if (sending && target === replay) celebrate();
     });
   }
 
@@ -502,7 +509,9 @@ window.takaTodoFlight = (() => {
     const allowed = inTodo && !answered && !detailIsOpen() &&
       !document.querySelector("dialog[open]") &&
       !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
+    const waiting = cards.querySelector(".todo-swipe-wait");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
+      : waiting ? "sending"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
       : todo.hasAttribute("data-todo-later-featured") ? "later"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
@@ -511,10 +520,15 @@ window.takaTodoFlight = (() => {
       if (stage?.dataset.phase === "return") clearFlight();
       return;
     }
-    const arriving = entering || (phase === "loading" && motion);
+    const sentLast = phase === "sending" && next === "zero";
+    const arriving = entering || (["loading", "sending"].includes(phase) && motion);
     phase = next;
     if (next === "loading") launch(start);
-    else if (next && arriving) land(next);
+    else if (next === "sending") {
+      const x = waiting.dataset.side === "left" ? -40 : innerWidth + 40;
+      launch(pose(x, innerHeight * .36, 1));
+    }
+    else if (next && arriving) land(next, sentLast ? () => { clearFlight(); celebrate(); } : undefined);
     else clearFlight();
   }
   function update() {

@@ -189,11 +189,14 @@
   }
   /* On phones the companion lives in the orb or in the scene, never both. */
   #overview > img { display: none; }
-  #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img),
+  #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img, .later-note-companion img),
   #page-todo:has(.todo-flight-stage[data-phase="paused"]) .paused img,
   #page-todo .deck:not(.outgoing) .hawk,
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .todo-perched-bird,
-  #cards:has(.outgoing) .deck:not(.deliver.outgoing) .todo-perched-bird {
+  #cards:has(.outgoing:not([hidden])) .deck:not(.outgoing) .todo-perched-bird,
+  #cards .skip-card.outgoing .todo-perched-bird,
+  #cards:has(.outgoing:not([hidden])) .todo-swipe-wait img,
+  #page-todo:has(.todo-flight-stage) .todo-swipe-wait img {
     visibility: hidden;
   }
   #page-todo .deck:not(.outgoing) .hawk { animation: none; }
@@ -222,6 +225,7 @@
   body[data-authenticated] #page-todo #cards:has(.outgoing[data-send-swipe=sending]) {
     --mobile-carry-trip:570ms;
   }
+  #page-todo .outgoing[data-binary-pending] .hawk { display: none; }
   body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
   body:not([data-authenticated]) #page-todo .deliver .hawk {
     animation: take-hold var(--trip) both;

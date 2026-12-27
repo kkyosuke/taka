@@ -174,11 +174,13 @@ function renderTodo() {
     return;
   }
   const openQuestions = questions.filter((r) => (r.k === 2 && !r.reply) || r.ownerTodo);
-  const waiting = orderTodoWaiting(liveBoard ? showLater(openQuestions) : openQuestions);
+  const pending = liveBoard ? pendingTodoWork() : [];
+  const decisions = pending.length;
+  const waiting = liveBoard ? showLater(openQuestions, mobileTodo && decisions > 0) : openQuestions;
   const n = waiting.length;
   const ownerCount = waiting.filter((r) => r.ownerTodo).length;
   const questionCount = n - ownerCount;
-  const emptyState = liveBoard && !answered && !openQuestions.length ? liveBoard.todoEmptyStatus() : "";
+  const emptyState = liveBoard && !answered && !openQuestions.length && !decisions ? liveBoard.todoEmptyStatus() : "";
   const compact = phone.matches && ["ready", "setup"].includes(emptyState);
   if (liveBoard) {
     $("#page-todo").toggleAttribute("data-todo-compact", compact);
@@ -198,7 +200,7 @@ function renderTodo() {
   const emptyStatus = $("#todo-empty-status");
   if (emptyStatus.textContent !== announcement) emptyStatus.textContent = announcement;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
-  const decisions = liveBoard ? renderWorkInbox(n) : 0;
+  if (liveBoard) renderWorkInbox(n, mobileTodo ? [] : pending);
   const badgeTotal = n + decisions;
   $("#badge").textContent = badgeTotal;
   $("#badge").hidden = !badgeTotal;
@@ -218,6 +220,7 @@ function renderTodo() {
       : questionCount === 0
         ? `<strong>自分のタスクが <b>${n}</b> 件あります</strong><small>作業が終わったらカードから完了を記録できます。</small>`
         : `<strong>対応待ちのタスクが <b>${n}</b> 件あります</strong><small>AI への返信や自分担当タスクの完了をここから行えます。</small>`
+    : decisions ? `<strong>判断が必要な提案が <b>${decisions}</b> 件あります</strong>`
     : openQuestions.length ? "<strong>あとで確認する質問があります</strong>"
     : emptyState === "stale"
       ? "<strong>返信待ちを確認できませんでした</strong>"
@@ -242,7 +245,7 @@ function renderTodo() {
   const restoreFocus = liveBoard ? captureTodoQuestionFocus(cards) : () => {};
   rememberTodoDownstream(cards);
   const restoreDownstreamFocus = captureTodoDownstreamFocus(cards);
-  const finishCards = (visible) => {
+  const finishCards = (visible, previewNext) => {
     bindDrafts(cards);
     if (!liveBoard) return;
     if (!answered && !phone.matches) {
@@ -252,22 +255,30 @@ function renderTodo() {
       });
     }
     if (!answered) bindLater(cards, visible);
-    if (!answered) window.takaTodoBinarySwipe?.bind(cards, visible);
+    if (!answered) window.takaTodoBinarySwipe?.bind(cards, visible, previewNext);
     const remeasure = bindTodoQuestions(cards);
     restoreFocus();
     restoreContextFocus();
     restoreDownstreamFocus();
     void hydrateTodoTaskMessages(cards, visible).then(remeasure);
   };
-  const mobile = phone.matches && !answered && n > 0;
+  const mobile = phone.matches && !answered && badgeTotal > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
   placeTodoDeckTools(phone.matches && (mobile || answered));
   if (mobile) {
-    renderDeck(waiting);
-    finishCards(waiting.filter((task) => task.id === currentId));
+    const deck = mobileTodo && decisions ? waiting.concat(todoWorkCards(pending)) : waiting;
+    // Build the next card with the same controls and content, without advancing
+    // the queue or badge until the current decision is actually saved.
+    const showDeck = (queue, preview = false) => {
+      const entry = renderDeck(queue, preview);
+      const next = !preview && entry && queue.length > 1
+        ? () => showDeck(queue.filter(row => row !== entry), true) : null;
+      finishCards(entry && !entry.source ? [entry] : [], next);
+    };
+    showDeck(orderTodoWaiting(deck));
     return;
   }
-  const visible = answered ? questions.filter((r) => r.reply) : waiting;
+  const visible = answered ? questions.filter((r) => r.reply) : orderTodoWaiting(waiting);
   $("#cards").innerHTML =
     visible
       .map(
@@ -281,13 +292,13 @@ function renderTodo() {
       )
       .join("") ||
     (compact ? "" : ["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
-      : !answered && openQuestions.length ? ""
+      : !answered && (openQuestions.length || decisions) ? ""
     : emptyState === "stale" ? '<div class="todo-empty-unavailable"></div>'
       : `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`);
   cards
     .querySelectorAll("[data-todo-reply], .mine p")
     .forEach((p, i) => (p.textContent = visible[i].reply));
-  if (liveBoard && !compact && !answered && !n) liveBoard.emptyInbox();
+  if (liveBoard && !compact && !answered && !badgeTotal) liveBoard.emptyInbox();
   finishCards(visible);
 }
 const aiResumeWait = "ai-resume";
@@ -729,7 +740,8 @@ document.addEventListener("click", (e) => {
   }
   if (a.hash === "#todo" && (currentPage !== "todo" || answered)) {
     answered = false;
-    renderTodo();
+    // The hidden form still owns the pending decision and its undo action.
+    if (!$("#cards [data-binary-pending]")) renderTodo();
   }
   if (liveBoard && a.hash === "#create") {
     e.preventDefault();
@@ -818,7 +830,7 @@ function route() {
         ),
       );
     liveBoard?.setNoticeDestination(page === "notices");
-    if (page === "todo") bindDrafts($("#cards"));
+    if (page === "todo" && !$("#cards [data-binary-pending]")) bindDrafts($("#cards"));
     if (page === "dependencies") {
       renderDependencies();
       $("#dependency-heading").focus({ preventScroll: true });

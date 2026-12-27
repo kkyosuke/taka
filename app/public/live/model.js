@@ -1714,6 +1714,42 @@ window.takaBoard = (() => {
     field.before(group);
   }
 
+  async function decideTodoProposal(deck, button, entry, task, proposal) {
+    if (sending || !deck.isConnected || deck.inert || findTask(task.id) !== entry.source) return;
+    const decision = button.dataset.vote;
+    const swipe = window.takaTodoBinarySwipe?.saving(deck);
+    const error = deck.querySelector('[role="alert"]');
+    error.hidden = true;
+    sending = true;
+    generation++;
+    loading = false;
+    deck.inert = true;
+    window.takaLoading.setButtonBusy(button, true, "保存しています…");
+    try {
+      try {
+        await postProposalDecision(task, entry.kind, proposal.id, decision);
+      } catch (e) {
+        deck.inert = false;
+        window.takaLoading.setButtonBusy(button, false, "保存しています…");
+        error.textContent = e.message;
+        swipe?.restore();
+        error.hidden = false;
+        if (document.activeElement === document.body) button.focus({ preventScroll: true });
+        return;
+      }
+      // Remove only the saved decision. A failed refresh must not offer it again.
+      entry.source.raw[entry.kind === "followups" ? "pendingFollowup" : "pendingProposal"] = false;
+      lastBoardContent = lastBoardEtag = "";
+      window.takaPulse?.("sent");
+      if (deck.isConnected && currentPage === "todo" && !detailIsOpen()) {
+        deck.inert = false;
+        await advanceCard(deck, "deliver", swipe);
+      } else refresh();
+    } finally {
+      sending = false;
+    }
+    await sync(false, { saved: true });
+  }
   async function send(form, row, message, deck) {
     if (sending || row.raw.latestKind !== "question") return;
     sending = true;
@@ -1722,6 +1758,7 @@ window.takaBoard = (() => {
     const field = form.querySelector("textarea");
     const submitBtn = form.querySelector('button[type="submit"]');
     const swipeSending = deck?.dataset.sendSwipe === "sending";
+    const swipe = window.takaTodoBinarySwipe?.saving(deck);
     const decision = form.elements.namedItem("reviewDecision")?.value;
     const decisionKey = row.raw.questionType === "permission" ? "permissionDecision" : "reviewDecision";
     const choices = form.querySelector(".review-decision");
@@ -1756,6 +1793,7 @@ window.takaBoard = (() => {
         });
         if (queued.ok) {
           if (deck) clearSendSwipe(deck);
+          swipe?.restore();
           drafts.delete(row.raw.latestEventId);
           reviewDrafts.delete(row.raw.latestEventId);
           field.value = "";
@@ -1775,6 +1813,7 @@ window.takaBoard = (() => {
       }
       const alert = document.createElement("p");
       if (deck) clearSendSwipe(deck);
+      swipe?.restore();
       alert.className = "reply-error";
       alert.setAttribute("role", "alert");
       alert.textContent =
@@ -1814,7 +1853,7 @@ window.takaBoard = (() => {
       lastBoardContent = "";
       lastBoardEtag = "";
       if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
-        await advanceCard(deck, "deliver");
+        await advanceCard(deck, "deliver", swipe);
       else {
         refresh();
         if (detailIsOpen() && location.hash.endsWith("/" + row.id))
@@ -2419,6 +2458,7 @@ window.takaBoard = (() => {
     },
     start,
     send,
+    decideTodoProposal,
     completeOwn,
     emptyInbox,
     readyPrerequisites: () => data?.readyPrerequisites ?? [],

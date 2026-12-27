@@ -1,11 +1,22 @@
 // Human decisions stay separate from ordinary replies and result approvals.
-function renderWorkInbox(waiting) {
-  const box = $("#work-inbox");
-  const inTodoScope = (r) => liveBoard.inTodoScope(r);
-  const pending = rows.filter(
-    (r) => r.raw?.canEdit !== false && inTodoScope(r) && (r.raw?.pendingProposal || r.raw?.pendingFollowup),
+function pendingTodoWork() {
+  return rows.filter(
+    (r) => r.raw?.canEdit !== false && liveBoard.inTodoScope(r) && (r.raw?.pendingProposal || r.raw?.pendingFollowup),
   );
-  const queued = rows.filter((r) => r.raw?.canReply !== false && inTodoScope(r) && awaitsAgentResume(r.raw));
+}
+
+// The app badge counts source tasks. Each decision gets a separate card and
+// skip key, even when the same task also has an unanswered question.
+function todoWorkCards(pending) {
+  return pending.flatMap(source => [
+    ...(source.raw.pendingProposal ? [{ id: "work-" + source.id, source, kind: "proposals" }] : []),
+    ...(source.raw.pendingFollowup ? [{ id: "followup-" + source.id, source, kind: "followups" }] : []),
+  ]);
+}
+
+function renderWorkInbox(waiting, pending) {
+  const box = $("#work-inbox");
+  const queued = rows.filter((r) => r.raw?.canReply !== false && liveBoard.inTodoScope(r) && awaitsAgentResume(r.raw));
   const queue = $("#work-queue");
   queue.hidden = !queued.length;
   const delayed = (r) => r.raw.resumeOverdue || r.raw.stalled;
@@ -27,7 +38,7 @@ function renderWorkInbox(waiting) {
     box.replaceChildren();
     box.open = false;
     delete box.dataset.key;
-    return 0;
+    return;
   }
   if (!box.dataset.key) box.open = !waiting;
   const html =
@@ -37,7 +48,7 @@ function renderWorkInbox(waiting) {
         (r) => `<div>
       <a href="${link(r, "todo")}">${taskCode(r)}　${r.title}</a>
       ${r.raw.pendingProposal ? `<button type="button" class="detail-utility-action" data-view-work="${escapeHtml(r.id)}">提案を見る</button>` : ""}
-      ${r.raw.pendingFollowup ? `<a class="detail-utility-action" href="${link(r, "todo")}">次の依頼案</a>` : ""}
+      ${r.raw.pendingFollowup ? `<button type="button" class="detail-utility-action" data-view-work="${escapeHtml(r.id)}" data-followup>次の依頼案</button>` : ""}
     </div>`,
       )
       .join("");
@@ -45,7 +56,6 @@ function renderWorkInbox(waiting) {
     box.innerHTML = html;
     box.dataset.key = html;
   }
-  return pending.length;
 }
 
 const artifactButtonIcons = {
@@ -328,7 +338,7 @@ async function showArtifacts(button) {
   await load();
 }
 
-function proposalCard(task, p) {
+function workProposalInfo(task, p) {
   const target = liveBoard.agentName(p.targetId);
   const allowed =
     !task.paused &&
@@ -340,28 +350,102 @@ function proposalCard(task, p) {
   const heading = p.targetId
     ? "引き継ぎ先　" + (target || "利用不可")
     : "タスク分解案　" + p.steps.length + "件";
+  const effect = !allowed
+    ? "現在は承認できません。"
+    : p.targetId
+      ? "承認後は新しい担当だけが更新できます。AI の起動は別途必要です。"
+      : "承認すると未着手のサブタスクをまとめて作成します。成果の承認は別に行います。";
+  const steps = p.targetId ? "" : `<ol>${p.steps.map((step) => `<li><strong>${escapeHtml(step.title)}</strong><p>${escapeHtml(step.description)}</p></li>`).join("")}</ol>`;
+  return { allowed, heading, effect, steps, action: p.targetId ? "承認して引き継ぐ" : "承認して分解" };
+}
+
+function proposalCard(task, p) {
+  const { allowed, heading, effect, steps, action } = workProposalInfo(task, p);
   return `<section class="work-card" data-proposal="${escapeHtml(p.id)}">
     <h3>${heading}</h3>
     <p>${liveBoard.agentName(p.agentId) || "旧担当"} の提案 · ${formatTime(p.createdAt)}</p>
     <p>${escapeHtml(p.reason)}</p>
-    ${p.targetId ? "" : `<ol>${p.steps.map((step) => `<li><strong>${escapeHtml(step.title)}</strong><p>${escapeHtml(step.description)}</p></li>`).join("")}</ol>`}
+    ${steps}
     ${
       p.decision
         ? `<strong>${p.decision === "approve" ? "承認済み" : "却下済み"} · ${formatTime(p.decidedAt)}</strong>`
         : `
-      <p>${
-        !allowed
-          ? "現在は承認できません。"
-          : p.targetId
-            ? "承認後は新しい担当だけが更新できます。AI の起動は別途必要です。"
-            : "承認すると未着手のサブタスクをまとめて作成します。成果の承認は別に行います。"
-      }</p>
+      <p>${effect}</p>
       <div class="work-buttons">
         <button class="detail-utility-quiet" type="button" data-vote="reject">却下</button>
-        ${allowed ? `<button class="detail-utility-action" type="button" data-vote="approve">${p.targetId ? "承認して引き継ぐ" : "承認して分解"}</button>` : ""}
+        ${allowed ? `<button class="detail-utility-action" type="button" data-vote="approve">${action}</button>` : ""}
       </div>`
     }
     <p role="alert" hidden></p></section>`;
+}
+
+function postProposalDecision(task, kind, id, decision) {
+  const input = kind === "followups" ? { decision } : { version: task.version, decision };
+  return liveBoard.api(`${task.id}/${kind}/${id}/decision`, "POST", input);
+}
+
+async function loadTodoProposal(deck, entry, previous) {
+  const { source, kind } = entry;
+  const followup = kind === "followups";
+  const board = liveBoard.boardId();
+  const current = () => board === liveBoard.boardId() && deck.isConnected &&
+    (!deck.classList.contains("outgoing") || deck.dataset.binaryPending);
+  const body = deck.querySelector(".todo-proposal");
+  const { bar } = window.takaLoading;
+  body.dataset.entry = board + "/" + entry.id;
+  // Keep the preview readable while rechecking the version and permissions.
+  // Do not transfer active handlers or enable decisions from the old snapshot.
+  if (previous?.dataset.entry === body.dataset.entry && previous.querySelector("[data-vote]")) {
+    body.replaceChildren(...previous.cloneNode(true).childNodes);
+    body.inert = true;
+    body.setAttribute("aria-busy", "true");
+  } else {
+    body.innerHTML = `<div role="status" class="taka-sk-host" aria-busy="true">
+      <span class="sr-only">提案を読み込んでいます</span>
+      ${bar("40%", 14)}${bar("92%", 18)}${bar("72%", 14)}
+    </div>`;
+  }
+  let task;
+  try {
+    task = await liveBoard.api(source.id);
+  } catch (error) {
+    if (!current()) return;
+    body.innerHTML = `<p role="alert">${escapeHtml(error.message)}</p>
+      <button class="detail-utility-action" type="button">再読み込み</button>`;
+    body.querySelector("button").onclick = () => loadTodoProposal(deck, entry);
+    return;
+  } finally {
+    body.inert = false;
+    body.removeAttribute("aria-busy");
+  }
+  if (!current()) return;
+  const proposal = (followup ? task.followupProposals : task.proposals)?.find(p => !p.decision);
+  if (!proposal || task.canEdit === false) {
+    body.innerHTML = `<p role="status">この提案は現在判断できません。</p>
+      <button class="detail-utility-action" type="button">Todo を更新</button>`;
+    body.querySelector("button").onclick = () => liveBoard.sync(true);
+    return;
+  }
+  const { allowed, heading, effect, steps, action } = followup
+    ? followupInfo(proposal) : workProposalInfo(task, proposal);
+  body.innerHTML = `<div class="question">
+      <div class="ask-label">${icon("M4 5h16v12H9l-5 4zM8 9h8m-8 4h5")}${heading}</div>
+      ${followup ? `<h2>${escapeHtml(proposal.title)}</h2><p>${escapeHtml(proposal.description)}</p>` : `<p>${escapeHtml(proposal.reason)}</p>`}
+    </div>
+    ${followup ? `<div class="proposal-reason"><strong>提案理由</strong><p>${escapeHtml(proposal.reason)}</p></div>` : steps}
+    <p class="proposal-effect">${effect}</p>
+    <p role="alert" hidden></p>
+    <div class="proposal-actions">
+      <button type="button" data-vote="reject">${actionIcons.close}却下</button>
+      ${allowed ? `<button type="button" data-vote="approve">${icon("M5 12l4 4L19 6")}${action}</button>` : ""}
+    </div>`;
+  for (const button of body.querySelectorAll("[data-vote]")) {
+    button.onclick = () => {
+      if (!current() || button.closest("[inert]")) return;
+      return liveBoard.decideTodoProposal(deck, button, entry, task, proposal);
+    };
+  }
+  if (allowed && !task.paused) window.takaTodoBinarySwipe?.bindProposal(deck, action);
 }
 
 function workControls(task) {
@@ -442,8 +526,8 @@ function bindWork(root, task, modal, onVote) {
       if (restoreToggle) restoreWorkToggleFor = task.id;
       card.inert = true;
       try {
-        const path = kind ? "/work" : "/proposals/" + card.dataset.proposal + "/decision";
-        await liveBoard.api(task.id + path, "POST", input);
+        if (kind) await liveBoard.api(task.id + "/work", "POST", input);
+        else await postProposalDecision(task, "proposals", card.dataset.proposal, input.decision);
         modal?.close();
         await liveBoard.syncAfterSave();
         if (mobileUndoPause) {
@@ -488,8 +572,22 @@ document.addEventListener("click", async (event) => {
   if (button.dataset.artifacts) return showArtifacts(button);
   const box = workDialog("提案を確認");
   const body = box.querySelector(".work-body");
+  const board = liveBoard.boardId();
   try {
     const task = await liveBoard.api(button.dataset.viewWork);
+    if (!box.open || board !== liveBoard.boardId()) return;
+    if (task.canEdit === false) {
+      body.textContent = "この提案は現在判断できません。";
+      return;
+    }
+    if (button.hasAttribute("data-followup")) {
+      const pending = task.followupProposals.filter(p => !p.decision);
+      body.innerHTML = pending.length
+        ? `<h3>${escapeHtml(task.title)}</h3>${followupSection({ followupProposals: pending })}`
+        : "この提案は判断済みです。";
+      bindFollowups(task, body, () => box.close());
+      return;
+    }
     const pending = task.proposals.find((p) => !p.decision);
     body.innerHTML = pending
       ? `<h3>${escapeHtml(task.title)}</h3>${proposalCard(task, pending)}`

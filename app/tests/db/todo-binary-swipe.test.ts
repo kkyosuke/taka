@@ -10,6 +10,9 @@ function loadBinarySwipe() {
   });
   return window.takaTodoBinarySwipe as {
     BINARY_SWIPE_THRESHOLD: number;
+    exitMotion: (dx: number, velocity: number, width: number) => {
+      from: string; to: string; duration: number; easing: string;
+    };
     compactLabel: (text: string) => string;
     binarySwipeSpec: (
       questionType: string | null | undefined,
@@ -87,6 +90,24 @@ test("classifyBinarySwipe は横スワイプのしきい値・縦スクロール
   assert.equal(leftArmed.state, "armed");
   assert.equal(leftArmed.side, "left");
   assert.equal(leftArmed.progress, 1);
+});
+
+test("カードの退場は離した位置と傾きを引き継ぎ、同じ向きに速く払ったときだけ加速する", () => {
+  const { exitMotion } = loadBinarySwipe();
+  for (const side of [-1, 1]) {
+    const dx = side * 124;
+    const held = exitMotion(dx, 0, 390);
+    const flick = exitMotion(dx, side * 2, 390);
+    assert.equal(flick.from, `translate3d(${dx}px,0,0) rotate(${9 * Math.tanh(dx / 190)}deg)`);
+    assert.equal(flick.from, held.from);
+    assert.ok(flick.to.startsWith(`translate3d(${side * 468}px,`));
+    assert.ok(flick.duration < held.duration);
+    assert.notEqual(flick.easing, held.easing);
+    assert.equal(exitMotion(dx, -side * 3, 390).duration, held.duration);
+    assert.ok(exitMotion(side * 470, side * 5, 390).to.startsWith(`translate3d(${side * 550}px,`));
+    assert.equal(exitMotion(dx, side * 12, 390).duration, 160);
+    assert.equal(exitMotion(dx, 0, 800).duration, 320);
+  }
 });
 
 test("Todo カードは左右スワイプガイド（.todo-binary-cue）を表示せず、ライト／ダーク両対応の整理されたボタン UI を保つ", () => {

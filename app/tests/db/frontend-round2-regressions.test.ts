@@ -1013,7 +1013,8 @@ test("6. detail.js bindFollowups は提案承認後に liveBoard.sync() では�
   w02.id = "w02";
   doc.body.append(w02);
   const detailCtx = runInNewContext(
-    readFileSync("public/live/detail.js", "utf8") + "\n({ bindFollowups })",
+    readFileSync("public/live/collaboration.js", "utf8") + "\n" +
+      readFileSync("public/live/detail.js", "utf8") + "\n({ bindFollowups })",
     {
       document: doc,
       liveBoard: {

@@ -132,8 +132,8 @@ export default {
     // 8. todo-binary-swipe.js & model.js: undo decision clear + binary-pending refresh guard
     [
       "swipe",
-      '                (form.querySelector(".review-decision") || form).dispatchEvent(\n                  new CustomEvent("taka-clear-review-decision", { bubbles: true }),\n                );',
-      "                /* skipped taka-clear-review-decision */",
+      '            (form.querySelector(".review-decision") || form).dispatchEvent(\n              new CustomEvent("taka-clear-review-decision", { bubbles: true }),\n            );',
+      "            /* skipped taka-clear-review-decision */",
     ],
     [
       "model",

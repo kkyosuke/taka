@@ -2680,7 +2680,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 }
 #work-inbox > div { border-top: 1px solid #eaf0f9; padding-block: 6px; }
 #work-inbox a:first-child { flex: 1; min-width: 9em; font-weight: 650; }
-#page-todo:has(#work-inbox:not([hidden])) :is(#todo-compact-status, .todo-empty-card) { display: none; }
 .work-dialog {
   width: min(540px, 94vw);
   max-height: 88dvh;
@@ -5141,49 +5140,189 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   }
 }
 
-#page-todo:has(.deck[data-binary-swipe]) {
-  overflow-x: clip;
+@media (max-width: 800px) {
+  /* Keep both decisions above the raised Todo orb, including compact phones. */
+  #page-todo #cards .deck:has(.todo-proposal, .review-decision input[required]) .card {
+    min-height: min(610px, calc(100svh - 234px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+  #cards .author .skip {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: auto;
+    flex: none;
+    min-height: 44px;
+    font-size: 13px;
+    font-weight: 650;
+    gap: 5px;
+    color: var(--accent, #2056bf);
+  }
+  .todo-proposal {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    line-height: 1.65;
+    font-size: calc(15px * var(--taka-text-scale, 1));
+  }
+  .todo-proposal .taka-sk-host { display: grid; gap: 14px; padding-block: 18px; }
+  .todo-proposal h2 {
+    display: block;
+    border: 0;
+    padding: 0;
+    margin: 8px 0;
+    line-height: 1.45;
+    font-size: 1.15em;
+  }
+  .todo-proposal p { white-space: pre-wrap; }
+  .todo-proposal .question { text-wrap: pretty; }
+  .todo-proposal ol { margin: 0; padding-inline-start: 1.5em; }
+  .todo-proposal li + li { margin-block-start: 12px; }
+  .todo-proposal .proposal-reason strong { font-size: .9em; }
+  .todo-proposal .proposal-effect {
+    margin-top: auto;
+    color: var(--soft, #516584);
+    font-size: .88em;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .todo-proposal [role=alert] { color: var(--danger, #b42318); }
+  .proposal-actions {
+    display: flex;
+    gap: 12px;
+  }
+  #cards .proposal-actions button,
+  #cards .deck:is([data-binary-swipe=review], [data-binary-swipe=permission]) .review-decision__choices label {
+    min-height: 54px;
+    padding: 6px 9px;
+    border-radius: 28px;
+    gap: 7px;
+    font-size: calc(15px * var(--taka-text-scale, 1));
+    font-weight: 700;
+  }
+  #cards .proposal-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    border: 1px solid #f5c7cc;
+    color: #b42338;
+    background: #fff5f6;
+  }
+  #cards .proposal-actions [data-vote=approve] {
+    flex: 1.65;
+    color: #fff;
+    background: #08765b;
+    border-color: #08765b;
+  }
+  .proposal-actions svg { flex: none; width: 21px; height: 21px; stroke-width: 2.5; }
+  #page-todo #cards .deck:is([data-binary-swipe=review], [data-binary-swipe=permission]) {
+    & .question {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      text-wrap: pretty;
+      padding: clamp(12px, 2svh, 20px);
+    }
+    & .question .ask-label { margin: 0; }
+    & .review-decision__choices {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      gap: 12px;
+    }
+    & .review-decision__choices label::before {
+      content: "";
+      width: 18px;
+      height: 18px;
+      background: currentColor;
+      clip-path: polygon(12% 22%,22% 12%,50% 40%,78% 12%,88% 22%,60% 50%,88% 78%,78% 88%,50% 60%,22% 88%,12% 78%,40% 50%);
+    }
+    & .review-decision__choices label:last-child::before {
+      clip-path: polygon(2% 51%,12% 41%,38% 67%,87% 15%,98% 25%,38% 88%);
+    }
+    & .reply { flex: none; border-top: 0; padding-top: 0; grid-template-rows: auto auto auto; }
+    & .reply:has(.reply-options) { grid-template-rows: repeat(4, auto); }
+    & .reply textarea { block-size: 66px; min-height: 54px; }
+  }
 }
-#cards .deck[data-binary-swipe] article.card {
-  position: relative;
+#cards .todo-swipe-wait {
+  height: var(--height);
+  display: grid;
+  place-items: center;
+}
+#position:has(.todo-swipe-saving) {
+  font-size: 0;
+}
+#position .todo-swipe-saving {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+#position .todo-swipe-saving::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+#cards .outgoing[data-binary-pending][hidden] { display: none; }
+#cards:has([data-binary-pending]) .deck:not(.outgoing) :is(.reply, .proposal-actions, .skip, .later-trigger) {
+  opacity: .62;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #position .todo-swipe-saving::before { animation: taka-inline-spin .85s linear infinite; }
+  #cards:has(.outgoing[data-binary-pending]) .deck:not(.outgoing) {
+    animation: swipe-reveal 300ms cubic-bezier(.18,.72,.32,1) both;
+  }
+  @keyframes swipe-reveal {
+    from { transform: translateY(9px) scale(.965); opacity: .6; }
+    to { transform: none; opacity: 1; }
+  }
+  #cards .deck[data-binary-swipe]:is(:not(.outgoing), [data-binary-pending]) article.card {
+    transform-origin: 50% 35%;
+  }
+  #cards .deck[data-binary-swipe]:not([data-binary-swipe-state], .outgoing) article.card {
+    transition: transform 280ms cubic-bezier(.2,.9,.25,1.09);
+  }
 }
 #cards .deck[data-binary-swipe-state] article.card {
-  transform: translateX(var(--binary-swipe-x, 0px)) rotate(var(--binary-swipe-rot, 0deg));
   will-change: transform;
 }
 .todo-swipe-stamp {
   position: absolute;
-  top: 22px;
-  left: 50%;
-  translate: -50% 0;
+  top: 42px;
+  max-width: 75%;
   z-index: 6;
   padding: 8px 18px;
-  border-radius: 14px;
-  border: 2.5px solid currentColor;
-  font-size: 18px;
+  border-radius: 12px;
+  border: 3px solid currentColor;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  background: rgba(255, 255, 255, 0.94);
+  background: white;
   box-shadow: 0 8px 24px rgba(10, 24, 52, 0.18);
   opacity: 0;
-  transform: scale(0.92);
   pointer-events: none;
-  transition: opacity 120ms ease, transform 120ms ease;
 }
 #cards .deck[data-binary-swipe-state] .todo-swipe-stamp {
-  opacity: calc(0.25 + 0.75 * var(--binary-swipe-progress, 0));
-  transform: scale(calc(0.92 + 0.1 * var(--binary-swipe-progress, 0)));
+  opacity: var(--binary-swipe-progress);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #cards .deck[data-binary-swipe-state] .todo-swipe-stamp {
+    transform: scale(calc(.8 + .2 * var(--binary-swipe-progress)));
+  }
 }
 #cards .deck[data-binary-swipe-side="right"] .todo-swipe-stamp {
   left: 20px;
-  translate: 0 0;
-  rotate: -7deg;
+  rotate: -12deg;
 }
 #cards .deck[data-binary-swipe-side="left"] .todo-swipe-stamp {
-  left: auto;
   right: 20px;
-  translate: 0 0;
-  rotate: 7deg;
+  rotate: 12deg;
 }
 .todo-swipe-stamp[data-tone="positive"] {
   color: #157347;
@@ -5203,7 +5342,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 @media (max-width: 800px) {
   body:has(#mobile-sky[data-light=night]) .todo-swipe-stamp {
-    background: rgba(17, 32, 58, 0.94);
+    background: #11203a;
   }
   body:has(#mobile-sky[data-light=night]) .todo-swipe-stamp[data-tone="positive"] {
     color: #6ee7b7;

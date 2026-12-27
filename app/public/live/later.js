@@ -34,11 +34,11 @@ function laterReturnTime(value) {
   return { iso: until.toISOString(), label: label + " " + laterTimeFmt.format(until) };
 }
 
-function showLater(open) {
+function showLater(open, hasProposals = false) {
   const delayed = new Map(liveBoard.snoozed().map(t => [t.questionId, t.until]));
   const later = open.filter(t => delayed.has(todoQueueKey(t)));
   const visible = !answered && later.length > 0;
-  const featured = visible && phone.matches && later.length === open.length;
+  const featured = visible && phone.matches && !hasProposals && later.length === open.length;
   const page = $("#page-todo");
   page.toggleAttribute("data-todo-later-featured", featured);
   let panel = $("#todo-later");
@@ -56,7 +56,7 @@ function showLater(open) {
     panel = next;
   }
   panel.hidden = false;
-  if (!featured && later.length === open.length) panel.open = true;
+  if (!featured && !hasProposals && later.length === open.length) panel.open = true;
   const key = JSON.stringify(later.map(t => [todoQueueKey(t), t.title, delayed.get(todoQueueKey(t))]));
   if (panel.dataset.snapshot !== key) {
     panel.dataset.snapshot = key;
