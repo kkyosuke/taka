@@ -1197,7 +1197,8 @@ const preferences = (() => {
       const dismiss = destructive ? form.querySelectorAll("[data-action=close]") : [];
       for (const control of dismiss) control.disabled = true;
       button.disabled = true;
-      window.takaLoading?.setButtonBusy?.(button, true);
+      // The spinner hides the visible text, so keep the action's accessible name.
+      window.takaLoading?.setButtonBusy?.(button, true, submit);
       try {
         const error =
           data.has("name") && !name
@@ -1210,7 +1211,7 @@ const preferences = (() => {
           "操作を完了できませんでした。もう一度お試しください。";
       } finally {
         for (const control of dismiss) control.disabled = false;
-        window.takaLoading?.setButtonBusy?.(button, false);
+        window.takaLoading?.setButtonBusy?.(button, false, submit);
         button.disabled = false;
       }
     };

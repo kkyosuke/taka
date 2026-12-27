@@ -122,7 +122,20 @@ test("スマホでタグを作成して依頼に複数指定し、PCで編集・
   await modal.getByRole("button", { name: "キャンセル" }).click();
   await expect(panel).toContainText("校正待ち");
   await panel.getByRole("button", { name: "校正待ちを削除" }).click();
-  await modal.getByRole("button", { name: "削除する" }).click();
+  const confirm = modal.getByRole("button", { name: "削除する" });
+  const deletion = Promise.withResolvers<void>();
+  await page.route("**/api/tasks/projects/" + projectId + "/tags/*", async route => {
+    await deletion.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await confirm.click();
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toHaveAttribute("aria-busy", "true");
+    await expect(modal.getByRole("button", { name: "キャンセル" })).toBeDisabled();
+  } finally {
+    deletion.resolve();
+  }
   await expect(panel).not.toContainText("校正待ち");
   const task = await (await page.request.get("/api/tasks/" + taskId)).json();
   expect(task.title).toBe("展示パネルの初稿を確認");
