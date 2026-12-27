@@ -742,6 +742,7 @@ function hayateAttachmentDraft(form) {
     dialog.querySelector("figure").append(sample);
     const [skip,add] = dialog.querySelectorAll("button");
     skip.onclick = () => dialog.close();
+    addDialogDismiss(dialog, () => skip.click(), dialog.querySelector("h3"));
     add.onclick = () => dialog.close("add");
     dialog.oncancel = event => event.stopPropagation();
     form.closest("dialog").append(dialog);
@@ -1308,6 +1309,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     source?.focus({ preventScroll: true });
     detail.before(modal);
     modal.append(detail);
+    addDialogDismiss(modal, () => window.history.back());
     void render(match[1]);
     modal.showModal();
     return true;

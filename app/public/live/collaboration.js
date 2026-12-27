@@ -612,6 +612,7 @@ function confirmDraftDiscard(dialog, title, proceed) {
   guard.oncancel = event => event.stopPropagation();
   guard.onclose = () => guard.remove();
   edit.onclick = () => guard.close();
+  addDialogDismiss(guard, () => edit.click(), guard.querySelector("h3"));
   discard.onclick = () => {
     guard.close();
     proceed();

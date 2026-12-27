@@ -360,3 +360,16 @@ dialog#w02 {
     background: #fff2c3;
   }
 }
+
+dialog#w02 .w-bar { position:sticky; top:0; z-index:2; }
+dialog#w02 .w-dismiss {
+  margin-left:auto;
+  flex:none;
+  width:44px;
+  height:44px;
+  border:0;
+  background:none;
+  color:inherit;
+  font-size:26px;
+  cursor:pointer;
+}

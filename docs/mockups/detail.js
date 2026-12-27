@@ -38,6 +38,7 @@ function openTask(task, origin) {
       <button class="w-return" autofocus aria-label="${origin}に戻る">${icon("M15 18l-6-6 6-6")}<span>${origin}に戻る</span></button>
       <span class="w-code">TK-${id}</span>
       <span class="w-demo">デモ</span>
+      <button type="button" class="w-dismiss" aria-label="閉じる">×</button>
     </div></div>
     <div class="w-max w-inner">
       <div class="w-titlebar"><h1 id="w-title">${title}</h1><span class="w-status" style="background:${states[k][1]};color:${waiting ? "#805000" : states[k][2]}">${states[k][0]}</span></div>
@@ -68,6 +69,7 @@ function openTask(task, origin) {
       </div>
     </div>`;
   if (task.reply) dialog.querySelector(".mine p").textContent = task.reply;
+  dialog.querySelector(".w-dismiss").onclick = goBack;
   dialog.querySelector(".w-return").onclick = goBack;
   document.body.style.overflow = "hidden";
   dialog.showModal();

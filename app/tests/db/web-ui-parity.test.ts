@@ -309,7 +309,7 @@ test("CSS 夜間ルール分離: PC 幅でカレンダーとドロップダウ�
   assert.match(boardCss, /\.sched-cal-retry\s*\{/);
   assert.match(
     boardCss,
-    /@media \(max-width: 800px\)\s*\{[\s\S]*\.sched-cal-nav button\[data-cal-shift\][\s\S]*min-width:\s*44px;[\s\S]*min-height:\s*44px;/,
+    /@media \(max-width: 800px\)\s*\{[\s\S]*\.sched-cal-nav button\[data-cal-shift\],\s*\.sched-cal-zoom-pills button\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/,
   );
   const baseCalCellIdx = boardCss.indexOf(".sched-cal-cell,\n.sched-cal-week-day {");
   const reducedCalCellIdx = boardCss.indexOf(

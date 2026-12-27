@@ -12,6 +12,45 @@
   overscroll-behavior: contain;
   box-shadow: 0 20px 64px #06163733;
 }
+/* Shared with the account page outside the board. */
+dialog button.dialog-dismiss,
+#account-controls dialog button.dialog-dismiss {
+  display:grid;
+  place-items:center;
+  box-sizing:border-box;
+  flex:none;
+  width:44px;
+  min-width:44px;
+  height:44px;
+  padding:0;
+  margin:0 0 0 auto;
+  border:0;
+  border-radius:50%;
+  background:inherit;
+  color:inherit;
+  font:400 26px/1 system-ui, sans-serif;
+  cursor:pointer;
+}
+dialog button.dialog-dismiss:enabled:is(:hover,:active) {
+  box-shadow:inset 0 0 0 24px color-mix(in srgb,currentColor 9%,transparent);
+}
+dialog button.dialog-dismiss:focus-visible { outline:2px solid currentColor; }
+dialog button.dialog-dismiss:disabled { opacity:.5; cursor:default; }
+.board-plan .plan-dialog-head {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  position:sticky;
+  top:-18px;
+  z-index:3;
+  background:inherit;
+  margin:-18px -18px 12px;
+  padding:6px 10px 6px 18px;
+  border-bottom:1px solid var(--edge,var(--line));
+  overflow-wrap:anywhere;
+}
+.board-plan dialog.plan-dialog { scroll-padding-top:60px; }
+
 .plan-dialog::backdrop {
   background: #06163780;
 }

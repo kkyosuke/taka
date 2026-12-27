@@ -30,6 +30,16 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
     }
     await expect(query).toBeFocused();
   };
+  await page.setViewportSize({ width: 320, height: 820 });
+  await action.focus();
+  await page.keyboard.press("Enter");
+  await expect(picker.getByRole("heading")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  const dismiss = picker.getByRole("button", { name: "閉じる", exact: true });
+  await expect(dismiss).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(action).toBeFocused();
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 820 });
     await open(width === 320);

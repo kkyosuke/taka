@@ -994,3 +994,6 @@ body[data-hosted] .service-alerts { min-height:31px; }
 .support-reply { display: grid; gap: 6px; margin-bottom: 8px; }
 .support-error { color: #a5292d; }
 .support-error:empty { display: none; }
+
+dialog .modal-head { position:sticky; top:0; z-index:2; background:inherit; }
+dialog .modal-head button { flex:none; min-width:44px; min-height:44px; }

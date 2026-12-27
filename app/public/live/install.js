@@ -87,10 +87,10 @@ function setup() {
     const dialog = document.createElement("dialog");
     dialog.className = "install-guide";
     dialog.setAttribute("aria-labelledby", "install-title");
-    dialog.innerHTML = `<img width="48" height="48" alt="">
+    dialog.innerHTML = `<form method="dialog"><button class="dialog-dismiss" aria-label="閉じる">×</button></form>
+      <img width="48" height="48" alt="">
       <h2 id="install-title">ホーム画面に追加</h2>
-      <ol><li>${steps[mode][0]}</li><li>${steps[mode][1]}</li></ol>
-      <form method="dialog"><button>閉じる</button></form>`;
+      <ol><li>${steps[mode][0]}</li><li>${steps[mode][1]}</li></ol>`;
     dialog.querySelector("img").src = document.querySelector('link[rel="apple-touch-icon"]').getAttribute("href");
     dialog.onclose = () => {
       dialog.remove();

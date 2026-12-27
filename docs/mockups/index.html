@@ -147,7 +147,7 @@
             </div>
             <dialog id="task-filter-sheet" aria-labelledby="task-filter-sheet-title">
               <form>
-                <h2 id="task-filter-sheet-title" tabindex="-1" autofocus><svg class="menu-inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-6 6h2"/></svg>絞り込み</h2>
+                <div class="dismiss-row"><h2 id="task-filter-sheet-title" tabindex="-1" autofocus><svg class="menu-inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-6 6h2"/></svg>絞り込み</h2><button type="button" class="dialog-dismiss" aria-label="閉じる">×</button></div>
                 <div class="task-filter-sheet__fields">
                   <label><span class="task-filter-sheet__label"><svg class="menu-inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6l3 3h9v11H3z M3 11h18"/></svg>プロジェクト</span><select data-filter-draft="project"></select></label>
                   <label><span class="task-filter-sheet__label"><svg class="menu-inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>担当</span><select data-filter-draft="agent"></select></label>
@@ -219,6 +219,7 @@
           <strong id="profile-name">Kyosuke</strong
           ><small id="profile-email">kyosuke@example.com</small>
         </div>
+        <button type="button" class="dialog-dismiss" aria-label="閉じる">×</button>
       </div>
       <div class="preferences-list"></div>
       <!-- board-version -->

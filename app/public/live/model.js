@@ -1,4 +1,23 @@
 // Loaded only in the signed-in board. The public walkthrough uses demo/data.js.
+// Reuse the safe exit of each dialog, including its disabled state.
+function addDialogDismiss(dialog, dismiss, heading = null) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "dialog-dismiss";
+  button.setAttribute("aria-label", "閉じる");
+  button.textContent = "×";
+  button.onclick = dismiss;
+  if (heading) {
+    const row = document.createElement("div");
+    row.className = "dismiss-row";
+    heading.replaceWith(row);
+    row.append(heading, button);
+  } else {
+    dialog.prepend(button);
+  }
+  return button;
+}
+
 const states = [
   ["未着手", "#dfe6ef", "#536683"],
   ["進行中", "#d8e8ff", "#145bce"],
@@ -2326,6 +2345,7 @@ window.takaBoard = (() => {
       }
     }
     cancel.onclick = () => box.close();
+    const dismiss = addDialogDismiss(box, () => cancel.click(), box.querySelector("h2"));
     box.addEventListener("close", () => {
       box.remove();
       const replacement = surface?.querySelector(`[data-assignment="${CSS.escape(row.id)}"]`);
@@ -2336,7 +2356,7 @@ window.takaBoard = (() => {
       if (save.disabled) return;
       const target = options.querySelector("input:checked")?.value ?? "";
       if (target === current && row.raw.hayate !== "classifying") return box.close();
-      save.disabled = cancel.disabled = choices.disabled = true;
+      save.disabled = dismiss.disabled = cancel.disabled = choices.disabled = true;
       alert.hidden = true;
       try {
         await api(row.id + "/assignment", "PATCH", target === "__owner__"
@@ -2365,7 +2385,7 @@ window.takaBoard = (() => {
         await sync(true);
         alert.textContent = error.message + " 閉じて最新の担当を確認してください。";
         alert.hidden = false;
-        cancel.disabled = false;
+        dismiss.disabled = cancel.disabled = false;
         cancel.focus();
       }
     };

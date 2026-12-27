@@ -61,7 +61,7 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
   sheet.querySelector("[data-filter-reset]").onclick = () => {
     [...drafts, stageDraft].forEach((select) => { select.value = ""; select.syncChoice?.(); });
   };
-  sheet.querySelector("[data-filter-cancel]").onclick = () => sheet.close();
+  sheet.querySelector(".dialog-dismiss").onclick = sheet.querySelector("[data-filter-cancel]").onclick = () => sheet.close();
   sheet.querySelector("form").onsubmit = (event) => {
     event.preventDefault();
     selects.forEach((select, i) => { select.value = drafts[i].value; select.syncChoice?.(); });
