@@ -324,7 +324,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   await capture(page,"edit");
   expect(writes).toHaveLength(0);
   await dialog.getByRole("button",{name:"タスクを作成",exact:true}).click();
-  await expect(dialog.getByRole("status")).toContainText("#2");
+  await expect(dialog.getByRole("status").locator('[data-outcome="created"]')).toContainText("タスクを作成しました #2");
   expect(writes).toMatchObject([{title:"公開資料の表紙の見出しを拡大",quickText:"表紙の見出しを大きくして読みやすくする。"}]);
   await capture(page,"saved");
   await submit("登録できた？");

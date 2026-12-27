@@ -274,6 +274,8 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   const field = dialog.getByRole("textbox");
   const create = dialog.getByRole("button", { name: "タスクを作成", exact: true });
   const optOut = dialog.getByRole("button", { name: "今回は作らない" });
+  const registration = dialog.getByRole("dialog", { name: "タスク案の確認" }).getByRole("status");
+  const release = Promise.withResolvers<void>();
   const payloads: object[] = [];
   let requestAttempts = 0;
   const providerTraffic: string[] = [];
@@ -287,6 +289,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
       // Server committed but response did not reach the browser: preserve the id on retry.
       const response = await route.fetch();
       expect(response.status()).toBe(201);
+      await release.promise;
       return route.abort("failed");
     }
     return route.continue();
@@ -317,7 +320,12 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await openProposal(dialog);
   await page.screenshot({ path: test.info().outputPath("desktop-confirmation.png"), animations: "disabled" });
   await create.click();
-  await expect(dialog.getByRole("status")).toContainText("通信に失敗");
+  try {
+    await expect(registration).toContainText("登録中");
+  } finally {
+    release.resolve();
+  }
+  await expect(registration).toContainText("通信に失敗");
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
   await page.keyboard.press("Escape");
   await field.fill("タイトルを変えよう");
@@ -325,7 +333,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await openProposal(dialog);
   await expect(create).toBeVisible();
   await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
-  await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");
+  await expect(dialog.getByRole("status").locator('[data-outcome="created"]')).toContainText("タスクを作成しました");
   expect(payloads).toHaveLength(2);
   expect(payloads[1]).toEqual(payloads[0]);
   expect(payloads[1]).toMatchObject({ title: "来週の案内を準備", quickText: "来週使う案内を用意する。", autoAssign: false });

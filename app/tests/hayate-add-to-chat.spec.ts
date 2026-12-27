@@ -22,6 +22,7 @@ for (const width of [390, 320, 1280]) {
     const add = (n:number) => chat.getByRole("button", { name:"タスク #" + n + " をチャットに追加", exact:true });
     const remove = (n:number) => chat.getByRole("button", { name:"タスク #" + n + " は追加済み、チャットから解除", exact:true });
     const chips = chat.locator(".hayate-context-inline [data-pinned]");
+    const feedback = chat.getByRole("status").and(chat.locator(".hayate-pick-feedback"));
     await expect(add(1)).toBeVisible();
     await field.fill("日程について相談したい");
     await field.blur();
@@ -100,12 +101,12 @@ for (const width of [390, 320, 1280]) {
       await expect(chips).toHaveCount(0);
       await swipe(90);
       await expect(chips).toHaveCount(1);
-      await expect(chat.locator(".hayate-pick-feedback")).toContainText("追加");
+      await expect(feedback).toHaveText("タスク #1 をチャットに追加しました");
       await swipe(90);
       await expect(chips).toHaveCount(1);
       await swipe(-90);
       await expect(chips).toHaveCount(0);
-      await expect(chat.locator(".hayate-pick-feedback")).toContainText("解除");
+      await expect(feedback).toHaveText("タスク #1 をチャットから解除しました");
       // Chromium can consume a tap to stop a fast native fling without
       // dispatching click. Model a distinct tap after the gesture settles.
       await page.waitForTimeout(450);
@@ -113,6 +114,7 @@ for (const width of [390, 320, 1280]) {
     }
     if (width === 1280) await add(1).click();
     else await add(1).tap();
+    await expect(feedback).toHaveText("タスク #1 をチャットに追加しました");
     await expect(chips).toHaveCount(1);
     await expect(chips).toContainText("展示会の会場を確認");
     await expect(chips).toContainText("相談中");
@@ -134,6 +136,7 @@ for (const width of [390, 320, 1280]) {
     await expect(chips).toHaveCount(1);
     await expect(add(2)).toHaveAttribute("aria-pressed","false");
     await remove(1).press("Space");
+    await expect(feedback).toHaveText("タスク #1 をチャットから解除しました");
     await expect(chips).toHaveCount(0);
     await expect(icon.locator(".pick-add")).toBeVisible();
     await expect(add(1)).toHaveAttribute("title", "チャットに追加");
