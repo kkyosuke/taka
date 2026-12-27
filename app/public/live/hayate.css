@@ -1622,3 +1622,15 @@ dialog.hayate-task-detail {
     .hayate-ask .hayate-pick-row:has(> a[data-flick="remove"]) { translate:-4px; }
   }
 }
+
+.hayate-ask .hayate-next:not([hidden]) {
+  display:flex; align-items:center; gap:8px; width:100%; flex:none;
+  color:var(--bright,#132544); font-size:14px;
+}
+.hayate-next span {
+  flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.hayate-ask .hayate-next button {
+  min-height:44px; padding:0 10px; background:transparent; border:0;
+  color:var(--accent,#2454b6); font-weight:650;
+}

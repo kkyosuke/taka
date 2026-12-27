@@ -1119,6 +1119,12 @@ function bindAskPull(dialog, available, release, header = dialog.querySelector("
   });
 }
 
+// Only an explicitly submitted, unchanged follow-up may use the completed turn.
+function hayateFollowUpReady(next, draft, keys, hasImages) {
+  return !!next && next.draft === draft && !hasImages &&
+    next.keys.length === keys.length && next.keys.every((key, i) => key === keys[i]);
+}
+
 function openHayate(orb = null, consultation = null, options = null) {
   if (document.querySelector(".hayate-ask[open]")) return;
   const companion = window.takaCompanion.current;
@@ -1172,6 +1178,9 @@ function openHayate(orb = null, consultation = null, options = null) {
         <div class="hayate-answer" aria-live="polite"></div>
       </div>
     </section>
+    <div class="hayate-next" hidden>
+      <span aria-live="polite"></span><button type="button">送信を取り消す</button>
+    </div>
     <form>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
       <input class="hayate-attach-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple hidden>
@@ -1369,7 +1378,27 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
     Promise.allSettled(flight.map(a => a.finished)).then(close);
   }
-  const hasDraft = () => !!field.value.trim() || attachments.hasDraft() || contexts.hasDraft();
+  // One waiting turn per dialog. Editing the queued text withdraws its send intent.
+  let queued, deferred = "", restoredDraft = false;
+  const nextBar = dialog.querySelector(".hayate-next");
+  const nextAction = nextBar.querySelector("button");
+  function displayNext() {
+    nextBar.hidden = !queued && !deferred;
+    nextBar.querySelector("span").textContent = queued ? "回答後に送信" : deferred ? "次の下書き：" + deferred : "";
+    nextAction.textContent = queued ? "送信を取り消す" : "入力に戻す";
+    nextAction.hidden = !queued && !!field.value;
+  }
+  nextAction.onclick = () => {
+    if (queued) queued = undefined;
+    else if (!field.value && deferred) {
+      field.value = deferred;
+      deferred = "";
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+    }
+    displayNext();
+    syncSubmit();
+  };
+  const hasDraft = () => !!deferred || !!field.value.trim() || attachments.hasDraft() || contexts.hasDraft();
   function requestDismiss(proceed = dismiss) {
     if (!dialog.open || returning || dialog.querySelector(".draft-discard[open]")) return;
     if (!hasDraft()) return proceed();
@@ -1451,6 +1480,9 @@ function openHayate(orb = null, consultation = null, options = null) {
   }
   for (const button of dialog.querySelectorAll(".hayate-starters button"))
     button.onclick = () => draftPrompt(button.dataset.draft);
+  function canQueue() {
+    return !queued && !restoredDraft && !!field.value.trim();
+  }
   function syncSubmit() {
     for (const button of dialog.querySelectorAll(".hayate-starters button"))
       button.disabled = Boolean(field.value || sending || field.readOnly);
@@ -1458,7 +1490,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (suggestions) suggestions.hidden = Boolean(field.value);
     fitMessage();
     field.setCustomValidity(attachments.warning());
-    submit.disabled = sending || attachments.busy() || field.readOnly || composing ||
+    submit.disabled = (sending && !canQueue()) || attachments.busy() || field.readOnly || composing ||
       (!field.value.trim() && !attachments.pending().length && !contexts.hasDraft());
   }
   form.addEventListener("hayate:attachments", syncSubmit);
@@ -1701,8 +1733,15 @@ function openHayate(orb = null, consultation = null, options = null) {
   syncSubmit();
   let waitingBoard = false;
   field.oninput = () => {
-    generation++;
-    question = undefined;
+    restoredDraft = false;
+    if (!sending) {
+      generation++;
+      question = undefined;
+    }
+    if (queued || deferred) {
+      queued = undefined;
+      displayNext();
+    }
     if (waitingBoard) {
       waitingBoard = false;
       chat.discardPreview();
@@ -1727,8 +1766,17 @@ function openHayate(orb = null, consultation = null, options = null) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (sending || attachments.busy() || composing || form.inert || field.readOnly) return;
+    if (attachments.busy() || composing || form.inert || field.readOnly || returning) return;
     const draft = field.value;
+    if (sending) {
+      if (!canQueue() || !dialog.open || liveBoard.boardId() !== board) return;
+      queued = { draft, keys: contexts.pending().map(hayateContextKey) };
+      field.blur();
+      if (!answer.hasChildNodes()) showHayateThinking(answer, companion);
+      displayNext();
+      syncSubmit();
+      return;
+    }
     const text = attachments.messageText();
     const selected = attachments.pending();
     const selectedContexts = contexts.pending();
@@ -1772,13 +1820,17 @@ function openHayate(orb = null, consultation = null, options = null) {
     lockProjectForSession();
     // The existing Send action is the only trigger; the server checks the current legal versions.
     sending = true;
-    field.value = "";
+    // Retrying the failed turn restores the next text without resending it.
+    restoredDraft = !!deferred;
+    field.value = deferred;
+    deferred = "";
+    displayNext();
     const sentContexts = contexts.take();
     syncSubmit();
     showHayateThinking(answer, companion);
     attachments.lock(true);
     contexts.lock(true);
-    let preparing = true;
+    let preparing = true, completed = false;
     try {
       const images = await attachments.message(selected);
       if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
@@ -1806,10 +1858,17 @@ function openHayate(orb = null, consultation = null, options = null) {
         history.splice(0, result.memory.consumed);
       }
       history.push(turn);
+      completed = true;
       question = undefined;
+      if (field.value.trim()) {
+        section.dataset.editing = "";
+        const proposal = answer.querySelector("button.hayate-task-row");
+        if (proposal) proposal.disabled = true;
+      }
     } catch (error) {
       chat.discardPreview();
-      if (ticket === generation && dialog.open) {
+      if (ticket === generation && dialog.open && liveBoard.boardId() === board) {
+        deferred = field.value;
         field.value = draft;
         contexts.restore(sentContexts);
         syncSubmit();
@@ -1848,7 +1907,16 @@ function openHayate(orb = null, consultation = null, options = null) {
       attachments.lock(false);
       contexts.lock(false);
       sending = false;
+      const next = queued;
+      queued = undefined;
+      displayNext();
       syncSubmit();
+      if (next && completed && ticket === generation && dialog.open && !returning &&
+          liveBoard.boardId() === board && !submit.disabled && !form.inert &&
+          !live?.isActive() && !dialog.querySelector("dialog[open]") &&
+          hayateFollowUpReady(next, field.value, contexts.pending().map(hayateContextKey), attachments.pending().length)) {
+        form.requestSubmit();
+      }
     }
   };
   bindHayateFlick(dialog, link => openResult(link, true));
