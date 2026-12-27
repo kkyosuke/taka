@@ -4,7 +4,7 @@ export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserv
 import { localAttachments } from "@/server/attachments/local";
 import { betterAuth } from "better-auth";
 import { authOptions } from "./auth-options";
-import { parseSemverTag } from "../../scripts/deployment-release.mjs";
+import { parseSemverTag } from "../shared/semver.ts";
 
 import { localDatabase } from "@/server/db/local";
 export { notificationMailer } from "@/server/notifications/mail";

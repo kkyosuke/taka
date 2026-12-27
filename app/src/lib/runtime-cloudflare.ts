@@ -11,7 +11,7 @@ import { createAppDatabase } from "@/server/db";
 import { createAuthAdapter } from "@/server/db/auth-adapter";
 import { verificationEmail } from "@/server/verification-email";
 import { authSettings } from "./auth-settings";
-import { parseSemverTag } from "../../scripts/deployment-release.mjs";
+import { parseSemverTag } from "../shared/semver.ts";
 
 declare global {
   interface CloudflareEnv extends LiveGatewayEnv, BillingEnv {

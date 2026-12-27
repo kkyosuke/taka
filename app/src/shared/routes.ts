@@ -7,8 +7,28 @@ export const sitePath = "/";
 export const appPath = "/app";
 export const adminPath = "/_admin";
 
-export const adminSectionPattern =
-  /^\/_admin(?:\/(?:users|announcements|operators|logs|support))?$/;
+export const adminSections = [
+  "users",
+  "announcements",
+  "operators",
+  "logs",
+  "support",
+] as const;
+
+export const adminSectionPattern = new RegExp(
+  `^\\/_admin(?:\\/(?:${adminSections.join("|")}))?$`,
+);
+
+export const boardScreenNames = [
+  "Todo",
+  "タスク一覧",
+  "タスク詳細",
+  "依存関係",
+  "定期タスク",
+  "お知らせ",
+  "作成",
+  "設定",
+] as const;
 
 export const invitePathPattern = new RegExp(
   `^\\/invite\\/${inviteTokenPattern.source.replace(/^\^|\$$/g, "")}$`,

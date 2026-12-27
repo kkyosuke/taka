@@ -3,6 +3,8 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { isProjectMemberRole, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { catalog } from "../../shared/companions.ts";
+import { planList } from "../../shared/plans.ts";
+import { boardScreenNames } from "../../shared/routes.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board, project } from "../db/schema/board.ts";
@@ -26,19 +28,12 @@ export const liveWsPath = "/api/tasks/live";
 export const LIVE_WS_SUBPROTOCOL = "taka-live.v1";
 export const LIVE_WS_TICKET_PREFIX = "taka-ticket.";
 export const LIVE_SESSION_TICKET_TTL_MS = 20_000;
-export const LIVE_SESSION_MAX_DURATION_SEC = 600;
+export const LIVE_SESSION_MAX_DURATION_SEC = Math.max(
+  ...planList.map((plan) => plan.limits.liveSessionMaxSeconds ?? 0),
+);
 export const LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC = 20;
 export const LIVE_SESSION_IDLE_TIMEOUT_SEC = 30;
-export const LIVE_SCREENS = [
-  "Todo",
-  "タスク一覧",
-  "タスク詳細",
-  "依存関係",
-  "定期タスク",
-  "お知らせ",
-  "作成",
-  "設定",
-] as const;
+export const LIVE_SCREENS = boardScreenNames;
 
 const ticketDomain = "taka-live-voice-ticket-v1\n";
 const liveSessionConflictMessage =

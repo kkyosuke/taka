@@ -75,10 +75,15 @@ export async function setPreference(
 
 export async function channelPreferences(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
-  const [email, rows] = await Promise.all([
-    preferences(db, actor),
+  const [emailRows, rows] = await db.batch([
+    db
+      .select()
+      .from(notificationPreference)
+      .where(eq(notificationPreference.userId, actor.userId)),
     db.select().from(setting).where(eq(setting.userId, actor.userId)),
   ]);
+  const email = { ...defaults };
+  for (const row of emailRows) email[row.topic] = row.enabled;
   const result = {
     emailEnabled: emailDefault,
     email: { ...channelDefaults.email, ...email },

@@ -209,26 +209,35 @@ export async function getBoardPlan(
   return resolveBoardPlan(planIdFromRow(row));
 }
 
-export async function boardPlanOverview(
+export function boardPlanOverviewQuery(
   db: TaskDatabase,
   boardId: string,
   now = new Date(),
-): Promise<BoardPlanOverview> {
+) {
   const { month, startMs, endMs } = jstMonthBounds(now);
   const nowMs = now.getTime();
-  const [row] = await db
-    .select({
-      planId: boardPlanTierSql(boardId),
-      updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
-      attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
-      monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
-      monthlyLiveSeconds: effectiveMonthlyLiveSecondsSql(boardId, month, nowMs),
-      monthlyScheduledTasks: monthlyScheduledTaskCountSql(boardId, startMs, endMs),
-      activeAgents: activeAgentCountSql(boardId),
-      sharedProjects: ownedSharedProjectsCountSql(boardId),
-    })
-    .from(board)
-    .where(eq(board.id, boardId));
+  return {
+    month,
+    query: db
+      .select({
+        planId: boardPlanTierSql(boardId),
+        updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
+        attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
+        monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
+        monthlyLiveSeconds: effectiveMonthlyLiveSecondsSql(boardId, month, nowMs),
+        monthlyScheduledTasks: monthlyScheduledTaskCountSql(boardId, startMs, endMs),
+        activeAgents: activeAgentCountSql(boardId),
+        sharedProjects: ownedSharedProjectsCountSql(boardId),
+      })
+      .from(board)
+      .where(eq(board.id, boardId)),
+  };
+}
+
+export function formatBoardPlanOverview(
+  row: Awaited<ReturnType<typeof boardPlanOverviewQuery>["query"]>[number] | undefined,
+  month: string,
+): BoardPlanOverview {
   const planId: PlanId = row && isPlanId(row.planId) ? row.planId : "free";
   return {
     plan: resolveBoardPlan(planId),
@@ -247,6 +256,16 @@ export async function boardPlanOverview(
       row?.updatedAt != null ? new Date(Number(row.updatedAt)).toISOString() : null,
     plans: planList,
   };
+}
+
+export async function boardPlanOverview(
+  db: TaskDatabase,
+  boardId: string,
+  now = new Date(),
+): Promise<BoardPlanOverview> {
+  const { month, query } = boardPlanOverviewQuery(db, boardId, now);
+  const [row] = await query;
+  return formatBoardPlanOverview(row, month);
 }
 
 export async function updateBoardPlan(

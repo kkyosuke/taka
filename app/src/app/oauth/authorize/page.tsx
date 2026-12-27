@@ -3,17 +3,14 @@ import { noIndexRobots } from "@/shared/seo";
 import { BoardChoice, type BoardChoiceAgentIcon } from "@/ui/board-choice";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "../../consent/panel";
-import { and, asc, eq, isNull } from "drizzle-orm";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { agent, agentIcon } from "@/server/db/schema/board";
 import {
   agentIconRevisionPattern,
   agentIconUrl,
   resolveAgentIcon,
 } from "@/shared/agent-icons";
-import { getBoardPlan } from "@/server/plans/service";
 import { TaskError } from "@/server/tasks/validation";
-import { resolveActor } from "@/server/tasks/identity";
+import { oauthAuthorizeBoardData, resolveActor } from "@/server/tasks/identity";
 import { approval, authorization, authorizationQuery } from "@/server/oauth/protocol";
 import { loginId } from "@/lib/login-id";
 import LoginForm from "../../login-form";
@@ -66,26 +63,7 @@ export default async function Authorize({
     }
     throw error;
   }
-  const [choices, plan] = await Promise.all([
-    db
-      .select({
-        id: agent.id,
-        name: agent.name,
-        iconPreset: agent.iconPreset,
-        iconRevision: agentIcon.revision,
-      })
-      .from(agent)
-      .leftJoin(agentIcon, eq(agentIcon.agentId, agent.id))
-      .where(
-        and(
-          eq(agent.boardId, owner.boardId),
-          isNull(agent.disabledAt),
-          isNull(agent.sourceAgentId),
-        ),
-      )
-      .orderBy(asc(agent.createdAt), asc(agent.id)),
-    getBoardPlan(db, owner.boardId),
-  ]);
+  const { choices, plan } = await oauthAuthorizeBoardData(db, owner.boardId);
   const agentIcons: Record<string, BoardChoiceAgentIcon> = {};
   for (const [index, choice] of choices.entries()) {
     const resolved = resolveAgentIcon(choice.name, choice.iconPreset, index + 1);

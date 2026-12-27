@@ -155,8 +155,8 @@ export async function accept(db: TaskDatabase, userId: string, input: Input) {
   }
 }
 
-export async function document(db: TaskDatabase, kind: Kind, version?: number) {
-  const [row] = await db
+export function documentQuery(db: TaskDatabase, kind: Kind, version?: number) {
+  return db
     .select()
     .from(d)
     .where(
@@ -165,10 +165,14 @@ export async function document(db: TaskDatabase, kind: Kind, version?: number) {
         version === undefined ? current : eq(d.version, version),
       ),
     );
+}
+
+export async function document(db: TaskDatabase, kind: Kind, version?: number) {
+  const [row] = await documentQuery(db, kind, version);
   return row;
 }
 
-export async function editions(db: TaskDatabase, kind: Kind) {
+export function editionsQuery(db: TaskDatabase, kind: Kind) {
   return db
     .select({
       version: d.version,
@@ -178,6 +182,10 @@ export async function editions(db: TaskDatabase, kind: Kind) {
     .from(d)
     .where(eq(d.kind, kind))
     .orderBy(desc(d.version));
+}
+
+export async function editions(db: TaskDatabase, kind: Kind) {
+  return editionsQuery(db, kind);
 }
 
 export function consentRequired() {

@@ -22,8 +22,9 @@ import {
   stripeWebhookEvent,
 } from "../db/schema/plan.ts";
 import {
-  boardPlanOverview,
+  boardPlanOverviewQuery,
   boardPlanWriteColumns,
+  formatBoardPlanOverview,
   getBoardPlan,
 } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
@@ -90,14 +91,8 @@ function offerColumns(config: StripeBillingConfig, sub: StripeSubscriptionObject
   };
 }
 
-export async function getBoardBillingSummary(
-  db: TaskDatabase,
-  boardId: string,
-  env: BillingEnv,
-  now = new Date(),
-): Promise<BoardBillingSummary> {
-  const { mode, config } = resolveBillingConfig(env);
-  const [row] = await db
+function boardBillingSummaryQuery(db: TaskDatabase, boardId: string) {
+  return db
     .select({
       paidOffer: boardBilling.paidOffer,
       introEndsAt: boardBilling.introEndsAt,
@@ -110,7 +105,14 @@ export async function getBoardBillingSummary(
     })
     .from(boardBilling)
     .where(eq(boardBilling.boardId, boardId));
+}
 
+function formatBoardBillingSummary(
+  row: Awaited<ReturnType<typeof boardBillingSummaryQuery>>[number] | undefined,
+  env: BillingEnv,
+  now = new Date(),
+): BoardBillingSummary {
+  const { mode, config } = resolveBillingConfig(env);
   const status = row?.subscriptionStatus ?? null;
   const managedByStripe = Boolean(row?.stripeSubscriptionId && isActiveStripeSubscription(status));
   const usesPreviousPricing = managedByStripe && !!config && isLegacyPriceId(config, row?.stripePriceId);
@@ -135,12 +137,25 @@ export async function getBoardBillingSummary(
   };
 }
 
+export async function getBoardBillingSummary(
+  db: TaskDatabase,
+  boardId: string,
+  env: BillingEnv,
+  now = new Date(),
+): Promise<BoardBillingSummary> {
+  const [row] = await boardBillingSummaryQuery(db, boardId);
+  return formatBoardBillingSummary(row, env, now);
+}
+
 // Use the same prices on first render, refresh, sync and subscription updates.
 export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, env: BillingEnv, now = new Date()) {
-  const [overview, billing] = await Promise.all([
-    boardPlanOverview(db, boardId, now),
-    getBoardBillingSummary(db, boardId, env, now),
+  const { month, query: overviewQuery } = boardPlanOverviewQuery(db, boardId, now);
+  const [[overviewRow], [billingRow]] = await db.batch([
+    overviewQuery,
+    boardBillingSummaryQuery(db, boardId),
   ]);
+  const overview = formatBoardPlanOverview(overviewRow, month);
+  const billing = formatBoardBillingSummary(billingRow, env, now);
   const plans = billing.usesPreviousPricing ? previousPlanList
     : billing.offer === "regular" ? regularPlanList : overview.plans;
   const { monthlyPriceYen, regularMonthlyPriceYen, discount } = plans.find(p => p.id === overview.plan.id)!;
@@ -153,9 +168,8 @@ export async function getBoardPlanAndBilling(db: TaskDatabase, boardId: string, 
   };
 }
 
-async function verifyBoardOwner(db: TaskDatabase, actor: Actor) {
-  if (!actor.userId) forbidden();
-  const [owned] = await db
+function boardOwnerCheckQuery(db: TaskDatabase, actor: Actor & { userId: string }) {
+  return db
     .select({ id: board.id })
     .from(board)
     .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
@@ -166,6 +180,11 @@ async function verifyBoardOwner(db: TaskDatabase, actor: Actor) {
         isNull(userRestriction.userId),
       ),
     );
+}
+
+async function verifyBoardOwner(db: TaskDatabase, actor: Actor) {
+  if (!actor.userId) forbidden();
+  const [owned] = await boardOwnerCheckQuery(db, { ...actor, userId: actor.userId });
   if (!owned) forbidden();
 }
 
@@ -215,17 +234,19 @@ export async function createBoardCheckout(
         : "この環境では決済連携が無効です。",
     );
   }
-  await verifyBoardOwner(db, actor);
-
-  const [initialExisting] = await db
-    .select({
-      paidOffer: boardBilling.paidOffer,
-      stripeCustomerId: boardBilling.stripeCustomerId,
-      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
-      subscriptionStatus: boardBilling.subscriptionStatus,
-    })
-    .from(boardBilling)
-    .where(eq(boardBilling.boardId, actor.boardId));
+  const [[owned], [initialExisting]] = await db.batch([
+    boardOwnerCheckQuery(db, { ...actor, userId: actor.userId }),
+    db
+      .select({
+        paidOffer: boardBilling.paidOffer,
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+        subscriptionStatus: boardBilling.subscriptionStatus,
+      })
+      .from(boardBilling)
+      .where(eq(boardBilling.boardId, actor.boardId)),
+  ]);
+  if (!owned) forbidden();
   let existing = initialExisting;
 
   if (
@@ -439,12 +460,14 @@ export async function createBoardPortal(
         : "この環境では決済連携が無効です。",
     );
   }
-  await verifyBoardOwner(db, actor);
-
-  const [existing] = await db
-    .select({ stripeCustomerId: boardBilling.stripeCustomerId })
-    .from(boardBilling)
-    .where(eq(boardBilling.boardId, actor.boardId));
+  const [[owned], [existing]] = await db.batch([
+    boardOwnerCheckQuery(db, { ...actor, userId: actor.userId }),
+    db
+      .select({ stripeCustomerId: boardBilling.stripeCustomerId })
+      .from(boardBilling)
+      .where(eq(boardBilling.boardId, actor.boardId)),
+  ]);
+  if (!owned) forbidden();
 
   if (!existing?.stripeCustomerId) {
     bad("ご契約情報が見つかりません。先に有料プランをお申し込みください。");
@@ -511,16 +534,18 @@ export async function updateBoardSubscription(
         : "この環境では決済連携が無効です。",
     );
   }
-  await verifyBoardOwner(db, actor);
-
-  const [existing] = await db
-    .select({
-      stripeCustomerId: boardBilling.stripeCustomerId,
-      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
-      subscriptionStatus: boardBilling.subscriptionStatus,
-    })
-    .from(boardBilling)
-    .where(eq(boardBilling.boardId, actor.boardId));
+  const [[owned], [existing]] = await db.batch([
+    boardOwnerCheckQuery(db, { ...actor, userId: actor.userId }),
+    db
+      .select({
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+        subscriptionStatus: boardBilling.subscriptionStatus,
+      })
+      .from(boardBilling)
+      .where(eq(boardBilling.boardId, actor.boardId)),
+  ]);
+  if (!owned) forbidden();
 
   if (
     !existing?.stripeCustomerId ||
@@ -708,8 +733,8 @@ export async function getBoardBillingInvoices(
 ): Promise<BillingInvoicesResponse> {
   if (!actor.userId) forbidden();
   const resolved = resolveBillingConfig(env);
-  await verifyBoardOwner(db, actor);
   if (resolved.mode !== "stripe") {
+    await verifyBoardOwner(db, actor);
     return {
       mode: resolved.mode,
       paymentMethod: null,
@@ -717,13 +742,17 @@ export async function getBoardBillingInvoices(
     };
   }
 
-  const [row] = await db
-    .select({
-      stripeCustomerId: boardBilling.stripeCustomerId,
-      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
-    })
-    .from(boardBilling)
-    .where(eq(boardBilling.boardId, actor.boardId));
+  const [[owned], [row]] = await db.batch([
+    boardOwnerCheckQuery(db, { ...actor, userId: actor.userId }),
+    db
+      .select({
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      })
+      .from(boardBilling)
+      .where(eq(boardBilling.boardId, actor.boardId)),
+  ]);
+  if (!owned) forbidden();
 
   if (!row?.stripeCustomerId) {
     return {
@@ -1044,22 +1073,24 @@ export async function syncBoardBilling(
         : "この環境では決済連携が無効です。",
     );
   }
-  await verifyBoardOwner(db, actor);
-
-  const [row] = await db
-    .select({
-      boardId: boardBilling.boardId,
-      stripeCustomerId: boardBilling.stripeCustomerId,
-      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
-      stripePriceId: boardBilling.stripePriceId,
-      subscriptionStatus: boardBilling.subscriptionStatus,
-      currentPeriodEnd: boardBilling.currentPeriodEnd,
-      cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
-      lastEventCreated: boardBilling.lastEventCreated,
-      updatedAt: boardBilling.updatedAt,
-    })
-    .from(boardBilling)
-    .where(eq(boardBilling.boardId, actor.boardId));
+  const [[owned], [row]] = await db.batch([
+    boardOwnerCheckQuery(db, { ...actor, userId: actor.userId }),
+    db
+      .select({
+        boardId: boardBilling.boardId,
+        stripeCustomerId: boardBilling.stripeCustomerId,
+        stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+        stripePriceId: boardBilling.stripePriceId,
+        subscriptionStatus: boardBilling.subscriptionStatus,
+        currentPeriodEnd: boardBilling.currentPeriodEnd,
+        cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+        lastEventCreated: boardBilling.lastEventCreated,
+        updatedAt: boardBilling.updatedAt,
+      })
+      .from(boardBilling)
+      .where(eq(boardBilling.boardId, actor.boardId)),
+  ]);
+  if (!owned) forbidden();
 
   let synced = false;
   let changed = false;

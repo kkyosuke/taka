@@ -77,13 +77,13 @@ test("3. アイコンリビジョン検証は緩い [0-9a-f-]{36} を廃し、�
 test("4. 課金・使用量型は shared/billing.ts を正本とし、account/data.ts の制限ユーザー fallback に欠損フィールドがない", () => {
   const sharedBilling = readApp("src/shared/billing.ts");
   assert.match(sharedBilling, /export const stripeSubscriptionStatuses\b/);
+  assert.match(sharedBilling, /export type StripeSubscriptionStatus\b/);
   assert.match(sharedBilling, /export type BoardBillingSummary\b/);
   assert.match(sharedBilling, /export type BoardUsage\b/);
 
   const planPanel = readApp("src/app/account/plan-panel.tsx");
   assert.match(planPanel, /type BoardBillingSummary/);
   assert.match(planPanel, /type BoardUsage/);
-  assert.match(planPanel, /type StripeSubscriptionStatus/);
 
   const accountDataSrc = readApp("src/app/account/data.ts");
   assert.match(accountDataSrc, /monthlyLiveSeconds:\s*0/);

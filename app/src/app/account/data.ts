@@ -1,13 +1,14 @@
-import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { billingEnv, getAuth, getTaskDatabase } from "@/lib/auth";
 import { resolveBillingConfig } from "@/server/billing/config";
 import { getBoardPlanAndBilling } from "@/server/billing/service";
-import { board } from "@/server/db/schema/board";
-import { userRestriction } from "@/server/db/schema/operations";
 import { consentHistoryQuery } from "@/server/legal";
 import { jstMonth, resolveBoardPlan } from "@/server/plans/policy";
-import { resolveActor } from "@/server/tasks/identity";
+import {
+  ownerBoardQuery,
+  resolveActor,
+  userRestrictionQuery,
+} from "@/server/tasks/identity";
 import { profileIconRevisionQuery } from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
 
@@ -23,14 +24,8 @@ export async function accountData(user: {
     db.batch([
       consentHistoryQuery(db, user.id),
       profileIconRevisionQuery(db, user.id),
-      db
-        .select({ userId: userRestriction.userId })
-        .from(userRestriction)
-        .where(eq(userRestriction.userId, user.id)),
-      db
-        .select({ boardId: board.id })
-        .from(board)
-        .where(eq(board.ownerId, user.id)),
+      userRestrictionQuery(db, user.id),
+      ownerBoardQuery(db, user.id),
     ]),
     getAuth().api.listPasskeys({ headers: requestHeaders }),
   ]);

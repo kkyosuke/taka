@@ -1,10 +1,11 @@
-import { accepted } from "@/server/legal";
+import { acceptedQuery, isAccepted } from "@/server/legal";
 import pages from "../../../../.generated/pages.json";
 import { notFound, redirect } from "next/navigation";
-import { identify } from "@/server/admin/service";
+import { identifyQuery, resolveIdentify } from "@/server/admin/service";
 import { getSession, getTaskDatabase } from "@/lib/auth";
+import { adminSections } from "@/shared/routes";
 
-const sections = new Set(["users", "logs", "announcements", "operators", "support"]);
+const sections = new Set<string>(adminSections);
 
 export async function GET(
   _request: Request,
@@ -15,13 +16,19 @@ export async function GET(
     notFound();
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!(await accepted(getTaskDatabase(), { userId: session.user.id })))
+  const db = getTaskDatabase();
+  const [consentRows, [account]] = await db.batch([
+    acceptedQuery(db, { userId: session.user.id }),
+    identifyQuery(db, session.user.id),
+  ]);
+  if (!isAccepted(consentRows))
     redirect(
       "/consent?next=" + encodeURIComponent(new URL(_request.url).pathname),
     );
-  const actor = await identify(
-    getTaskDatabase(),
+  const actor = await resolveIdentify(
+    db,
     session.user.id,
+    account,
     section[0] === "support" ? undefined : process.env.TAKA_ADMIN_EMAILS,
   );
   if (section[0] === "support" && actor?.role !== "admin") notFound();

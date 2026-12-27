@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTaskDatabase } from "@/lib/auth";
-import { document, editions, type Kind } from "@/server/legal";
+import { documentQuery, editionsQuery, type Kind } from "@/server/legal";
 
 export type LegalPageProps = {
   searchParams: Promise<{ v?: string | string[] }>;
@@ -13,9 +13,9 @@ export default async function LegalDocument({
   if (v !== undefined && (typeof v !== "string" || !/^[1-9]\d{0,8}$/.test(v)))
     notFound();
   const db = getTaskDatabase();
-  const [doc, versions] = await Promise.all([
-    document(db, kind, v ? Number(v) : undefined),
-    editions(db, kind),
+  const [[doc], versions] = await db.batch([
+    documentQuery(db, kind, v ? Number(v) : undefined),
+    editionsQuery(db, kind),
   ]);
   if (!doc) notFound();
   return (

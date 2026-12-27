@@ -20,10 +20,11 @@ import type { Actor } from "./identity.ts";
 import {
   formatInstructionRead,
   formatInstructionSummary,
-  getInstructions,
+  formatSharedInstructionSummary,
   instructionReadQuery,
   instructionSummaryQueries,
-  sharedInstructionSummary,
+  sharedInstructionReadQuery,
+  sharedInstructionSummaryQueries,
 } from "./instructions.ts";
 import { hydrateListedTasks, listTasksQuery, loadAccessibleTask } from "./service.ts";
 import { bad, fields, missing, value } from "./validation.ts";
@@ -329,16 +330,46 @@ export async function resolveHayateInput(
 
   const taskEvents = new Map<number, Awaited<ReturnType<typeof eventHistoryQuery>>>();
   const relatedById = new Map<string, { boardId: string; projectId: string | null; number: number }>();
-  const postBatch = [
+  type SharedInstructionQuery = ReturnType<typeof sharedInstructionReadQuery>;
+  type SharedSummaryQueries = ReturnType<typeof sharedInstructionSummaryQueries>;
+  type PostBatchItem =
+    | ReturnType<typeof eventHistoryQuery>
+    | NonNullable<typeof relatedQuery>
+    | SharedInstructionQuery
+    | SharedSummaryQueries["state"]
+    | SharedSummaryQueries["projectRows"];
+  const postBatch: PostBatchItem[] = [
     ...eventQueries,
     ...(relatedQuery ? [relatedQuery] : []),
   ];
+  const sharedInstructionSlot = new Map<number, number>();
+  const sharedOverviewSlot = new Map<number, { stateIndex: number; projectIndex: number }>();
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i]!;
+    if (ref.kind === "instruction" && ref.projectId) {
+      const sharedAccess = sharedProjects.get(ref.projectId);
+      if (sharedAccess) {
+        sharedInstructionSlot.set(i, postBatch.length);
+        postBatch.push(sharedInstructionReadQuery(db, sharedAccess.boardId, ref.projectId, ref.hook));
+      }
+    } else if (ref.kind === "instruction_overview" && ref.projectId) {
+      const sharedAccess = sharedProjects.get(ref.projectId);
+      if (sharedAccess) {
+        const summaryQueries = sharedInstructionSummaryQueries(db, sharedAccess.boardId, ref.projectId);
+        const stateIndex = postBatch.length;
+        postBatch.push(summaryQueries.state);
+        const projectIndex = postBatch.length;
+        postBatch.push(summaryQueries.projectRows);
+        sharedOverviewSlot.set(i, { stateIndex, projectIndex });
+      }
+    }
+  }
   const [postBatchResults, assignedNames] = await Promise.all([
     postBatch.length === 0
       ? Promise.resolve([] as unknown[])
       : postBatch.length === 1
         ? Promise.resolve(postBatch[0]!).then((row) => [row])
-        : (db.batch(postBatch as [typeof postBatch[0], ...typeof postBatch[0][]]) as Promise<unknown[]>),
+        : (db.batch(postBatch as [PostBatchItem, ...PostBatchItem[]]) as Promise<unknown[]>),
     resolveUserDisplayNames(
       db,
       [...matchedTasks.values()].map(({ task }) => task.assignedUserId),
@@ -428,17 +459,18 @@ export async function resolveHayateInput(
         })),
       });
     } else if (ref.kind === "instruction" && slot.kind === "instruction") {
-      const sharedAccess = ref.projectId ? sharedProjects.get(ref.projectId) : undefined;
-      if (sharedAccess && ref.projectId) {
+      const sharedSlotIdx = sharedInstructionSlot.get(i);
+      if (sharedSlotIdx !== undefined && ref.projectId) {
         const scopeName = `プロジェクト「${projectNameFor(ref.projectId)}」`;
-        const result = await getInstructions(db, actor, { project_id: ref.projectId, hook: ref.hook });
+        const [sharedRow] = postBatchResults[sharedSlotIdx] as Awaited<SharedInstructionQuery>;
+        if (!sharedRow) missing();
         resolved.push({
           kind: "instruction",
           hook: ref.hook,
           label: instructionHookById[ref.hook].label,
           scope: scopeName,
-          version: result.version,
-          instructions: result.instructions,
+          version: sharedRow.version,
+          instructions: sharedRow.instructions,
         });
       } else {
         const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
@@ -455,10 +487,12 @@ export async function resolveHayateInput(
         });
       }
     } else if (ref.kind === "instruction_overview" && slot.kind === "instruction_overview") {
-      const sharedAccess = ref.projectId ? sharedProjects.get(ref.projectId) : undefined;
-      if (sharedAccess && ref.projectId) {
+      const sharedSummaryIdx = sharedOverviewSlot.get(i);
+      if (sharedSummaryIdx && ref.projectId) {
         const scopeName = `プロジェクト「${projectNameFor(ref.projectId)}」`;
-        const summary = await sharedInstructionSummary(db, sharedAccess.boardId, ref.projectId);
+        const [stateRow] = postBatchResults[sharedSummaryIdx.stateIndex] as Awaited<SharedSummaryQueries["state"]>;
+        const projectRows = postBatchResults[sharedSummaryIdx.projectIndex] as Awaited<SharedSummaryQueries["projectRows"]>;
+        const summary = formatSharedInstructionSummary(stateRow, projectRows, ref.projectId);
         const hooks: Extract<ResolvedHayateContext, { kind: "instruction_overview" }>["hooks"] = [];
         for (const item of summary.hooks) {
           const meta = instructionHookById[item.hook];

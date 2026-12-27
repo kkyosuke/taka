@@ -1346,18 +1346,7 @@ export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Inpu
   const until = input.until;
   if (until !== null && (typeof until !== "number" || !Number.isSafeInteger(until)
     || until <= Date.now() || until > 253402300799999)) bad();
-  const [current] = await db.select({ id: taskState.taskId }).from(taskState).where(and(
-    eq(taskState.boardId, actor.boardId), eq(taskState.latestKind, "question"),
-    eq(taskState.latestEventId, questionId), eq(taskState.status, "waiting_for_input"),
-  ));
-  if (current) {
-    // A concurrent reply makes the old question invisible, never hiding its successor.
-    if (until === null) await db.delete(snooze).where(eq(snooze.questionId, questionId));
-    else await db.insert(snooze).values({ questionId, until: new Date(until) })
-      .onConflictDoUpdate({ target: snooze.questionId, set: { until: new Date(until) } });
-    return { questionId, until };
-  }
-  const [sharedCurrent] = await db.select({
+  const [found] = await db.select({
     taskId: taskState.taskId,
     boardId: taskState.boardId,
   }).from(taskState).where(and(
@@ -1365,9 +1354,16 @@ export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Inpu
     eq(taskState.latestEventId, questionId),
     eq(taskState.status, "waiting_for_input"),
   )).limit(1);
-  if (!sharedCurrent) conflict();
-  const taskAccess = await resolveTaskAccess(db, actor, sharedCurrent.taskId);
-  if (!taskAccess || taskAccess.boardId !== sharedCurrent.boardId) conflict();
+  if (!found) conflict();
+  if (found.boardId === actor.boardId) {
+    // A concurrent reply makes the old question invisible, never hiding its successor.
+    if (until === null) await db.delete(snooze).where(eq(snooze.questionId, questionId));
+    else await db.insert(snooze).values({ questionId, until: new Date(until) })
+      .onConflictDoUpdate({ target: snooze.questionId, set: { until: new Date(until) } });
+    return { questionId, until };
+  }
+  const taskAccess = await resolveTaskAccess(db, actor, found.taskId);
+  if (!taskAccess || taskAccess.boardId !== found.boardId) conflict();
   if (!canEditProjectTasks(taskAccess.role)) forbidden();
   if (until === null) {
     await db.delete(userTaskSnooze).where(and(

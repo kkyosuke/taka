@@ -7,12 +7,10 @@ import {
   invoiceStatusLabel,
   type BillingInvoice,
   type BillingInvoicesResponse,
-  type BillingMode,
   type BillingPortalFlow,
   type BillingPaymentMethod,
   type BoardBillingSummary,
   type BoardUsage,
-  type StripeSubscriptionStatus,
 } from "@/shared/billing";
 import {
   formatDurationSeconds,
@@ -50,10 +48,6 @@ export type PlanUsageData = Readonly<
     sharedProjects?: number;
   }
 >;
-
-export type PlanBillingMode = BillingMode;
-
-export type PlanBillingStatus = StripeSubscriptionStatus;
 
 export type PlanBillingData = Readonly<
   Omit<BoardBillingSummary, "usesPreviousPricing" | "offer" | "introEndsAt"> & {
