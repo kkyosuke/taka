@@ -11,7 +11,7 @@ export default {
   cases: [
     ["forecast", 'redirect: "manual"', 'redirect: "error"'],
     ["forecast", "await response.body?.cancel().catch(() => {});", ""],
-    ["billingService", "boardPlanOverview(db, boardId, now),", "boardPlanOverview(db, boardId),"],
+    ["billingService", "boardPlanOverviewQuery(db, boardId, now);", "boardPlanOverviewQuery(db, boardId);"],
     [
       "billingService",
       "const conflictRecovered = !inserted;",

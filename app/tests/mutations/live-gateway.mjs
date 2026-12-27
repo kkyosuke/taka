@@ -2,6 +2,7 @@ export default {
   files: {
     "liveGateway": "src/server/live/gateway.ts",
     "liveProbe": "src/server/live/probe.ts",
+    "internalProbe": "src/server/internal-probe.ts",
     "liveProtocol": "src/server/live/protocol.ts",
   },
   cases: [
@@ -19,7 +20,7 @@ export default {
     ["liveGateway", "response.webSocket.binaryType = \"arraybuffer\";", "response.webSocket.binaryType = \"blob\";"],
     ["liveGateway", "if (parsed.kind === \"error\") {", "if (false) {"],
     ["liveGateway", "modalities: [\"AUDIO\"],", "modalities: [\"TEXT\"],"],
-    ["liveProbe", "Math.abs(Date.now() - time) > 60_000 ||", "false ||"],
+    ["internalProbe", "Math.abs(now - time) > 60_000 ||", "false ||"],
     ["liveProbe", "if (result.status === \"not_configured\") return reply(503);", "if (false) return reply(503);"],
     ["liveProbe", "\"X-Taka-Live-Stage\": result.stage,", "\"X-Taka-Live-Stage\": \"unknown\","],
   ],
