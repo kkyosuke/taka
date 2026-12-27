@@ -340,6 +340,28 @@ test("Meta Muse の固定 HTTPS 戻り先と長い state で動的登録から M
   });
 });
 
+test("Gemini Web の戻り先 6 件を登録し、認可した URL でのみコードを交換して MCP を利用できる", async ({ page }) => {
+  await login(page, "gemini-oauth@example.test");
+  const id = "user_bound_custom-mcp-0123456789abcdef01234567";
+  const redirect = `https://oauth-redirect.googleusercontent.com/r/${id}`;
+  const alternate = `https://oauth-redirect.googleusercontent.com/a/${id}`;
+  const urls = [
+    `https://oauth-redirect-sandbox.googleusercontent.com/r/${id}`,
+    `https://oauth-redirect-test.googleusercontent.com/r/${id}`,
+    redirect,
+    `https://oauth-redirect-sandbox.googleusercontent.com/a/${id}`,
+    `https://oauth-redirect-test.googleusercontent.com/a/${id}`,
+    alternate,
+  ];
+  await hostedFlow(page, redirect, alternate, {
+    clientName: "Google",
+    registerUris: urls,
+    expectedRegisteredUris: urls,
+    authMethod: "client_secret_post",
+    state: "gemini+a/b=".padEnd(2048, "x"),
+  });
+});
+
 test("OAuth の初回同意は PC とスマホで通常ログインと同じ幅に収まり、元の認可を再開する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await authenticate(page, "demo@example.test");

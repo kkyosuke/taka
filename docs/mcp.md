@@ -75,6 +75,18 @@ ChatGPT でカスタム MCP 接続を作成できるアカウントを使用す�
 
 登録が拒否された場合は、Cloudflare Workers のリアルタイムログを開いた状態で接続を再試行し、`TAKA_OAUTH_REGISTRATION_REJECTED` を確認する。`redirect_count` は戻り先の配列・件数、`redirect_combination` は複数の戻り先の組み合わせ、`redirect_connector_id` は接続 ID 付き URL の形式、`redirect_uri` はその他の許可外 URL、`token_endpoint_auth_method` は認証方式を示す。調査には理由区分だけを使い、リクエスト本文や認証情報は共有しない。
 
+### Gemini Web
+
+Gemini Web のカスタムアプリで MCP サーバーに `https://taka.kyosuke.dev/mcp` を指定する。クライアント ID とシークレットは空欄のまま動的登録に任せる。TAKA の認可画面で戻り先を確認し、接続する AI エージェントを選んで許可する。
+
+Gemini Web は接続ごとに複数の戻り先をまとめて登録する。TAKA は次の 3 ホストの HTTPS URL で、パスが `/r/user_bound_custom-mcp-{id}` または `/a/user_bound_custom-mcp-{id}` のものを受け付ける。
+
+- `oauth-redirect.googleusercontent.com`
+- `oauth-redirect-sandbox.googleusercontent.com`
+- `oauth-redirect-test.googleusercontent.com`
+
+`{id}` は半角英数字・`_`・`-` の 1〜128 文字。同じ ID の異なる URL を 1〜6 件登録できる。クエリ、フラグメント、他の接続やサービスの戻り先は含められない。認可には `state` が必要で、コード交換には認可時と完全に一致する URL を使う。
+
 ### Grok・Meta Muse
 
 Grok（Grok Bot／Cursor 系・Grok Web）および Meta Muse からカスタムリモート MCP（`https://taka.kyosuke.dev/mcp`）へ OAuth で接続する場合、TAKA は次の固定 HTTPS 戻り先を完全一致で許可する。
@@ -99,7 +111,7 @@ Grok（Grok Bot／Cursor 系・Grok Web）および Meta Muse からカスタム
 2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。自分のボード全体および参加中の共有プロジェクト（役割に応じた範囲）の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
 3. 同じエージェントで再度許可すると、以前の OAuth 連携は置き換わる。「AIエージェント管理」→ 対象の AI →「OAuth 接続を解除」で、更新トークンも含めて失効する。API キーは別に管理する。
 
-CLI のループバック HTTP と OpenAI・Meta Muse の HTTPS は別々に登録し、Grok Bot／Cursor 系のみ許可済み HTTPS 戻り先とループバックの併記を許可する。いずれも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
+CLI のループバック HTTP と OpenAI・Gemini Web・Meta Muse の HTTPS は別々に登録し、Grok Bot／Cursor 系のみ許可済み HTTPS 戻り先とループバックの併記を許可する。いずれも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
 
 対象は当該ホストの `/mcp`、スコープは `mcp` のみ。認可コードは 5 分、アクセストークンは最長 1 時間、許可は最長 30 日。更新のたびにトークンを交換し、使用済みの更新トークンを再利用するとその接続全体を失効する。署名には既存の `BETTER_AUTH_SECRET` を使う。変更後はクライアントを再登録する。デプロイ前に D1 の `0005_mcp_oauth.sql` を適用する。
 
