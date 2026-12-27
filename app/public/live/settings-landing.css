@@ -818,6 +818,38 @@
   padding:14px 0;
   border-bottom:1px solid var(--edge,var(--line));
 }
+#account-controls .plan-metric-row:has(> .usage-symbol) {
+  grid-template-columns:32px minmax(0,1fr);
+  gap:5px 10px;
+  padding:12px 0;
+}
+#account-controls .usage-symbol {
+  grid-row:1 / 3;
+  width:32px;
+  height:32px;
+  min-width:32px;
+  box-sizing:border-box;
+  padding:6px;
+  border-radius:10px;
+  color:var(--account-accent);
+  background:color-mix(in srgb,currentColor 10%,transparent);
+}
+#account-controls .usage-symbol ~ .plan-meter {
+  grid-column:2;
+}
+#account-controls .usage-symbol ~ .plan-metric-head {
+  align-items:center;
+  overflow-wrap:anywhere;
+}
+#account-controls .usage-symbol ~ .plan-metric-head .plan-metric-label {
+  line-height:1.45;
+  text-wrap:balance;
+}
+#account-controls .usage-symbol ~ .plan-metric-counts {
+  align-items:baseline;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
 #account-controls .plan-metric-head,
 #account-controls .plan-metric-counts {
   display:flex;
