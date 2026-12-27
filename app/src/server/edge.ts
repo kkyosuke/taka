@@ -23,17 +23,43 @@ function machine(path: string, method: string) {
     : (method === "GET" || method === "HEAD") && discovery.has(path);
 }
 
+export function applySecurityHeaders(
+  original: Response,
+  path: string,
+  isDev: boolean,
+): Response {
+  // Never reconstruct a WebSocket upgrade response (101) — cloning drops response.webSocket.
+  if (original.status === 101) return original;
+  const response = new Response(original.body, original);
+  const headers = response.headers;
+  headers.set("X-Content-Type-Options", "nosniff");
+  const csp = headers.get("Content-Security-Policy") ?? "";
+  headers.set(
+    "X-Frame-Options",
+    /(?:^|;)\s*frame-ancestors\s+'none'(?:\s*;|$)/i.test(csp) ? "DENY" : "SAMEORIGIN",
+  );
+  headers.set("Strict-Transport-Security", "max-age=31536000");
+  if (headers.get("Referrer-Policy") !== "no-referrer")
+    headers.set("Referrer-Policy", "same-origin");
+  headers.set("Permissions-Policy", `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
+  if (isDev || response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+
 function denied(status: number, code: string, noindex = false) {
-  return Response.json(
-    { code },
-    {
-      status,
-      headers: {
-        "Cache-Control": "private, no-store",
-        ...(status === 429 ? { "Retry-After": "60" } : {}),
-        ...(status >= 500 || noindex ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
+  return applySecurityHeaders(
+    Response.json(
+      { code },
+      {
+        status,
+        headers: {
+          "Cache-Control": "private, no-store",
+          ...(status === 429 ? { "Retry-After": "60" } : {}),
+        },
       },
-    },
+    ),
+    "",
+    noindex,
   );
 }
 
@@ -92,14 +118,5 @@ export async function handleWebRequest(
       path === "/onboarding-demo.webm")
       ? await demoVideo(request, env.ASSETS)
       : await next();
-  const response = new Response(original.body, original);
-  const headers = response.headers;
-  headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("X-Frame-Options", "SAMEORIGIN");
-  headers.set("Strict-Transport-Security", "max-age=31536000");
-  if (headers.get("Referrer-Policy") !== "no-referrer")
-    headers.set("Referrer-Policy", "same-origin");
-  headers.set("Permissions-Policy", `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
-  if (isDev || response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");
-  return response;
+  return applySecurityHeaders(original, path, isDev);
 }

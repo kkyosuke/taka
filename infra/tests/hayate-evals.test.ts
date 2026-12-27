@@ -15,10 +15,13 @@ test("Gemini は main 宛ての AI 関連 PR のみ。画面や文書だけの�
   const matches = (file: string) => trigger.paths.some((path: string) => matchesGlob(file, path));
   for (const file of [
     "app/src/server/tasks/ask.ts", "app/src/server/tasks/hayate-tools.ts",
-    "app/src/server/tasks/hayate-prompt.ts",
-    "app/src/server/ai-usage.ts", "app/src/server/intake-runner/gemini-gateway.ts",
-    "app/src/shared/hayate-groups.ts", "app/scripts/ai-eval/cases.ts",
-    "app/public/live/hayate.js", "mcp/src/reply-options.ts",
+    "app/src/server/tasks/hayate-prompt.ts", "app/src/server/tasks/hayate-contexts.ts",
+    "app/src/server/tasks/hayate-images.ts", "app/src/server/ai-usage.ts",
+    "app/src/server/ai-limit.ts", "app/src/server/intake-runner/gemini-gateway.ts",
+    "app/src/server/live/session.ts", "app/src/shared/hayate-groups.ts",
+    "app/scripts/ai-eval/cases.ts", "app/public/live/hayate.js",
+    "app/public/live/hayate-quick.js", "app/public/live/hayate-live.js",
+    "mcp/src/reply-options.ts", "mcp/src/instruction-hooks.ts",
   ]) assert.ok(matches(file), file);
   for (const file of ["app/public/live/hayate.css", "docs/requirements.md", "app/tests/db/tasks.test.ts"])
     assert.ok(!matches(file), file);
