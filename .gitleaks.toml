@@ -26,6 +26,12 @@ condition = "AND"
 paths = ['''^app/scripts/ai-eval/gemini\.ts$''']
 regexes = ['''^synthetic-evaluation-key$''']
 
+[[rules.allowlists]]
+description = "Exact placeholder in the local Pulumi preview test harness"
+condition = "AND"
+paths = ['''^infra/test-preview\.sh$''']
+regexes = ['''^synthetic-preview-github-secret$''']
+
 [[rules]]
 id = "taka-vapid-private"
 description = "Web Push private JWK"
