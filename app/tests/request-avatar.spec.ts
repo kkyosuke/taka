@@ -13,7 +13,7 @@ test.afterEach(async ({ page }) => {
 
 test("作成の担当候補と選択欄で同じアイコンを表示する（320 / 390 / 1280px）", async ({page}) => {
   await page.emulateMedia({reducedMotion:"reduce"});
-  await loginByAPI(page.request, "request-avatar@example.test");
+  await loginByAPI(page.request, `request-avatar-${test.info().repeatEachIndex}@example.test`);
   const headers = {origin:localOrigin()};
   const agent = await page.request.post("/api/tasks/agents",{headers,data:{name:"ChatGPT"}});
   expect(agent.ok()).toBe(true);
