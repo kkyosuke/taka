@@ -29,6 +29,17 @@ const config: NextConfig = {
         ],
       },
       {
+        source: "/invite/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'none'",
+          },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      {
         source: "/live/bundles/:path*",
         headers: [
           { key: "Cache-Control", value: "public, max-age=31536000, immutable" },

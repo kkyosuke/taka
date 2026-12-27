@@ -1,6 +1,13 @@
 # Static asset cache policy uploaded as the Cloudflare WorkerVersion `_headers` module.
 # Kept outside public/ so Pulumi's assets directory upload never publishes /_headers.
-# Content-hashed bundles under /live/bundles/* are immutable for 1 year.
+# Content-hashed bundles under /live/bundles/* and /_next/static/* are immutable for 1 year.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Strict-Transport-Security: max-age=31536000
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
 /live/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
@@ -32,6 +39,12 @@
 
 /demo.webp
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/onboarding-demo.webp
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
 
 /taka.webmanifest
   Cache-Control: public, max-age=3600

@@ -30,6 +30,7 @@ export const instructionRevision = sqliteTable("instruction_revision", {
   check("instruction_version", sql`typeof(${t.version}) = 'integer' AND ${t.version} BETWEEN 1 AND 9007199254740991`),
   check("instruction_size", sql`length(${t.instructions}) <= CASE WHEN ${t.projectId} IS NULL THEN 4000 ELSE 1200 END AND instr(${t.instructions}, char(0)) = 0`),
   check("instruction_hook", sql`(${t.hook} IN ('on_pick','on_intake') AND ${t.projectId} IS NULL) OR ${t.hook} IN ('on_claim','on_resume','before_review','on_complete')`),
+  check("instruction_extra_hooks", sql`${t.extraHooks} IS NULL OR json_type(${t.extraHooks}) = 'object'`),
   check("instruction_revision_source", sql`${t.source} IN ('manual','learning_confirm','learning_auto','learning_revert')`),
 ]);
 

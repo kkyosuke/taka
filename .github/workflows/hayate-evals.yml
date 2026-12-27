@@ -7,16 +7,21 @@ on:
     paths:
       - .github/workflows/hayate-evals.yml
       - app/scripts/ai-eval/**
+      - app/src/server/ai-limit.ts
       - app/src/server/ai-usage.ts
       - app/src/server/intake-runner/**
+      - app/src/server/live/**
       - app/src/server/tasks/ask.ts
+      - app/src/server/tasks/hayate-contexts.ts
+      - app/src/server/tasks/hayate-images.ts
       - app/src/server/tasks/hayate-prompt.ts
       - app/src/server/tasks/hayate-tools.ts
       - app/src/server/tasks/intake.ts
       - app/src/server/tasks/service.ts
       - app/src/shared/hayate-groups.ts
       - app/public/live/hayate.js
-      - app/public/live/hayate-quick.js
+      - app/public/live/hayate-*.js
+      - mcp/src/instruction-hooks.ts
       - mcp/src/reply-options.ts
       - mcp/src/task-values.ts
 

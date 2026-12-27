@@ -35,6 +35,11 @@ export const boardPlan = sqliteTable(
   },
   (t) => [
     check("board_plan_id", sql`${t.planId} IN ('free', 'pro')`),
+    check("board_plan_tier", sql`${t.tier} IS NULL OR ${t.tier} IN ('free', 'pro', 'premium')`),
+    check(
+      "board_plan_canonical_tier",
+      sql`${t.planTier} IS NULL OR ${t.planTier} IN ('free', 'pro', 'premium', 'apex')`,
+    ),
   ],
 );
 
