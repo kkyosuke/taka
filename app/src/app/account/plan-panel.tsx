@@ -87,8 +87,17 @@ const defaultBilling: PlanBillingData = {
   managedByStripe: false,
 };
 
+const usageSymbols = {
+  monthlyAiCallsLimit: "M14 9a1 1 0 0 0-1-1H6l-3 3V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v5Zm-5 3h11a1 1 0 0 1 1 1v8l-4-3H9a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z",
+  monthlyLiveSecondsLimit: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6",
+  activeAgentLimit: "M12 3v4M10 3h4M7 7h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3ZM2 12v3m20-3v3M9 12v2m6-2v2M10 17h4",
+  sharedProjectsLimit: "M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20v-1a7 5 0 0 1 14 0v1M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5",
+  monthlyScheduledTasksLimit: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M8 14h2M14 14h2",
+  attachmentStorageLimitBytes: "M20 6a8 3 0 1 1-16 0 8 3 0 1 1 16 0ZM4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
+} satisfies Partial<Record<keyof PlanLimits, string>>;
+
 type MetricRow = Readonly<{
-  key: keyof PlanLimits;
+  key: keyof typeof usageSymbols;
   label: string;
   shortLabel: string;
   usedText: string;
@@ -1285,6 +1294,23 @@ export default function BoardPlanPanel({
                     className="plan-metric-row"
                     data-state={row.state}
                   >
+                    {section === "usage" && (
+                      <svg
+                        className="usage-symbol"
+                        width="32"
+                        height="32"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path d={usageSymbols[row.key]} />
+                      </svg>
+                    )}
                     <div className="plan-metric-head">
                       <span className="plan-metric-label">{row.label}</span>
                       <span className="plan-remaining" data-state={row.state}>
