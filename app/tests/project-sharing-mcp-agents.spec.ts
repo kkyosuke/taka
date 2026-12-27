@@ -683,3 +683,133 @@ test.describe("タッチ操作でのメンバー AI 選択", () => {
     }
   });
 });
+
+test("メンバー AI が MCP update_task で自分の未着手タスクを共有プロジェクトへ移動し、引き受け・進捗・完了できる @api", async ({
+  playwright,
+}) => {
+  const origin = localOrigin();
+  const headers = { origin };
+  const contextOptions = {
+    baseURL: origin,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.101" },
+  };
+  const ctxOwner = { request: await playwright.request.newContext(contextOptions) };
+  const ctxEditor = { request: await playwright.request.newContext(contextOptions) };
+  const ctxViewer = { request: await playwright.request.newContext(contextOptions) };
+  const clients: Client[] = [];
+
+  try {
+    await loginByAPI(ctxOwner.request, "link-mcp-owner@example.test");
+    await loginByAPI(ctxEditor.request, "link-mcp-editor@example.test");
+    await loginByAPI(ctxViewer.request, "link-mcp-viewer@example.test");
+
+    const editorAgent = await registerAgent(ctxEditor, "Editor-Link-AI");
+    const viewerAgent = await registerAgent(ctxViewer, "Viewer-Link-AI");
+
+    const sharedProj = (await (
+      await ctxOwner.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "MCP紐付け共有", color: "#205bda" },
+      })
+    ).json()) as { id: string };
+
+    await joinViaLink(ctxOwner.request, ctxEditor.request, sharedProj.id, "editor", headers);
+    await joinViaLink(ctxOwner.request, ctxViewer.request, sharedProj.id, "viewer", headers);
+
+    const mcpEditor = await connectMcp(origin, editorAgent.token, "link-editor-mcp");
+    const mcpViewer = await connectMcp(origin, viewerAgent.token, "link-viewer-mcp");
+    clients.push(mcpEditor, mcpViewer);
+
+    // 1. Editor AI creates an own-board task, migrates it to shared project via update_task, then claims & completes it
+    const ownTask = await callMcp(mcpEditor, "create_task", {
+      title: "MCP個人下書きタスク",
+      description: "共有プロジェクトへ後から紐付ける",
+    });
+    const taskId = String(ownTask.id);
+    const migrated = await callMcp(mcpEditor, "update_task", {
+      task_id: taskId,
+      project_id: sharedProj.id,
+      title: "MCP共有へ移動済みタスク",
+    });
+    expect(migrated.id).toBe(taskId);
+    expect(migrated.projectId).toBe(sharedProj.id);
+    expect(migrated.createdBy).toBe(`proxy:${sharedProj.id}:${editorAgent.id}`);
+
+    const claimed = await callMcp(mcpEditor, "claim_task", {
+      task_id: taskId,
+      assigned_only: false,
+    });
+    expect(claimed.status).toBe("in_progress");
+    await callMcp(mcpEditor, "report_progress", {
+      task_id: taskId,
+      version: 1,
+      status: "in_progress",
+      message: "共有プロジェクトで作業中",
+    });
+    const done = await callMcp(mcpEditor, "complete_task", {
+      task_id: taskId,
+      version: 2,
+      summary: "共有プロジェクトで完了しました",
+    });
+    expect(done.status).toBe("completed");
+
+    const ownerDetail = (await (await ctxOwner.request.get(`/api/tasks/${taskId}`)).json()) as {
+      title: string;
+      status: string;
+      projectId: string;
+    };
+    expect(ownerDetail.title).toBe("MCP共有へ移動済みタスク");
+    expect(ownerDetail.status).toBe("completed");
+    expect(ownerDetail.projectId).toBe(sharedProj.id);
+
+    // 2. In-progress own-board task cannot be moved to shared project
+    const startedOwn = await callMcp(mcpEditor, "create_task", { title: "着手済み個人タスク" });
+    await callMcp(mcpEditor, "claim_task", {
+      task_id: String(startedOwn.id),
+      assigned_only: false,
+    });
+    expect(
+      (
+        await mcpEditor.callTool({
+          name: "update_task",
+          arguments: { task_id: String(startedOwn.id), project_id: sharedProj.id },
+        })
+      ).isError,
+    ).toBe(true);
+
+    // 3. Viewer AI cannot migrate own-board task into shared project
+    const viewerOwn = await callMcp(mcpViewer, "create_task", { title: "閲覧者個人タスク" });
+    expect(
+      (
+        await mcpViewer.callTool({
+          name: "update_task",
+          arguments: { task_id: String(viewerOwn.id), project_id: sharedProj.id },
+        })
+      ).isError,
+    ).toBe(true);
+
+    // 4. Existing own-board schedule cannot be moved to shared project via update_schedule
+    const ownSched = await callMcp(mcpEditor, "create_schedule", {
+      title: "個人定期点検",
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+      brief: { goal: "確認", work: "確認", done: "報告" },
+    });
+    const moveSchedRes = await mcpEditor.callTool({
+      name: "update_schedule",
+      arguments: {
+        schedule_id: String(ownSched.id),
+        version: ownSched.version,
+        project_id: sharedProj.id,
+      },
+    });
+    expect(moveSchedRes.isError).toBe(true);
+    expect(JSON.stringify(moveSchedRes.content)).toContain("予定の担当AIと編集権限を確認してください");
+    expect(JSON.stringify(moveSchedRes.content)).not.toContain("list_schedules");
+  } finally {
+    await Promise.allSettled(clients.map((c) => c.close()));
+    await ctxOwner.request.dispose();
+    await ctxEditor.request.dispose();
+    await ctxViewer.request.dispose();
+  }
+});

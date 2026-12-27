@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { chooseOption } from "./board-choice";
 import {
@@ -7,6 +9,16 @@ import {
   registerAgent,
 } from "./task-client";
 import { capture } from "./workflow";
+
+const linkEvidenceDir = resolve(process.cwd(), "../docs/pr-evidence/shared-project-task-linking");
+const captureLinkEvidence = process.env.TAKA_CAPTURE_LINK_EVIDENCE === "1";
+
+async function saveLinkShot(page: import("@playwright/test").Page, name: string) {
+  if (!captureLinkEvidence) return;
+  const target = resolve(linkEvidenceDir, name);
+  mkdirSync(dirname(target), { recursive: true });
+  await page.screenshot({ path: target, fullPage: false });
+}
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.91" } });
 
@@ -640,4 +652,302 @@ test.describe("タッチ操作の共有タスク作成", () => {
       await ctxB.close();
     }
   });
+});
+
+test("共有メンバーが自分の未着手タスクを編集して共有プロジェクトへ紐付けでき、不可の操作は候補から除外される", async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" },
+  });
+  const ctxB = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.98" },
+  });
+  const ctxD = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.99" },
+  });
+
+  try {
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+    const pageD = await ctxD.newPage();
+
+    await loginByAPI(pageA.request, "link-ui-owner@example.test");
+    await loginByAPI(pageB.request, "link-ui-editor@example.test");
+    await loginByAPI(pageD.request, "link-ui-viewer@example.test");
+
+    const origin = localOrigin();
+    const headers = { origin };
+
+    await registerAgent(pageA, "所有者AI");
+    const agentB = await registerAgent(pageB, "個人AI");
+
+    const sharedProj = (await (
+      await pageA.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "共有連携プロジェクト", color: "#205bda" },
+      })
+    ).json()) as { id: string };
+
+    expect(
+      (
+        await pageA.request.post(`/api/tasks/projects/${sharedProj.id}/tags`, {
+          headers,
+          data: { name: "要確認", color: "#205bda" },
+        })
+      ).status(),
+    ).toBe(201);
+
+    const ownProjB = (await (
+      await pageB.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "個人プロジェクト", color: "#197a4b" },
+      })
+    ).json()) as { id: string };
+
+    await joinViaLink(pageA.request, pageB.request, sharedProj.id, "editor", headers);
+    await joinViaLink(pageA.request, pageD.request, sharedProj.id, "viewer", headers);
+
+    // 1. PC (1280px): Editor B creates an unclassified own-board task assigned to their own AI,
+    //    then opens task detail -> edits -> links it to the shared project and selects a shared tag.
+    const ownTask = (await (
+      await pageB.request.post("/api/tasks/requests", {
+        headers,
+        data: {
+          title: "未分類の共有候補タスク",
+          description: "後から共有プロジェクトへ紐付けます。",
+          assignedAgentId: agentB.id,
+          requestId: crypto.randomUUID(),
+        },
+      })
+    ).json()) as { id: string };
+
+    await pageB.goto("/app#tasks");
+    await pageB.getByRole("link", { name: "未分類の共有候補タスク" }).click();
+    const detailB = pageB.locator("#w02");
+    await expect(detailB).toBeVisible();
+    await expect(detailB.locator(".detail-shared-note")).toHaveCount(0);
+
+    await detailB.locator("#edit-request").click();
+    const editDialog = pageB.getByRole("dialog", { name: "依頼を編集" });
+    await expect(editDialog).toBeVisible();
+    await chooseOption(editDialog.getByRole("combobox", { name: /プロジェクト/ }), sharedProj.id);
+    await editDialog.getByLabel("要確認").check();
+    await saveLinkShot(pageB, "edit-link-shared-1280.png");
+
+    const savedPatch = pageB.waitForResponse(
+      (res) =>
+        res.url().endsWith(`/api/tasks/requests/${ownTask.id}`) &&
+        res.request().method() === "PATCH",
+    );
+    await editDialog.getByRole("button", { name: "変更を保存" }).click();
+    expect((await savedPatch).status()).toBe(200);
+    await expect(editDialog).toBeHidden();
+
+    // Task detail refreshes seamlessly with shared banner, shared project label, and selected shared tag
+    await expect(detailB.locator(".detail-shared-note")).toContainText("共有プロジェクト（編集者）");
+    await expect(detailB).toContainText("共有連携プロジェクト");
+    await expect(detailB).toContainText("要確認");
+    await saveLinkShot(pageB, "detail-linked-shared-1280.png");
+
+    // Owner A immediately sees the migrated task on their board and detail
+    await pageA.goto("/app#tasks");
+    await expect(pageA.getByRole("link", { name: "未分類の共有候補タスク" })).toBeVisible();
+    await pageA.getByRole("link", { name: "未分類の共有候補タスク" }).click();
+    const detailA = pageA.locator("#w02");
+    await expect(detailA).toContainText("後から共有プロジェクトへ紐付けます。");
+    await expect(detailA).toContainText("個人AI");
+    await expect(detailA).toContainText("要確認");
+
+    // 2. Adding a subtask under an own-board parent excludes the shared project from the combobox
+    const ownParent = (await (
+      await pageB.request.post("/api/tasks/requests", {
+        headers,
+        data: {
+          title: "個人の親タスク",
+          projectId: ownProjB.id,
+          requestId: crypto.randomUUID(),
+        },
+      })
+    ).json()) as { id: string };
+    await pageB.goto(`/app#tasks/${ownParent.id}`);
+    await pageB.reload();
+    await expect(detailB).toContainText("個人の親タスク");
+    await detailB.getByRole("button", { name: /サブタスクを追加/ }).click();
+    const subDialog = pageB.getByRole("dialog", { name: "サブタスクを追加" });
+    await expect(subDialog).toBeVisible();
+    const subProjCombo = subDialog.getByRole("combobox", { name: /プロジェクト/ });
+    await subProjCombo.click();
+    const subProjList = subProjCombo.locator("..").getByRole("listbox");
+    await expect(subProjList.getByRole("option", { name: "個人プロジェクト" })).toBeVisible();
+    await expect(subProjList.getByRole("option", { name: "共有連携プロジェクト" })).toHaveCount(0);
+    await saveLinkShot(pageB, "subtask-own-parent-1280.png");
+    await subDialog.getByRole("button", { name: "キャンセル" }).click();
+    await expect(subDialog).toBeHidden();
+
+    // 3. Editing an existing own-board schedule excludes shared project; creating a new schedule includes it
+    const ownSchedRes = await pageB.request.post("/api/tasks/schedules", {
+      headers,
+      data: {
+        title: "個人の定期作業",
+        project_id: ownProjB.id,
+        agentId: agentB.id,
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9, minute: 0 },
+        brief: { goal: "個人確認", work: "棚卸し", done: "メモ更新" },
+      },
+    });
+    expect(ownSchedRes.status()).toBe(200);
+    const ownSched = (await ownSchedRes.json()) as { id: string; version: number };
+
+    await pageB.goto("/app#schedules");
+    await pageB.reload();
+    await pageB.getByRole("link", { name: /個人の定期作業/ }).click();
+    const editSchedBtn = pageB.locator(`[data-edit-plan="${ownSched.id}"]`);
+    await expect(editSchedBtn).toBeVisible();
+    await editSchedBtn.click();
+    const editPlanDialog = pageB.getByRole("dialog", { name: "定期予定を編集" });
+    await expect(editPlanDialog).toBeVisible();
+    const editPlanProj = editPlanDialog.getByRole("combobox", { name: "プロジェクト" });
+    await editPlanProj.click();
+    const editPlanList = editPlanProj.locator("..").getByRole("listbox");
+    await expect(editPlanList.getByRole("option", { name: "個人プロジェクト" })).toBeVisible();
+    await expect(editPlanList.getByRole("option", { name: "共有連携プロジェクト" })).toHaveCount(0);
+    await saveLinkShot(pageB, "schedule-edit-own-1280.png");
+    await editPlanDialog.getByRole("button", { name: "閉じる" }).click();
+    await expect(editPlanDialog).toBeHidden();
+
+    await pageB.goto("/app#schedules");
+    await pageB.locator("#new-plan").click();
+    const newPlanDialog = pageB.getByRole("dialog", { name: "定期予定を追加" });
+    await expect(newPlanDialog).toBeVisible();
+    const newPlanProj = newPlanDialog.getByRole("combobox", { name: "プロジェクト" });
+    await newPlanProj.click();
+    const newPlanList = newPlanProj.locator("..").getByRole("listbox");
+    await expect(newPlanList.getByRole("option", { name: "共有連携プロジェクト" })).toBeVisible();
+    await newPlanDialog.getByRole("button", { name: "閉じる" }).click();
+    await expect(newPlanDialog).toBeHidden();
+
+    // 4. Mobile (390px): Editor B links an own-project task into the shared project via edit modal
+    const mobileTask = (await (
+      await pageB.request.post("/api/tasks/requests", {
+        headers,
+        data: {
+          title: "スマホから共有へ移動",
+          projectId: ownProjB.id,
+          requestId: crypto.randomUUID(),
+        },
+      })
+    ).json()) as { id: string };
+    await pageB.setViewportSize({ width: 390, height: 844 });
+    await pageB.goto(`/app#tasks/${mobileTask.id}`);
+    await pageB.reload();
+    await expect(detailB).toContainText("スマホから共有へ移動");
+    await detailB.locator("#edit-request").click();
+    const mobileEditDialog = pageB.getByRole("dialog", { name: "依頼を編集" });
+    await expect(mobileEditDialog).toBeVisible();
+    await chooseOption(mobileEditDialog.getByRole("combobox", { name: /プロジェクト/ }), sharedProj.id);
+    const mobilePatch = pageB.waitForResponse(
+      (res) =>
+        res.url().endsWith(`/api/tasks/requests/${mobileTask.id}`) &&
+        res.request().method() === "PATCH",
+    );
+    await mobileEditDialog.getByRole("button", { name: "変更を保存" }).click();
+    expect((await mobilePatch).status()).toBe(200);
+    await expect(mobileEditDialog).toBeHidden();
+    await expect(detailB.locator(".detail-shared-note")).toContainText("共有プロジェクト（編集者）");
+    await expect(detailB).toContainText("共有連携プロジェクト");
+    await saveLinkShot(pageB, "detail-linked-shared-390.png");
+
+    // 5. Scenario: failure -> recovery (duplicate group blocks with 409, detaching lets retry succeed),
+    //    viewer linking is 403, moving existing own schedule via API is 403
+    const dupRep = (await (
+      await pageB.request.post("/api/tasks/requests", {
+        headers,
+        data: { title: "重複代表タスク", requestId: crypto.randomUUID() },
+      })
+    ).json()) as { id: string };
+    const dupChild = (await (
+      await pageB.request.post("/api/tasks/requests", {
+        headers,
+        data: { title: "重複メンバータスク", requestId: crypto.randomUUID() },
+      })
+    ).json()) as { id: string; requestUpdatedAt: string };
+    expect(
+      (
+        await pageB.request.patch(`/api/tasks/${dupChild.id}/duplicates`, {
+          headers,
+          data: { representativeId: dupRep.id, version: 0 },
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await pageB.request.patch(`/api/tasks/requests/${dupChild.id}`, {
+          headers,
+          data: {
+            projectId: sharedProj.id,
+            requestVersion: Date.parse(dupChild.requestUpdatedAt),
+          },
+        })
+      ).status(),
+    ).toBe(409);
+    expect(
+      (
+        await pageB.request.patch(`/api/tasks/${dupChild.id}/duplicates`, {
+          headers,
+          data: { representativeId: null, version: 1 },
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await pageB.request.patch(`/api/tasks/requests/${dupChild.id}`, {
+          headers,
+          data: {
+            projectId: sharedProj.id,
+            requestVersion: Date.parse(dupChild.requestUpdatedAt),
+          },
+        })
+      ).status(),
+    ).toBe(200);
+
+    const viewerTask = (await (
+      await pageD.request.post("/api/tasks/requests", {
+        headers,
+        data: { title: "閲覧者タスク", requestId: crypto.randomUUID() },
+      })
+    ).json()) as { id: string; requestUpdatedAt: string };
+    expect(
+      (
+        await pageD.request.patch(`/api/tasks/requests/${viewerTask.id}`, {
+          headers,
+          data: {
+            projectId: sharedProj.id,
+            requestVersion: Date.parse(viewerTask.requestUpdatedAt),
+          },
+        })
+      ).status(),
+    ).toBe(403);
+
+    expect(
+      (
+        await pageB.request.post("/api/tasks/schedules", {
+          headers,
+          data: {
+            schedule_id: ownSched.id,
+            version: ownSched.version,
+            project_id: sharedProj.id,
+          },
+        })
+      ).status(),
+    ).toBe(403);
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+    await ctxD.close();
+  }
 });

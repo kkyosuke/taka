@@ -43,7 +43,9 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
   const lockedShared = Boolean(plan?.sharedProject && plan.projectId);
   const projectList = lockedShared
     ? editableProjects.filter((p) => p.id === plan.projectId)
-    : editableProjects;
+    : plan
+      ? editableProjects.filter((p) => !p.shared)
+      : editableProjects;
   const box = workDialog(plan ? "定期予定を編集" : "定期予定を追加");
   const body = box.querySelector(".work-body");
   const rule = plan?.rule ?? seedRule ?? {frequency:"daily",hour:9,minute:0};
