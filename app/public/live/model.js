@@ -53,6 +53,9 @@ function geminiStatus(t) {
     failed: "Gemini 確認失敗",
   }[t.hayateDecision?.gemini] || "Gemini 結果不明";
 }
+function taskTagBadge(tag) {
+  return `<span class="task-tag" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`;
+}
 function planLabels(t, full = false, today) {
   const labels = [];
   const reason = waitingReason(t);
@@ -77,6 +80,7 @@ function planLabels(t, full = false, today) {
     labels.push('<span class="plan-label late">停滞中</span>');
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
+  if (!full && t.tags?.length) labels.push(...t.tags.map(taskTagBadge));
   if (full) labels.push(progressChart(liveBoard.progress(t.id)));
   if (full && reason)
     labels.push(`<span class="wait-hint">${escapeHtml(reason[1])}</span>`);
@@ -183,7 +187,8 @@ window.takaBoard = (() => {
       ]),
     ];
     const waitLabel = typeof waitingReason === "function" ? (waitingReason(row.raw)?.[0] ?? null) : null;
-    return JSON.stringify([row.raw, row.a, row.tag, row.readiness, waitLabel, linked, agentsSummary]);
+    return JSON.stringify([row.raw, row.a, row.tag, row.readiness, waitLabel, linked, agentsSummary,
+      projectsById.get(row.raw.projectId)?.tags]);
   }
   async function api(path, method = "GET", payload) {
     const response = await fetch("/api/tasks/" + path, {
@@ -460,7 +465,7 @@ window.takaBoard = (() => {
     options($("#project-filter"), [
       ["", "全プロジェクト"],
       ...projects.map((p) => [p.id, p.shared ? `${p.name}（共有）` : p.name]),
-      ["none", "タグなし"],
+      ["none", "プロジェクトなし"],
     ]);
     $(".search select").disabled = false;
     $("#project-filter").disabled = false;
@@ -2459,6 +2464,7 @@ window.takaBoard = (() => {
     searchConversation,
     progress: id => progress.get(id),
     availableAgents: availableAgentsForProject,
+    project: id => projectsById.get(id),
     availableMembers: availableMembersForProject,
     projectOwnerId: projectOwnerIdFor,
     currentUserId: () => data?.currentUserId,

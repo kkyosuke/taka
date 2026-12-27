@@ -14,7 +14,8 @@
 | --- | --- | --- |
 | ユーザー | Better Auth で識別する人。メールや表示名は変更できる | 権限の判定には user.id を使う |
 | ボード | 人と AI が共有できるデータの範囲 | 初版は人ごとに最大 1 件。初回利用時に作り、所有者だけが Web から依頼・閲覧・返信・設定を行う |
-| プロジェクト | 一覧を絞り込む色付きタグ | タスク・予定ごとに 0 または 1 個。タグなしも同じ一覧。タグによって閲覧権限は変わらない |
+| プロジェクト | タスクや予定をまとめ、共有範囲を決める単位 | タスク・予定ごとに 0 または 1 件。未設定でも同じ一覧に表示する |
+| タスク用タグ | プロジェクト内で管理する名前と色（`project_tag`） | 同じプロジェクトのタスクに複数指定できる。`task_tag` の複合外部キーで所属を検証し、プロジェクト移動時やタグ削除時は紐付けを外す |
 | エージェント | MCP 経由で仕事をする AI の継続的な識別子 | 同じ製品名の別個体を区別する。認証情報の交換や再接続で担当は変わらない |
 | 定期予定 | いつ、どんな仕事を作るかを指定するひな型 | 条件を変更するたびに版を追加する。停止期間も保存する |
 | タスク | 単発の依頼、または定期予定から生成した 1 回分の仕事 | 登録者と担当者は独立。AI の引き受けは 1 回だけ |
@@ -22,7 +23,7 @@
 | Todo | 所有者の返信を待っている質問の集合 | 未回答の質問だけを表示。スキップは画面内で順序を変える。コピーしたタスクや別の完了フラグを持たない |
 | 運営者 | 全体の利用状況、アカウント、告知を管理する人 | 運営権限で利用者のタスク本文や質問への返信権限は増えない |
 
-初版では、人の共同編集・ボード切り替え・複数タグ・担当の移管は扱わない。将来共同利用する際は board_member と返信権限を追加し、所有者確認をメンバー権限の検査に置き換える。複数タグが必要になれば task_project を追加する。
+複数のタグを付けても、タスクの所属プロジェクトや共有範囲は変わらない。
 
 ## 2. ER 図と物理モデル
 
@@ -46,7 +47,10 @@ erDiagram
     agent ||--o{ schedule_revision : changes
     project o|--o{ schedule_revision : tags
     board ||--o{ task : contains
-    project o|--o{ task : tags
+    project o|--o{ task : groups
+    project ||--o{ project_tag : defines
+    project_tag ||--o{ task_tag : labels
+    task ||--o{ task_tag : has
     agent o|--o{ task : creates_once
     schedule_revision o|--o{ task : generates
     task ||--o{ task_event : records
@@ -64,14 +68,16 @@ erDiagram
 | テーブル | 主要なキーと制約 |
 | --- | --- |
 | board | owner_id 一意。作成後の所有者変更を禁止 |
-| project | 同じボードの有効なタグ名は一意。アーカイブ時も既存タスクの参照を保持 |
+| project | 同じボードの有効なプロジェクト名は一意。アーカイブ時も既存タスクの参照を保持 |
+| project_tag | 同じ project_id で name は一意（NOCASE）。color は 6 桁の 16 進カラーコード |
+| task_tag | 主キーは (task_id, tag_id)。両者の project_id が一致すること。紐付けの一括変更は task.tag_revision を更新する処理と同じトランザクションで行う |
 | agent | board_id は固定。`icon_preset` に明示選択されたプリセット（`NULL` は名前から自動推測）を保持。削除時は disabled_at を記録して接続を止め、履歴の参照元として行を残す。現在の担当が進行中・確認待ちなら削除不可。認可・カスタムアイコンの削除と未着手の担当予定・プロジェクトの既定担当の解除を同じバッチで行う |
 | agent_icon | エージェントごとのカスタムアイコン（128×128 PNG/JPEG、Base64 65536 文字以下）と `revision` UUID を保持。ボード取得では `revision` だけを結合して転送量を抑える |
 | mcp_grant | エージェントごとに OAuth 接続 1 件。未交換の認可コードと PKCE、または発行後のアクセストークンと更新トークンを保持。コードとトークンはハッシュだけを保存し、同じ行の条件付き更新で再利用を防ぐ。利用停止時と接続解除時に削除する |
 | agent_credential | agent_id、token_hash 一意、expires_at、revoked_at、last_used_at。1 エージェントに複数の鍵を発行可能 |
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
-| schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
-| task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
+| schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、プロジェクト、タイムゾーン、繰り返し条件を版ごとに保存 |
+| task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・プロジェクトは実行時の依頼内容として独立に保持 |
 | task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL。進捗と再開の next_update_minutes は5〜60分、省略時は60分 |
 | work_change | 一時停止、解除、引き継ぎを所有者の操作として追記する。task_event と同じタスク内の連番を使い、双方の挿入時に現在の版を検査する |
 | work_proposal | タスクごとに未判断の案は最大1件。提案内容は不変で、所有者が一度だけ判断する。承認時は子タスクの一括作成または担当変更を同じ SQL 文で実行する |

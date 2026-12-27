@@ -24,6 +24,7 @@ import { dashboard } from "../../src/server/admin/read.ts";
 import { health } from "../../src/server/health.ts";
 import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
 import { claimSchedulePush, pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
+import { deleteProjectTag, saveProjectTag, updateTaskTags } from "../../src/server/tasks/tags.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
@@ -67,7 +68,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE", "PREF_UPDATED_UPGRADE", "TASK_WORKFLOW_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE", "PREF_UPDATED_UPGRADE", "TASK_WORKFLOW_UPGRADE", "TAG_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1286,6 +1287,40 @@ test("D1 0080 は既存タスクの step_start_at を NULL に保ち、工程の
   await assert.rejects(recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart - 1)), { status: 409 });
   const claimed = await recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart));
   assert.equal(claimed.status, "in_progress");
+});
+
+test("D1 0084 は既存タスクを保持し、プロジェクトをまたぐタグと重複を拒否する", async () => {
+  const binding = await mf.getD1Database("TAG_UPGRADE");
+  await migrate(binding, 0, 83);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','tags@example.test',0,0)");
+  await exec("INSERT INTO board(id,owner_id,created_at) VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0)");
+  await exec("INSERT INTO project(id,board_id,name,color,created_at) VALUES ('p','b','企画','#205bda',1),('q','b','開発','#205bda',2)");
+  await exec("INSERT INTO task(id,board_id,title,description,created_at,created_by,project_id) VALUES ('existing','b','既存','',1,'a','p')");
+  await migrate(binding, 84, Infinity);
+  const store = createAppDatabase(binding);
+  const owner = { boardId: "b", userId: "u" };
+  const initial = await detail(store, owner, "existing");
+  assert.equal(initial.tagRevision, null);
+  assert.deepEqual(initial.tags, []);
+  const tag = await saveProjectTag(store, owner, "p", { name: "要確認", color: "#205bda" });
+  await updateTaskTags(store, owner, "existing", { tagIds: [tag.id], tagRevision: null });
+  assert.deepEqual((await boardSnapshot(store, owner)).tasks[0].tags, [tag]);
+  await assert.rejects(exec("INSERT INTO project_tag VALUES ('bad','p','要確認','#123456')"), /UNIQUE/);
+  await exec("INSERT INTO project_tag VALUES ('other','q','要確認','#123456')");
+  await assert.rejects(exec("INSERT INTO task_tag VALUES ('existing','p','other')"), /FOREIGN KEY/);
+  const ai = { boardId: "b", agentId: "a" };
+  await writeTask(store, ai, { projectId: "p" }, "existing");
+  assert.deepEqual((await detail(store, owner, "existing")).tags, [tag]);
+  await writeTask(store, ai, { projectId: "q" }, "existing");
+  assert.deepEqual((await detail(store, owner, "existing")).tags, []);
+  await updateTaskTags(store, owner, "existing", { tagIds: ["other"] });
+  await writeTask(store, ai, { projectId: "p" }, "existing");
+  assert.deepEqual((await detail(store, owner, "existing")).tags, []);
+  await updateTaskTags(store, owner, "existing", { tagIds: [tag.id] });
+  await deleteProjectTag(store, owner, "p", tag.id);
+  assert.deepEqual((await detail(store, owner, "existing")).tags, []);
 });
 
 test("D1 0083 は既存タスクの workflow を NULL に保ち、JSON CHECK 制約と単発ワークフロー工程の一括生成を適用する", async () => {

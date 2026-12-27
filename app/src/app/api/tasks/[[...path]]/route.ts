@@ -43,6 +43,7 @@ import {
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup } from "@/server/tasks/followups";
 import { saveDuplicate } from "@/server/tasks/duplicates";
+import { deleteProjectTag, saveProjectTag, updateTaskTags } from "@/server/tasks/tags";
 import {
   acceptInviteToken,
   createEmailInvitation,
@@ -310,6 +311,15 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       const projectId = path[1]!;
       const sub = path[2]!;
       const subId = path[3];
+      if (sub === "tags") {
+        if (method === "POST" && path.length === 3)
+          return json(await saveProjectTag(db, actor, projectId, await parseBody(request)), 201);
+        if (method === "PATCH" && path.length === 4 && subId)
+          return json(await saveProjectTag(db, actor, projectId, await parseBody(request), subId));
+        if (method === "DELETE" && path.length === 4 && subId)
+          return json(await deleteProjectTag(db, actor, projectId, subId));
+        missing();
+      }
       const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
       if (sub === "sharing" && path.length === 3 && method === "GET") {
         return json(await getProjectSharing(db, actor, projectId));
@@ -418,6 +428,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await writeTask(db, actor, input), 201);
     if (method === "PATCH" && path.length === 2 && action === "assignment")
       return json(await assignTask(db, actor, id, input));
+    if (method === "PATCH" && path.length === 2 && action === "tags")
+      return json(await updateTaskTags(db, actor, id, input));
     if (method === "PATCH" && path.length === 2 && action === "duplicates")
       return json(await saveDuplicate(db, actor, id, input));
     if (method === "PATCH" && path.length === 1)

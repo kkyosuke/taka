@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   sqliteView,
   text,
@@ -82,6 +83,7 @@ export const task = sqliteTable(
       onDelete: "set null",
     }),
     workflow: text("workflow", { mode: "json" }).$type<TaskWorkflow>(),
+    tagRevision: text("tag_revision"),
   },
   (t) => [
     foreignKey({
@@ -112,6 +114,7 @@ export const task = sqliteTable(
     uniqueIndex("task_board_id_uidx").on(t.boardId, t.id),
     index("task_board_time_idx").on(t.boardId, t.createdAt),
     index("task_project_idx").on(t.boardId, t.projectId),
+    uniqueIndex("task_project_id_uidx").on(t.projectId, t.id),
     index("task_due_idx").on(t.boardId, t.scheduledAt),
     index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
     index("task_step_start_idx").on(t.stepStartAt).where(sql`${t.stepStartAt} IS NOT NULL`),
@@ -146,6 +149,38 @@ export const task = sqliteTable(
     ))
     OR (${t.createdBy} IS NULL AND ${t.requestId} IS NULL AND ${t.requestUpdatedAt} IS NULL AND ${t.scheduleId} IS NOT NULL AND ${t.revisionAt} IS NOT NULL AND ${t.scheduledAt} IS NOT NULL AND ${t.revisionAt} <= ${t.scheduledAt})`,
     ),
+  ],
+);
+
+export const projectTag = sqliteTable(
+  "project_tag",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull().references(() => project.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull(),
+  },
+  (t) => [
+    uniqueIndex("project_tag_name_uidx").on(t.projectId, sql`${t.name} COLLATE NOCASE`),
+    uniqueIndex("project_tag_id_uidx").on(t.projectId, t.id),
+    check("project_tag_name", sql`length(trim(${t.name})) BETWEEN 1 AND 48`),
+    check("project_tag_hex", sql`length(${t.color}) = 7 AND substr(${t.color},1,1) = '#' AND substr(${t.color},2) NOT GLOB '*[^0-9a-fA-F]*'`),
+  ],
+);
+
+export const taskTag = sqliteTable(
+  "task_tag",
+  {
+    taskId: text("task_id").notNull(),
+    projectId: text("project_id").notNull(),
+    tagId: text("tag_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.taskId, t.tagId] }),
+    // Migration 0084 defers this FK until the task move and tag cleanup commit together.
+    foreignKey({ columns: [t.projectId, t.taskId], foreignColumns: [task.projectId, task.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.projectId, t.tagId], foreignColumns: [projectTag.projectId, projectTag.id] }).onDelete("cascade"),
+    index("task_tag_tag_idx").on(t.tagId),
   ],
 );
 

@@ -3797,7 +3797,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 .project-detail-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 14px;
@@ -3856,6 +3856,113 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 .project-detail-panel[hidden] {
   display: none;
+}
+.project-tag-row.s-line {
+  padding: 10px 0;
+  gap: 4px;
+  min-height: 68px;
+}
+.project-tag-row small {
+  display: block;
+  margin-top: 4px;
+}
+.project-tag-row .icon-button {
+  width: 44px;
+  height: 44px;
+  color: var(--accent, #205bda);
+}
+.project-tag-row [data-tag-delete],
+.tag-assignment [role="alert"] {
+  color: var(--danger, #b43528);
+}
+.task-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--bright, #253b5b);
+  background: color-mix(in srgb, var(--tag-color) 12%, var(--surface, #f9fbff));
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.task-tag::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tag-color);
+  box-shadow: 0 0 0 1px #74839e55;
+}
+#w02 .detail-task-tags {
+  min-width: 0;
+  max-width: 100%;
+  gap: 12px;
+  padding-block: 5px;
+}
+#w02 .detail-task-tags dt { flex: none; }
+#w02 .detail-task-tags dd {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.task-tag-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.task-tag-picker legend {
+  font-weight: 700;
+  margin-bottom: 7px;
+  padding: 0;
+}
+.tag-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tag-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--field-edge, #c7d5eb);
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 6px 10px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.tag-choices label:has(:checked) {
+  background: var(--header-shortcut-tint, #edf4ff);
+  border-color: var(--accent, #205bda);
+}
+.tag-choices label:has(:focus-visible) {
+  outline: 2px solid var(--accent, #205bda);
+  outline-offset: 2px;
+}
+.tag-choices input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: #205bda;
+}
+.tag-choices .task-tag {
+  background: none;
+  padding: 0;
+  font-size: .9rem;
+}
+.tag-choices button { min-height: 44px; }
+@media (max-width: 800px) {
+  #w02 .detail-task-tags dd { justify-content: flex-start; }
 }
 .project-detail-form {
   display: flex;
@@ -4403,15 +4510,14 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     border-color: #3a4f74;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 480px) {
   .project-detail-tabs [role="tab"] {
     gap: 4px;
     padding: 6px 4px;
     font-size: 12px;
   }
   .project-detail-tabs [role="tab"] svg {
-    width: 14px;
-    height: 14px;
+    display: none;
   }
 }
 
