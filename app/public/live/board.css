@@ -3904,14 +3904,17 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   min-width: 0;
   max-width: 100%;
   gap: 12px;
-  padding-block: 5px;
 }
 #w02 .detail-task-tags dt { flex: none; }
-#w02 .detail-task-tags dd {
+#w02 .detail-task-tags dd { min-width: 0; max-width: none; }
+#w02 .detail-tag-list {
+  display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   min-width: 0;
+  gap: 4px;
 }
+#edit-task-tags { color: var(--accent, var(--blue)); }
 .task-tag-picker {
   margin: 0;
   padding: 0;
@@ -3961,9 +3964,6 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   font-size: .9rem;
 }
 .tag-choices button { min-height: 44px; }
-@media (max-width: 800px) {
-  #w02 .detail-task-tags dd { justify-content: flex-start; }
-}
 .project-detail-form {
   display: flex;
   flex-direction: column;
