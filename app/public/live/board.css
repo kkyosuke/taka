@@ -7007,7 +7007,7 @@ dialog:is(.work-dialog,.share-target-sheet,#request-editor,#edit-setting,#integr
           .radio-briefing-dialog,.hayate-task-confirm,.hayate-task-detail) {
   scroll-padding-top:72px;
 }
-dialog.install-guide > form { margin-bottom:-44px; background:inherit; }
+dialog.install-guide > form { width:44px; margin:0 0 -44px auto; background:inherit; }
 dialog.desk-monitor-dialog > .dialog-dismiss {
   position:absolute;
   top:max(8px,env(safe-area-inset-top));
