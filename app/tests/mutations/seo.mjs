@@ -6,6 +6,7 @@ export default {
     "sitemap": "src/app/sitemap.ts",
   },
   cases: [
+    ["siteHtml", '<dd class="plan-gain">5 体</dd>', '<dd>5 体</dd>'],
     ["siteHtml", "7か月目から通常料金で自動更新", "ずっと割引"],
     ["siteHtml", "割引終了の30日前にメール", "通知なし"],
     ["seo", "siteOrigin = \"https://taka.kyosuke.dev\"", "siteOrigin = \"http://taka.kyosuke.dev\""],

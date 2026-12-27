@@ -1364,9 +1364,11 @@ h2 {
   color: #516480;
   font-weight: 600;
 }
-.plan-specs dd.highlight-blue {
+.plan-specs dd.plan-gain {
   color: var(--blue);
+  font-weight: 850;
 }
+.plan-specs dd.plan-gain::before { content:"↑ "; }
 .plan-specs dd.highlight-purple {
   color: var(--purple);
 }

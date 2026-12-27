@@ -389,3 +389,36 @@ html:has(.plan-dialog[open]) {
     width: 100%;
   }
 }
+
+/* Shared by the board and standalone account chooser. */
+.plan-dialog .plan-specs {
+  list-style:none;
+  padding:0;
+  margin:4px 0 0;
+  color:inherit;
+  font-size:13px;
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+}
+.plan-dialog .plan-specs li {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) minmax(0, 43%);
+  align-items:baseline;
+  gap:6px;
+  padding:4px 0;
+  border:0;
+  border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);
+  overflow-wrap:anywhere;
+}
+.plan-dialog .plan-specs li > :last-child { text-align:right; }
+.plan-dialog .plan-gain {
+  color:var(--account-accent,var(--blue));
+  font-weight:750;
+}
+.plan-dialog .plan-gain-label {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}

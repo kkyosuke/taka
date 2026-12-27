@@ -6,6 +6,8 @@ import sitemap from "../../src/app/sitemap.ts";
 import {
   formatStorageBytes,
   planCatalog,
+  planList,
+  supportsInstructionLearning,
   releaseDiscount,
 } from "../../src/shared/plans.ts";
 import {
@@ -173,6 +175,20 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
     );
     assert.ok(cardMatch, `Missing plan card for ${id}`);
     const card = cardMatch[0];
+    const previous = planList[planList.indexOf(plan) - 1];
+    const keys = ["activeAgentLimit", "monthlyScheduledTasksLimit", "monthlyAiCallsLimit",
+      "monthlyLiveSecondsLimit", "liveSessionMaxSeconds", "sharedProjectsLimit",
+      "projectMembersLimit", "attachmentStorageLimitBytes"] as const;
+    const cells = [...card.matchAll(/<dd([^>]*)>([^<]*)<\/dd>/g)];
+    assert.equal(cells.length, 10);
+    const gains = keys.map(key => {
+      const before = previous?.limits[key], current = plan.limits[key];
+      return before != null && (current === null || current > before);
+    });
+    gains.push(supportsInstructionLearning(id) && !!previous && !supportsInstructionLearning(previous.id), false);
+    assert.deepEqual(cells.map(cell => cell[1].includes("plan-gain")), gains, id);
+    assert.equal(cells[4][2], (plan.limits.liveSessionMaxSeconds! / 60) + " 分");
+    if (previous) assert.ok(card.includes('class="plan-summary">' + previous.name));
     assert.ok(
       card.includes(`<strong>¥${plan.monthlyPriceYen.toLocaleString("ja-JP")}</strong>`),
       `${id} card missing monthlyPriceYen`,
