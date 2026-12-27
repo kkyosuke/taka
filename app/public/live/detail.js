@@ -466,7 +466,19 @@ function followupSection(task) {
   </section>`;
 }
 
+function followupInfo(proposal) {
+  return {
+    allowed: proposal.canApprove,
+    heading: "次の依頼案",
+    action: "承認して作成",
+    effect: proposal.canApprove
+      ? "承認すると、未着手・担当なしで作成します。"
+      : "元タスクの状態または提案した AI の変更により、現在は作成できません。",
+  };
+}
+
 function followupCard(proposal) {
+  const { effect, action, allowed } = followupInfo(proposal);
   const status = proposal.decision === "approve" ? "作成済み" :
     proposal.decision === "reject" ? "却下済み" : "未承認";
   return `<article class="followup-card" data-followup-id="${escapeHtml(proposal.id)}">
@@ -475,10 +487,10 @@ function followupCard(proposal) {
     <dl><div><dt>作業内容</dt><dd>${escapeHtml(proposal.description)}</dd></div>
     <div><dt>提案理由</dt><dd>${escapeHtml(proposal.reason)}</dd></div></dl>
     ${proposal.createdTaskId ? `<a href="${escapeHtml(link({ id: proposal.createdTaskId }, "tasks"))}">作成したタスクを開く →</a>` : ""}
-    ${proposal.decision ? "" : `<p class="followup-meta">${proposal.canApprove ? "承認すると、未着手・担当なしで作成します。" : "元タスクが中止されたか、提案した AI が無効なため作成できません。"}</p>
+    ${proposal.decision ? "" : `<p class="followup-meta">${effect}</p>
     <div class="task-buttons">
-      ${proposal.canApprove ? '<button type="button" data-followup-decision="approve">承認して作成</button>' : ""}
-      <button type="button" data-followup-decision="reject">却下</button>
+      ${allowed ? `<button class="detail-utility-action" type="button" data-followup-decision="approve">${action}</button>` : ""}
+      <button class="detail-utility-quiet" type="button" data-followup-decision="reject">却下</button>
     </div><p role="alert" hidden></p>`}
   </article>`;
 }
@@ -499,10 +511,7 @@ function bindFollowups(task, root = dialog, onVote) {
     const errorText = card.querySelector('[role="alert"]');
     errorText.hidden = true;
     try {
-      const response = await liveBoard.api(
-        task.id + "/followups/" + proposal.id + "/decision",
-        "POST", { decision: button.dataset.followupDecision },
-      );
+      const response = await postProposalDecision(task, "followups", proposal.id, button.dataset.followupDecision);
       Object.assign(proposal, response);
       if (card.isConnected) {
         const shouldFocus = card.contains(document.activeElement) || document.activeElement === document.body;

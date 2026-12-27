@@ -63,20 +63,19 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     });
     await setDarkMode(page);
     await page.goto("/app?plan#todo");
-    const inbox = page.locator("#work-inbox");
-    const modal = page.getByRole("dialog", { name: "提案を確認" });
-    await expect(inbox).toHaveCSS("background-color", "rgb(24, 42, 74)");
-    await inbox.getByText("提案を見る").click();
-    await expect(modal).toContainText("2工程に分けます");
-    await expect(modal.locator(".work-card")).toHaveCSS("background-color", "rgb(24, 42, 74)");
-    await readable(modal.locator("li p").first());
+    const card = page.locator("#cards .deck:not(.outgoing) article.card");
+    await expect(page.locator("#work-inbox")).toBeHidden();
+    await expect(card.locator(".todo-perched-bird")).toBeVisible();
+    await expect(card).toContainText("2工程に分けます");
+    await expect(card).toHaveCSS("background-color", "rgb(24, 42, 74)");
+    await readable(card.locator("li p").first());
     await capture(page, "proposal");
-    await expect(modal.locator("li")).toHaveCount(2);
-    await expect(modal.locator("script")).toHaveCount(0);
-    expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(card.locator("li")).toHaveCount(2);
+    await expect(card.locator("script")).toHaveCount(0);
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("plan.png") });
-    await modal.getByText("承認して分解").click();
-    await expect(inbox).toBeHidden();
+    await card.getByText("承認して分解").click();
+    await expect(page.locator("#todo-greeting-replay")).toBeVisible();
     expect((await api("/" + id)).childIds).toHaveLength(2);
     await call(0, "request_handoff", {
       version: 1,
@@ -84,11 +83,11 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       reason: "構成は確定、残りは制作です",
     });
     await page.reload();
-    await inbox.getByText("提案を見る").click();
-    await expect(modal).toContainText("制作係");
+    await expect(card).toContainText("制作係");
+    await expect(card.locator(".todo-perched-bird")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("handoff.png") });
-    await modal.getByText("承認して引き継ぐ").click();
-    await expect(inbox).toBeHidden();
+    await card.getByText("承認して引き継ぐ").click();
+    await expect(page.locator("#todo-greeting-replay")).toBeVisible();
     expect(
       (
         await clients[1].callTool({

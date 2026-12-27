@@ -196,7 +196,9 @@ test("10. フロントエンドは window.takaSharing と liveBoard.inTodoScope 
   const modelJs = readApp("public/live/model.js");
   assert.match(modelJs, /\binTodoScope\(/);
   const collabJs = readApp("public/live/collaboration.js");
-  assert.match(collabJs, /liveBoard\.inTodoScope\(/);
+  // Proposals and queued replies are filtered separately. Neither may bypass the board preference.
+  assert.match(collabJs, /canEdit !== false && liveBoard\.inTodoScope\(r\)/);
+  assert.match(collabJs, /canReply !== false && liveBoard\.inTodoScope\(r\)/);
 });
 
 test("11. 統合した SSOT ヘルパーはランタイム境界条件（URL・parseBody・共有ツール・Gateway プライバシー・PNG・招待パス）を厳密に守る", async () => {

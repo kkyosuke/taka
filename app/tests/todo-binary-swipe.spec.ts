@@ -148,6 +148,7 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
   );
   await expect(bar).toContainText("「承認」で送信します…");
   await bar.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.locator("#cards [data-binary-pending]")).toHaveCount(0);
   await expect(activeDeck().locator("h1")).toHaveText("本番デプロイの実行許可");
   expect((await api("/" + reviewId)).events.at(-1)).toMatchObject({
     kind: "reply",
@@ -211,6 +212,7 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
   );
   await expect(bar).toContainText("「拒否」で送信します…");
   await bar.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.locator("#cards [data-binary-pending]")).toHaveCount(0);
   await expect(activeDeck().locator("h1")).toHaveText("通知文面の2択確認");
   expect((await api("/" + permId)).events.at(-1)).toMatchObject({
     kind: "reply",
@@ -259,6 +261,7 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
   );
   await expect(bar).toContainText("「詳細版で案内する」で送信します…");
   await bar.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.locator("#cards [data-binary-pending]")).toHaveCount(0);
   await expect(page.locator("#todo-greeting-count")).toContainText("0");
   expect((await api("/" + choiceId)).events.at(-1)).toMatchObject({
     kind: "reply",

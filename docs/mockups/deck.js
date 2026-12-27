@@ -510,7 +510,7 @@ function captureTodoQuestionFocus(cards) {
   };
 }
 
-function renderDeck(waiting) {
+function renderDeck(waiting, preview = false) {
   const cards = $("#cards");
   const index = Math.max(
     0,
@@ -518,14 +518,18 @@ function renderDeck(waiting) {
       r.id === currentId && (waiting.length === 1 || todoQueueKey(r) !== pausedId),
     ),
   );
-  const task = waiting[index];
-  currentId = task.id;
-  const questionId = todoQueueKey(task);
-  const position = $("#position");
-  position.textContent = `${index + 1} / ${waiting.length}`;
-  position.setAttribute("aria-label", `${task.ownerTodo ? "対応待ち" : "返信待ち"} ${waiting.length}件中 ${index + 1}件目`);
+  const entry = waiting[index];
+  const task = entry.source ?? entry;
+  const questionId = todoQueueKey(entry);
+  if (!preview) {
+    currentId = entry.id;
+    const position = $("#position");
+    position.textContent = `${index + 1} / ${waiting.length}`;
+    const group = waiting.some(row => row.source || row.ownerTodo) ? "対応待ち" : "返信待ち";
+    position.setAttribute("aria-label", `${group} ${waiting.length}件中 ${index + 1}件目`);
+  }
   if (waiting.length === 1 && pausedId === questionId) {
-    cards.innerHTML = `<div class="paused card"><img width="86" src="${window.takaCompanion?.current.front ?? "../../assets/brand/mascot.svg"}" data-companion-image="front" alt=""><strong>最後の1件をスキップしました</strong><p>${task.ownerTodo ? "Todo に残っています。" : "返信待ちに残っています。"}</p><button>もう一度表示</button></div>`;
+    cards.innerHTML = `<div class="paused card"><img width="86" src="${window.takaCompanion?.current.front ?? "../../assets/brand/mascot.svg"}" data-companion-image="front" alt=""><strong>最後の1件をスキップしました</strong><p>${entry.source || task.ownerTodo ? "Todo に残っています。" : "返信待ちに残っています。"}</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
       pausedId = null;
       renderTodo();
@@ -533,6 +537,8 @@ function renderDeck(waiting) {
     return;
   }
   const plan = plans.find(({ runs }) => runs.includes(task));
+  const skip = `<button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>`;
+  const previousProposal = entry.source && cards.querySelector(".deck:not(.outgoing) .todo-proposal");
   cards.innerHTML = `
   <div class="deck">
    <div class="parcel">
@@ -542,6 +548,8 @@ function renderDeck(waiting) {
         <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>
       <h1>${task.title}</h1>
+      ${entry.source ? `<div class="author">${avatar(task.a)}${names[task.a]}${skip}</div>
+        <div class="todo-proposal"></div>` : `
       <div class="author">${avatar(task.a)}${names[task.a]}
         ${plan ? `<span class="due">${repeat}${plan.when}</span>` : ""}
       </div>
@@ -555,18 +563,19 @@ function renderDeck(waiting) {
       ${todoDownstream(task)}
       ${task.ownerTodo ? `<form class="reply owner-complete-form" data-task="${task.id}" data-owner-todo="true">
        <textarea rows="1" aria-label="${task.title}の完了メモ（任意）" placeholder="完了メモ（任意）"></textarea>
-       <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
+       ${skip}
        <button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span data-send-label data-action="完了">完了にする</span></button>
       </form>` : `<form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
-       <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
+       ${skip}
        <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}<span data-send-label>送信</span></button>
       </form>`}
-      ${todoContext(task)}
+      ${todoContext(task)}`}
     </article>
    </div>
   </div>`;
   cards.querySelector(".parcel").prepend(courier);
+  if (entry.source) void loadTodoProposal(cards.querySelector(".deck"), entry, previousProposal);
   cards.querySelector(".skip").onclick = () => {
     const prevSkipped = [...skippedTodoQuestions];
     const prevPaused = pausedId;
@@ -588,14 +597,16 @@ function renderDeck(waiting) {
       },
     });
   };
+  return entry;
 }
 
-async function advanceCard(deck, action) {
+async function advanceCard(deck, action, swipe) {
   if (deck.inert) return;
   const keyboard = deck.querySelector("button:focus-visible");
   deck.inert = true;
   const sending = action === "deliver";
-  const carryOnPhone = sending && liveBoard && phone.matches && !reducedMotion.matches;
+  const carryOnPhone = sending && !swipe && liveBoard && phone.matches && !reducedMotion.matches;
+  if (swipe) await swipe.finished;
   // Take the paper from where it was just drawn, even when Send required scrolling.
   const launch = deck.dataset.sendSwipe === "sending" ? deck.querySelector(".parcel") : deck;
   const launchTop = carryOnPhone ? launch.getBoundingClientRect().top : null;
@@ -603,16 +614,16 @@ async function advanceCard(deck, action) {
   const cards = $("#cards");
   window.scrollTo(0, 0);
   // Preserve the launch edge even if the next view has no card toolbar.
-  if (liveBoard) deck.style.setProperty("--card-top", deck.offsetTop + "px");
+  if (liveBoard && !swipe) deck.style.setProperty("--card-top", deck.offsetTop + "px");
   // Keep the new card in place underneath the one being carried away.
   if (sending) {
     // Match the talons' position when the user pressed Send.
-    deck.style.setProperty("--pickup", getComputedStyle(courier).translate);
+    if (!swipe) deck.style.setProperty("--pickup", getComputedStyle(courier).translate);
     dirty.tasks = dirty.schedules = dirty.dependencies = true;
   }
   renderTodo();
   const next = cards.querySelector(".deck");
-  if (!reducedMotion.matches) {
+  if (!swipe && !reducedMotion.matches) {
     deck.classList.add(action, "outgoing");
     if (sending || liveBoard) deck.querySelector(".parcel").prepend(courier);
     cards.append(deck);
