@@ -431,7 +431,10 @@ function openDuplicatePicker(task, save, opener) {
   input.oninput = selectCandidates;
   target.onchange = () => { submit.disabled = !target.value; };
   cancel.onclick = () => picker.close();
-  const dismiss = addDialogDismiss(picker, () => cancel.click(), picker.querySelector("h2"));
+  const heading = picker.querySelector("h2");
+  const dismiss = addDialogDismiss(picker, () => cancel.click(), heading);
+  // Tab from the initially focused heading goes straight to search. Shift+Tab reaches ×.
+  heading.before(dismiss);
   picker.addEventListener("close", () => {
     picker.remove();
     if (opener.isConnected) opener.focus();

@@ -7001,6 +7001,7 @@ dialog.install-guide > form {
 dialog:is(.assignment-dialog,.duplicate-picker,.draft-discard,.hayate-duplicate) .dismiss-row {
   margin-bottom:12px;
 }
+dialog.duplicate-picker .dismiss-row > .dialog-dismiss { order:1; }
 dialog.work-dialog > header { flex-wrap:nowrap; }
 dialog:is(.work-dialog,.share-target-sheet,#request-editor,#edit-setting,#integration-picker,
           #agent-guide,#rule-history,.assignment-dialog,.duplicate-picker,.later-popup,
