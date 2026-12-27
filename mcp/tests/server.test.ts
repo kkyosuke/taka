@@ -1456,3 +1456,85 @@ test("単発ワークフロー: create_task / update_task の workflow 検証・
   assert.match(updateTool.description, /steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です/);
   assert.match(getTool.description, /定期・単発のワークフロー親タスクには runWorkflow/);
 });
+
+test("単発タスク開始日時: create_task / update_task の start_at 検証・転送・null解除・案内とエラーヒント", async () => {
+  const writes: Array<{ change: unknown; id?: string }> = [];
+  const recorder = {
+    ...tasks,
+    write: async (change: unknown, id?: string) => {
+      writes.push({ change, id });
+      return { id: id ?? "task-start", startAt: (change as { startAt?: unknown }).startAt ?? null };
+    },
+  };
+
+  // Date-only JST, JST datetime, and explicit offset ISO are accepted and forwarded
+  for (const [idx, start_at] of [
+    "2027-02-11",
+    "2027-02-11T09:30",
+    "2027-02-11T00:30:00Z",
+    "2028-02-29T23:59:00+09:00",
+  ].entries()) {
+    const res = await call("create_task", { title: "開始予定 " + idx, start_at }, recorder);
+    assert.equal(res.isError, undefined, start_at);
+    assert.equal((writes[idx]?.change as { startAt?: string } | undefined)?.startAt, start_at);
+  }
+
+  // update_task supports changing and clearing start_at via null
+  const upd = await call("update_task", { task_id: "task-start", start_at: "2027-02-12T08:00+09:00" }, recorder);
+  assert.equal(upd.isError, undefined);
+  assert.deepEqual(writes[4], { id: "task-start", change: { startAt: "2027-02-12T08:00+09:00" } });
+
+  const clr = await call("update_task", { task_id: "task-start", start_at: null }, recorder);
+  assert.equal(clr.isError, undefined);
+  assert.deepEqual(writes[5], { id: "task-start", change: { startAt: null } });
+
+  // Invalid start_at strings are rejected by schema
+  for (const bad of [
+    "",
+    "2027-02-29",
+    "2027-04-31T10:00",
+    "2027-02-11T24:00",
+    "2027-02-11T09:60",
+    "2027-02-11T09:00+24:00",
+    "1969-12-31",
+    "1970-01-01",
+    "not-a-date",
+  ]) {
+    const res = await call("create_task", { title: "不正", start_at: bad }, recorder);
+    assert.equal(res.isError, true, `expected schema error for ${bad}`);
+  }
+
+  // Claim 409, 400 hint, instructions, and tool descriptions document start_at / startAt
+  const claim409 = await call("claim_task", { task_id: "t-start" }, {
+    ...tasks,
+    errorStatus: () => 409,
+    record: async () => { throw Error("not ready"); },
+  });
+  assert.equal(claim409.isError, true);
+  assert.match(claim409.content[0].text, /scheduledAt \/ stepStartAt \/ startAt/);
+
+  const err400 = await call("create_task", { title: "期限不整合", start_at: "2027-02-15", due_on: "2027-02-14" }, {
+    ...tasks,
+    errorStatus: () => 400,
+    write: async () => { throw Error("bad"); },
+  });
+  assert.equal(err400.isError, true);
+  assert.match(err400.content[0].text, /開始日時と期限日（開始日時は期限日以前）/);
+
+  const initRes = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  });
+  const initJson = await initRes.json();
+  assert.match(initJson.result.instructions, /create_task \/ update_task で start_at/);
+
+  const toolsRes = await post({ method: "tools/list", params: {} });
+  const toolsJson = await toolsRes.json();
+  const createTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "create_task");
+  const updateTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "update_task");
+  const getTool = toolsJson.result.tools.find((t: { name: string }) => t.name === "get_task");
+  assert.match(createTool.description, /start_at/);
+  assert.match(updateTool.description, /開始日時（start_at、null で解除）/);
+  assert.match(getTool.description, /単発タスクに startAt がある場合も/);
+});
+

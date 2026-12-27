@@ -4,13 +4,17 @@ export function dependencyEligibility(input: {
   candidate: unknown;
   scheduledAt: Date | null;
   stepStartAt?: Date | null;
+  startAt?: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
   assignedToOwner?: boolean;
   activeReservation: unknown;
   hasAgent: unknown;
 }, now: Date) {
-  if ((input.scheduledAt && input.scheduledAt > now) || (input.stepStartAt && input.stepStartAt > now))
+  if (
+    (input.scheduledAt && input.scheduledAt > now) || (input.stepStartAt && input.stepStartAt > now) ||
+    (input.startAt && input.startAt > now)
+  )
     return "scheduled";
   if (input.assignedToOwner) return input.candidate ? "owner" : "unavailable";
   if (input.intake && !input.assignedAgentId) return "intake";
@@ -24,6 +28,7 @@ export function snapshotEligibility(
   task: {
     scheduledAt: Date | string | null;
     stepStartAt?: Date | string | null;
+    startAt?: Date | string | null;
     intake: boolean;
     assignedAgentId: string | null;
     assignedToOwner?: boolean;
@@ -34,6 +39,7 @@ export function snapshotEligibility(
   return dependencyEligibility({
     scheduledAt: typeof task.scheduledAt === "string" ? new Date(task.scheduledAt) : task.scheduledAt,
     stepStartAt: typeof task.stepStartAt === "string" ? new Date(task.stepStartAt) : (task.stepStartAt ?? null),
+    startAt: typeof task.startAt === "string" ? new Date(task.startAt) : (task.startAt ?? null),
     intake: task.intake,
     assignedAgentId: task.assignedAgentId,
     assignedToOwner: task.assignedToOwner,

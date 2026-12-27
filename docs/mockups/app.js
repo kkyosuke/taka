@@ -285,7 +285,7 @@ function renderTodo() {
         (r) => `
   <article class="card${r.ownerTodo ? " card-owner-todo" : ""}">
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
-  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}${r.ownerTodo && r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : ""}<time>${r.time}</time></div>
+  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}${r.ownerTodo && r.due ? `<span class="due">${!r.raw || r.raw.scheduleId ? `${repeat}${r.due} 予定` : `開始 ${r.due}`}</span>` : ""}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${liveBoard && !answered ? artifactButton(r.raw) : ""}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision ?? r.permissionDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
@@ -487,7 +487,7 @@ function renderBoard({ historyOnly = false } = {}) {
   const latest = (r) => r.resumed || r.text;
   const stallTag = '<span class="tag stalled-marker" title="担当 AI の最終報告と通信状況を確認してください">停滞中<span class="stall-reason"> · 報告遅れ</span></span>';
   const due = (r) =>
-    r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
+    r.due && (!r.raw || r.raw.scheduleId || r.raw.stepStartAt) ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
   const empty = '<div class="empty">該当するタスクはありません</div>';
   const heading = (stage, count, id = "") => {

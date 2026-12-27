@@ -434,12 +434,15 @@ export async function takeMemberPushNotice(
   if (!taken) return null;
   if (taken.topic === "schedule_overdue" && taken.taskId) {
     const [row] = await db
-      .select({ assignedToOwner: task.assignedToOwner })
+      .select({ assignedToOwner: task.assignedToOwner, scheduleId: task.scheduleId })
       .from(task)
       .where(eq(task.id, taken.taskId));
-    return row?.assignedToOwner
-      ? { kind: "overdue" as const, taskId: taken.taskId, assignedToOwner: true as const }
-      : { kind: "overdue" as const, taskId: taken.taskId };
+    return {
+      kind: "overdue" as const,
+      taskId: taken.taskId,
+      ...(row?.assignedToOwner ? { assignedToOwner: true as const } : {}),
+      ...(row && row.scheduleId === null ? { oneOff: true as const } : {}),
+    };
   }
   if ((taken.topic === "completion" || taken.topic === "schedule_start") && taken.eventTaskId) {
     return { kind: "event" as const, topic: taken.topic, taskId: taken.eventTaskId };

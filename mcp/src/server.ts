@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { hasUnsafeUrlChar, priorities, statuses } from "./task-values.ts";
+import { hasUnsafeUrlChar, isValidTaskStartAt, priorities, statuses } from "./task-values.ts";
 import {
   instructionBatch, type InstructionBatch, instructionChange, instructionHistory, instructionScope,
   type InstructionChange, type InstructionHistory, type InstructionScope,
@@ -29,6 +29,7 @@ type Change = {
   projectId?: string | null;
   priority?: typeof priorities[number];
   dueOn?: string | null;
+  startAt?: string | null;
   parentId?: string | null;
   dependencyIds?: string[];
   workflow?: TaskWorkflow | null;
@@ -122,6 +123,16 @@ const planning = {
     .nullable()
     .optional()
     .describe("日本時間の期限日 YYYY-MM-DD。null で解除"),
+  start_at: z
+    .string()
+    .max(64)
+    .refine(
+      isValidTaskStartAt,
+      "開始日時は日本時間の日付（YYYY-MM-DD）または日時（例: 2026-04-01T09:00+09:00）で指定してください。",
+    )
+    .nullable()
+    .optional()
+    .describe("日本時間の開始日時（YYYY-MM-DD は 00:00、YYYY-MM-DDTHH:MM は日本時間、オフセット付き ISO 8601 も可）。未着手のみ変更可、null で解除"),
   parent_id: id
     .nullable()
     .optional()
@@ -134,12 +145,14 @@ const planning = {
 function plan(values: {
   priority?: Change["priority"];
   due_on?: string | null;
+  start_at?: string | null;
   parent_id?: string | null;
   dependency_ids?: string[];
 }) {
   const change: Change = {};
   if (values.priority !== undefined) change.priority = values.priority;
   if (values.due_on !== undefined) change.dueOn = values.due_on;
+  if (values.start_at !== undefined) change.startAt = values.start_at;
   if (values.parent_id !== undefined) change.parentId = values.parent_id;
   if (values.dependency_ids !== undefined)
     change.dependencyIds = values.dependency_ids;
@@ -162,7 +175,7 @@ const message = z.string().max(5000).trim().min(1);
 const hints: Record<number, string> = {
   413: "添付サイズまたはボードの保存容量を超えています。",
   415: "拡張子とファイル内容を確認してください。",
-  400: "入力、親・先行タスクの循環や状態、workflow.step_starts（前工程以降）を確認してください。成果物は HTTPS の URL を指定できます。",
+  400: "入力、開始日時と期限日（開始日時は期限日以前）、親・先行タスクの循環や状態、workflow.step_starts（前工程以降）を確認してください。成果物は HTTPS の URL を指定できます。",
   403: "操作できません。get_task で登録者と担当 AI を確認してください。workflow.step_agent_ids で他 AI を指定・変更・解除するには、MCP接続設定で「子タスクの担当変更を許可」が必要です。",
   404: "対象がありません。list_tasks または list_projects で ID を確認してください。",
   409: "状態が変わったか、現在の状態では操作できません。get_task で先行・子タスクの完了と最新の状態や返信を確認してください。巡回で引き受けが競合したら候補を確認し直してください。",
@@ -208,6 +221,7 @@ export function createServer(tasks: TaskOperations) {
         scheduledRunGuidance,
         "taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt は実行予定時刻、id は今回のタスクです。通常の仕事と同じく、巡回では未着手の isAssignedToMe が true の場合だけ引き受けてください。",
         "定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。定期予定の子タスクごとの開始タイミングは create_schedule / update_schedule の workflow.step_starts に steps と同じ長さの配列（null=前工程の完了後すぐ、または {day_offset: 0〜30, hour?: 0〜23, minute?: 0〜59}・時刻省略時は 00:00）で指定でき、開始時刻前の子タスクには stepStartAt が入り、その時刻を迎えるまで着手候補外で claim_task も拒否されます。",
+        "単発タスクでは create_task / update_task で start_at（日本時間の日付 YYYY-MM-DD は 00:00、日時 YYYY-MM-DDTHH:MM またはオフセット付き ISO 8601、null で解除、期限日 due_on 以前）を指定でき、開始時刻前は着手候補外で claim_task も 409 になります（変更・解除は未着手のみ）。",
         "単発タスクでも create_task / update_task の workflow（steps・step_agent_ids・step_starts）を指定すると、親タスクの着手後に子タスクを上から順に自動生成できます。単発ワークフローの step_starts は親タスクの着手日（日本時間）を基準に day_offset（0〜30）と任意の hour/minute（省略時は 00:00）を指定し、前の工程以降にします。workflow の編集・解除（null）は未着手のみ可能で、他 AI の指定・変更・解除には「子タスクの担当変更を許可」が必要です（steps と step_agent_ids を変えずに step_starts のみ変更する場合は権限不要）。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。成果確認には question_type=review を指定してください（既定で review_required=true になり、承認必須が自動で有効になります）。確認依頼の message または report には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。修正依頼後の再確認でも対象リンクは report.links に含め（省略時は直前の確認依頼のリンクが自動引き継ぎされ、リンクを外す場合だけ links=[] を明示します）、承認後の完了記録にも最後の確認依頼のリンクが残ります。",
@@ -275,7 +289,7 @@ export function createServer(tasks: TaskOperations) {
         "タスクを処理できませんでした。再試行前に状態を確認してください。";
       if (kind === "claim" && status === 409) {
         text =
-          "引き受けできませんでした。既定では自分宛ての未着手タスクのみ引き受けます（assigned_only=true）。状態・先行タスク・開始時刻（scheduledAt / stepStartAt）・担当は get_task で確認してください。未割当タスクを人から明示的に依頼された場合だけ assigned_only=false で引き受けられます。";
+          "引き受けできませんでした。既定では自分宛ての未着手タスクのみ引き受けます（assigned_only=true）。状態・先行タスク・開始時刻（scheduledAt / stepStartAt / startAt）・担当は get_task で確認してください。未割当タスクを人から明示的に依頼された場合だけ assigned_only=false で引き受けられます。";
       }
       if (kind === "schedule" && [400, 403, 404, 409].includes(status)) {
         text =
@@ -550,7 +564,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は get_pending_actions または list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。修正依頼に revisionImage があれば attachmentId で get_attachment を取得し、marks の width・height と左上原点の circles（番号順の x, y, radius）と任意の strokes（線ごとの [x, y] の列、いずれもピクセル単位）を本文と併せて確認してください。実行許可は permissionDecision（allow が許可、deny が拒否）だけで判断します。両方 null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。定期・単発のワークフロー親タスクには runWorkflow（単発では workflow も）が返り、ワークフロー子タスクに flowStep や stepStartAt がある場合はその時刻以降に引き受けられます。",
+        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は get_pending_actions または list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。修正依頼に revisionImage があれば attachmentId で get_attachment を取得し、marks の width・height と左上原点の circles（番号順の x, y, radius）と任意の strokes（線ごとの [x, y] の列、いずれもピクセル単位）を本文と併せて確認してください。実行許可は permissionDecision（allow が許可、deny が拒否）だけで判断します。両方 null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。単発タスクに startAt がある場合もその開始時刻以降に引き受けられます。定期・単発のワークフロー親タスクには runWorkflow（単発では workflow も）が返り、ワークフロー子タスクに flowStep や stepStartAt がある場合はその時刻以降に引き受けられます。",
       inputSchema: z.strictObject({
         task_id: id.optional(),
         task_number: z.number().int().positive().safe().optional().describe("ボード内のタスク番号。task_idとどちらか一方。"),
@@ -572,7 +586,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: create,
       description:
-        "未着手の単発タスクを登録します。登録だけでは担当になりません。workflow（steps・step_agent_ids・step_starts）を指定すると、親タスクの着手後に子タスクを上から順番に自動作成できます。step_starts は親の着手日（日本時間）基準の相対日時です。step_agent_ids で他 AI を指定する場合は list_schedules の stepAgentCandidates の id を使い、所有者の許可が必要です。",
+        "未着手の単発タスクを登録します。登録だけでは担当になりません。start_at（日本時間の日付 YYYY-MM-DD は 00:00、日時 YYYY-MM-DDTHH:MM またはオフセット付き ISO 8601、期限日 due_on 以前）を指定すると開始時刻まで待機します。workflow（steps・step_agent_ids・step_starts）を指定すると、親タスクの着手後に子タスクを上から順番に自動作成できます。step_starts は親の着手日（日本時間）基準の相対日時です。step_agent_ids で他 AI を指定する場合は list_schedules の stepAgentCandidates の id を使い、所有者の許可が必要です。",
       inputSchema: z.strictObject({
         title,
         ...planning,
@@ -598,7 +612,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。ざっくり依頼の元のタイトル・作業内容は変更できません。優先度・期限も編集できます。親・先行タスク・workflow（子タスクの実行順、null で解除）の変更は未着手のみ。steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です。タグ解除は null。完了・中止後は変更不可。",
+        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。ざっくり依頼の元のタイトル・作業内容は変更できません。優先度・期限も編集できます。開始日時（start_at、null で解除）・親・先行タスク・workflow（子タスクの実行順、null で解除）の変更は未着手のみ。steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です。タグ解除は null。完了・中止後は変更不可。",
       inputSchema: z
         .strictObject({
           task_id: id,

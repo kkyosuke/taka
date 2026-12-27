@@ -553,7 +553,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       }
       & .detail-action-card .work-status[data-paused] { color:#ffcc90; }
       & :is(.assignment-button,.detail-utility-action,.detail-utility-icon,
-            .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
+            .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label,.plan-label.start-at) {
         background:#233f6b; color:var(--accent);
       }
       & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:var(--danger); }

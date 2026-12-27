@@ -71,6 +71,12 @@ function planLabels(t, full = false, today) {
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
     );
+  if (t.startAt && typeof formatTime === "function") {
+    const startLabel = formatTime(t.startAt);
+    if (startLabel) {
+      labels.push(`<span class="plan-label start-at">開始 ${escapeHtml(startLabel)}</span>`);
+    }
+  }
   const dueToday = t.dueOn === today && !["completed", "cancelled"].includes(t.status);
   if (t.dueOn)
     labels.push(
@@ -538,9 +544,12 @@ window.takaBoard = (() => {
         due: (() => {
           const sMs = t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity;
           const stepMs = t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity;
-          const bestMs = Math.max(sMs, stepMs);
+          const taskStartMs = t.startAt ? Date.parse(t.startAt) : -Infinity;
+          const bestMs = Math.max(sMs, stepMs, taskStartMs);
           if (!Number.isFinite(bestMs)) return "";
-          return formatTime(stepMs >= sMs ? t.stepStartAt : t.scheduledAt);
+          const bestIso =
+            bestMs === taskStartMs ? t.startAt : stepMs >= sMs ? t.stepStartAt : t.scheduledAt;
+          return formatTime(bestIso);
         })(),
         reports: details.get(t.id) || [],
         get draft() {
@@ -613,6 +622,7 @@ window.takaBoard = (() => {
       const startMs = Math.max(
         row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : -Infinity,
         row.raw.stepStartAt ? Date.parse(row.raw.stepStartAt) : -Infinity,
+        row.raw.startAt ? Date.parse(row.raw.startAt) : -Infinity,
       );
       if (Number.isFinite(startMs) && startMs > dueNow && startMs < nextStartBoundaryAt) {
         nextStartBoundaryAt = startMs;

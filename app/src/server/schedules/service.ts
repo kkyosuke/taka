@@ -623,6 +623,7 @@ function children(
             assignedUserId: assignedUserExpr.as("assigned_user_id"),
             workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
             tagRevision: sql<string | null>`NULL`.as("tag_revision"),
+            startAt: sql<Date | null>`NULL`.as("start_at"),
           })
           .from(board)
           .where(

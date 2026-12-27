@@ -48,6 +48,7 @@ function hayateTaskStatus(task, now = Date.now()) {
     const waitUntil = Math.max(
       task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
       task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+      task.startAt ? Date.parse(task.startAt) : -Infinity,
     );
     if (waitUntil > now) return "開始時刻待ち";
   }
@@ -98,6 +99,7 @@ function hayateContextFromTask(task) {
     resumeOverdue: task.resumeOverdue,
     scheduledAt: task.scheduledAt || null,
     stepStartAt: task.stepStartAt || null,
+    startAt: task.startAt || null,
     scheduleId: task.scheduleId || null,
     blockedBy: Array.isArray(task.blockedBy) ? task.blockedBy : [],
     ...(task.hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
@@ -601,9 +603,11 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       const startAt = Math.max(
         data.scheduledAt ? Date.parse(data.scheduledAt) : -Infinity,
         data.stepStartAt ? Date.parse(data.stepStartAt) : -Infinity,
+        data.startAt ? Date.parse(data.startAt) : -Infinity,
       );
       if (Number.isFinite(startAt)) {
-        parts.push("実行予定: " + formatTime(new Date(startAt).toISOString()) + "（日本時間）");
+        const prefix = data.scheduledAt || data.stepStartAt ? "実行予定: " : "開始予定: ";
+        parts.push(prefix + formatTime(new Date(startAt).toISOString()) + "（日本時間）");
       }
       if (data.paused) parts.push("一時停止中");
       else if (data.stalled) parts.push("報告遅れ");
@@ -659,6 +663,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
         dueOn: detail.dueOn || null,
         scheduledAt: detail.scheduledAt || null,
         stepStartAt: detail.stepStartAt || null,
+        startAt: detail.startAt || null,
         paused: Boolean(detail.paused),
         stalled: Boolean(detail.stalled),
         resumeOverdue: Boolean(detail.resumeOverdue),
@@ -698,6 +703,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
           const waitUntil = Math.max(
             detail.scheduledAt ? Date.parse(detail.scheduledAt) : -Infinity,
             detail.stepStartAt ? Date.parse(detail.stepStartAt) : -Infinity,
+            detail.startAt ? Date.parse(detail.startAt) : -Infinity,
           );
           if (waitUntil > Date.now()) {
             empty.textContent = formatTime(new Date(waitUntil).toISOString()) + "（日本時間）になると着手できます。";
