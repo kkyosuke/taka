@@ -222,3 +222,210 @@ test("音声入力の確認ダイアログは初回同意後に毎回表示さ�
   }
 });
 
+test("タップ音声入力は話している途中からリアルタイム反映され、変換修正・Safari重複配列・停止遅延・手動編集・CLSを維持する", async ({
+  page,
+}) => {
+  const evidenceDir = process.env.CAPTURE_TAP_VOICE_EVIDENCE === "1"
+    ? path.resolve("..", "docs", "pr-evidence", "safari-tap-voice-interim")
+    : null;
+  if (evidenceDir) mkdirSync(evidenceDir, { recursive: true });
+
+  await page.addInitScript(() => {
+    type ResultEntry = { 0: { transcript: string }; isFinal?: boolean };
+    type MockRec = {
+      lang: string;
+      interimResults: boolean;
+      continuous: boolean;
+      stopped: boolean;
+      aborted: boolean;
+      hangOnStop: boolean;
+      onresult?: ((e: { resultIndex: number; results: ResultEntry[] }) => void) | null;
+      onerror?: ((e: { error: string }) => void) | null;
+      onend?: (() => void) | null;
+      emit: (results: ResultEntry[], resultIndex?: number) => void;
+      finish: () => void;
+    };
+    const instances: MockRec[] = [];
+    const w = window as unknown as {
+      __tapVoiceMock: MockRec[];
+      __tapVoiceHangOnStop: boolean;
+      __clsValue: number;
+    };
+    w.__tapVoiceMock = instances;
+    w.__tapVoiceHangOnStop = false;
+    w.__clsValue = 0;
+    try {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & { hadRecentInput?: boolean; value?: number };
+          if (!shift.hadRecentInput && typeof shift.value === "number") {
+            w.__clsValue += shift.value;
+          }
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    } catch { /* ignore unsupported observer */ }
+    Object.assign(window, {
+      SpeechRecognition: class {
+        lang = "";
+        interimResults = false;
+        continuous = false;
+        stopped = false;
+        aborted = false;
+        hangOnStop = false;
+        onresult?: ((e: { resultIndex: number; results: ResultEntry[] }) => void) | null;
+        onerror?: ((e: { error: string }) => void) | null;
+        onend?: (() => void) | null;
+        start() {
+          this.hangOnStop = Boolean(w.__tapVoiceHangOnStop);
+          instances.push(this);
+        }
+        emit(results: ResultEntry[], resultIndex = 0) {
+          this.onresult?.({ resultIndex, results });
+        }
+        finish() {
+          this.onend?.();
+        }
+        stop() {
+          this.stopped = true;
+          if (!this.hangOnStop) this.onend?.();
+        }
+        abort() {
+          this.aborted = true;
+        }
+      },
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { ask } = await setup(page, "voice-tap-interim");
+  await ask("新着情報の確認");
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app#todo");
+  await page.evaluate(() => localStorage.setItem("taka.voice-consent.v1", "1"));
+
+  // 1. Mobile Todo reply: live interim streaming -> kanji revision -> Safari cumulative results -> stop fallback (no onend)
+  const replyField = page.locator("#cards textarea");
+  const replyMic = page.locator("#cards .voice-button");
+  await replyField.fill("明日：");
+  const beforeMicBox = await replyMic.boundingBox();
+  await page.evaluate(() => {
+    (window as unknown as { __tapVoiceHangOnStop: boolean }).__tapVoiceHangOnStop = true;
+  });
+  await replyMic.click();
+  await expect(replyMic).toHaveAttribute("aria-label", "停止");
+  const activeMicBox = await replyMic.boundingBox();
+  expect(activeMicBox).toEqual(beforeMicBox);
+
+  const startedMeta = await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ lang: string; interimResults: boolean; continuous: boolean }>;
+    }).__tapVoiceMock.at(-1)!;
+    return { lang: rec.lang, interimResults: rec.interimResults, continuous: rec.continuous };
+  });
+  expect(startedMeta).toEqual({ lang: "ja-JP", interimResults: true, continuous: false });
+
+  // Stream interim text while speaking (before finalization)
+  await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ emit: (r: Array<{ 0: { transcript: string }; isFinal?: boolean }>, i?: number) => void }>;
+    }).__tapVoiceMock.at(-1)!;
+    rec.emit([{ 0: { transcript: "しりょうをかくにん" }, isFinal: false }]);
+  });
+  await expect(replyField).toHaveValue("明日：しりょうをかくにん");
+  if (evidenceDir) {
+    await page.screenshot({ path: path.join(evidenceDir, "mobile-390-todo-live-interim.png") });
+  }
+
+  // Kanji revision & Safari cumulative array must replace cleanly without duplicating
+  await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ emit: (r: Array<{ 0: { transcript: string }; isFinal?: boolean }>, i?: number) => void }>;
+    }).__tapVoiceMock.at(-1)!;
+    rec.emit([
+      { 0: { transcript: "資料を確認" }, isFinal: false },
+      { 0: { transcript: "資料を確認して公開します" }, isFinal: true },
+    ], 1);
+  });
+  await expect(replyField).toHaveValue("明日：資料を確認して公開します");
+
+  // Tap stop while Safari hangs (never fires onend) -> 600ms fallback releases button and keeps transcript
+  await replyMic.click();
+  await expect(replyMic).toHaveAttribute("aria-label", "音声入力", { timeout: 2500 });
+  await expect(replyField).toHaveValue("明日：資料を確認して公開します");
+  const stopState = await page.evaluate(() => {
+    const rec = (window as unknown as { __tapVoiceMock: Array<{ stopped: boolean; aborted: boolean }> }).__tapVoiceMock.at(-1)!;
+    return { stopped: rec.stopped, aborted: rec.aborted };
+  });
+  expect(stopState).toEqual({ stopped: true, aborted: true });
+
+  // 2. Mobile Hayate dialog: live interim updates submit button state immediately, and manual edit stops dictation safely
+  await openHayateShortcut(page);
+  const hayate = page.locator(".hayate-ask");
+  const hayateField = hayate.getByRole("textbox");
+  const hayateMic = hayate.getByRole("button", { name: "音声入力" });
+  const hayateSubmit = hayate.locator('button[type="submit"]');
+  await expect(hayateSubmit).toBeDisabled();
+  await page.evaluate(() => {
+    (window as unknown as { __tapVoiceHangOnStop: boolean }).__tapVoiceHangOnStop = false;
+  });
+  const beforeHayateMicBox = await hayateMic.boundingBox();
+  await hayateMic.click();
+  await expect(hayate.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  expect(await hayate.locator(".voice-button").boundingBox()).toEqual(beforeHayateMicBox);
+
+  await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ emit: (r: Array<{ 0: { transcript: string }; isFinal?: boolean }>) => void }>;
+    }).__tapVoiceMock.at(-1)!;
+    rec.emit([{ 0: { transcript: "今週の予定を教えて" }, isFinal: false }]);
+  });
+  await expect(hayateField).toHaveValue("今週の予定を教えて");
+  await expect(hayateSubmit).toBeEnabled();
+  if (evidenceDir) {
+    await page.screenshot({ path: path.join(evidenceDir, "mobile-390-hayate-live-interim.png") });
+  }
+
+  // User manually edits mid-dictation -> stops recording and ignores late recognition events
+  await hayateField.fill("今週の予定と優先タスクを教えて");
+  await expect(hayate.getByRole("button", { name: "音声入力" })).toBeVisible();
+  await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ emit: (r: Array<{ 0: { transcript: string }; isFinal?: boolean }>) => void }>;
+    }).__tapVoiceMock.at(-1)!;
+    rec.emit([{ 0: { transcript: "古い中間結果" }, isFinal: true }]);
+  });
+  await expect(hayateField).toHaveValue("今週の予定と優先タスクを教えて");
+  await hayateField.fill("");
+  await hayate.getByRole("button", { name: "閉じる" }).click();
+  await expect(hayate).toHaveCount(0);
+
+  const mobileCls = await page.evaluate(() => (window as unknown as { __clsValue: number }).__clsValue);
+  expect(mobileCls).toBeLessThan(0.001);
+
+  // 3. Desktop 1280px: request modal live interim transcription + stop + submit flow
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/app#tasks");
+  await page.getByRole("button", { name: "依頼する", exact: true }).click();
+  const modal = page.locator("#request-editor[open]");
+  await expect(modal).toBeVisible();
+  const descField = modal.locator('textarea[name="description"]');
+  await modal.getByRole("button", { name: "音声入力" }).click();
+  await page.evaluate(() => {
+    const rec = (window as unknown as {
+      __tapVoiceMock: Array<{ emit: (r: Array<{ 0: { transcript: string }; isFinal?: boolean }>) => void }>;
+    }).__tapVoiceMock.at(-1)!;
+    rec.emit([{ 0: { transcript: "スマホ音声入力の反映速度を改善する" }, isFinal: false }]);
+  });
+  await expect(descField).toHaveValue("スマホ音声入力の反映速度を改善する");
+  if (evidenceDir) {
+    await page.screenshot({ path: path.join(evidenceDir, "desktop-1280-request-live-interim.png") });
+  }
+  await modal.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(modal.getByRole("button", { name: "音声入力" })).toBeVisible();
+  await expect(descField).toHaveValue("スマホ音声入力の反映速度を改善する");
+  const desktopCls = await page.evaluate(() => (window as unknown as { __clsValue: number }).__clsValue);
+  expect(desktopCls).toBeLessThan(0.001);
+});
+
+

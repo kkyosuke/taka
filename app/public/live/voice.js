@@ -1,6 +1,7 @@
 const PTT_HOLD_MS = 260;
 const PTT_CANCEL_UP_PX = 64;
 const PTT_HOLD_DRIFT_PX = 18;
+const TAP_STOP_FALLBACK_MS = 600;
 
 function shouldStartPtt(pointerType, button, isPrimary) {
   return Boolean(isPrimary && (pointerType !== "mouse" || button === 0));
@@ -18,6 +19,25 @@ function mergeVoiceTranscript(existing, chunk, maxLength) {
     return { ok: false, value: existing };
   }
   return { ok: true, value: appended };
+}
+
+function extractVoiceTranscript(results) {
+  if (!results || !results.length) return "";
+  let text = "";
+  let prevInterim = false;
+  for (let i = 0; i < results.length; i++) {
+    const item = results[i];
+    const chunk = item?.[0]?.transcript || "";
+    if (!chunk) continue;
+    const isInterim = item?.isFinal === false;
+    if ((isInterim || prevInterim) && text && chunk.startsWith(text)) {
+      text = chunk;
+    } else {
+      text += chunk;
+    }
+    prevInterim = isInterim;
+  }
+  return text;
 }
 
 const VOICE_CONSENT_STORAGE_SLOT = "taka.voice-consent.v1";
@@ -64,11 +84,13 @@ if (typeof window !== "undefined") {
     PTT_HOLD_MS,
     PTT_CANCEL_UP_PX,
     PTT_HOLD_DRIFT_PX,
+    TAP_STOP_FALLBACK_MS,
     VOICE_CONSENT_STORAGE_SLOT,
     VOICE_CONSENT_MESSAGE,
     shouldStartPtt,
     classifyPttMove,
     mergeVoiceTranscript,
+    extractVoiceTranscript,
     readVoiceConsent,
     saveVoiceConsent,
     ensureVoiceConsent,
@@ -77,6 +99,7 @@ if (typeof window !== "undefined") {
 
 let activeDictation;
 let activeDictationAbort = null;
+let activeDictationStop = null;
 function enableVoice(field, host, request = false) {
   const button = document.createElement("button");
   button.type = "button";
@@ -154,6 +177,7 @@ function enableVoice(field, host, request = false) {
     }
     const stopPrev = activeDictationAbort;
     activeDictationAbort = null;
+    activeDictationStop = null;
     if (stopPrev) stopPrev();
     else activeDictation?.abort?.();
     const recognition = new Recognition();
@@ -219,6 +243,7 @@ function enableVoice(field, host, request = false) {
       if (activeDictation === recognition) {
         activeDictation = null;
         activeDictationAbort = null;
+        activeDictationStop = null;
       }
       if (ptt === state) ptt = null;
       window.removeEventListener("hashchange", abortPtt);
@@ -276,12 +301,7 @@ function enableVoice(field, host, request = false) {
 
     recognition.onresult = (event) => {
       if (activeDictation !== recognition || state.finished || state.cancelled) return;
-      let text = "";
-      const results = event.results || [];
-      for (let i = 0; i < results.length; i++) {
-        text += results[i]?.[0]?.transcript || "";
-      }
-      state.transcript = text;
+      state.transcript = extractVoiceTranscript(event.results);
       updateHud(state);
     };
     recognition.onerror = (e) => {
@@ -382,7 +402,11 @@ function enableVoice(field, host, request = false) {
 
   button.onclick = () => {
     if (field.readOnly || field.disabled) return;
-    if (button.classList.contains("voice-active")) return activeDictation?.stop();
+    if (button.classList.contains("voice-active")) {
+      if (activeDictationStop) activeDictationStop();
+      else activeDictation?.stop?.();
+      return;
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
     if (!ensureVoiceConsent()) return;
@@ -394,41 +418,126 @@ function enableVoice(field, host, request = false) {
     activeDictation = recognition;
     recognition.lang = "ja-JP";
     setRecording(true);
+    recognition.interimResults = true;
+    const baseValue = field.value;
+    const inHayate = Boolean(field.closest(".hayate-ask"));
+    const initialDictated = Boolean(inHayate && field.dataset?.dictated);
+    let lastAppliedValue = baseValue;
+    let lastTranscript = "";
+    let applying = false;
+    let overflowed = false;
+    let stopping = false;
+    let finished = false;
+    let stopFallback = null;
+    function applyFieldValue(nextValue, markDictated) {
+      if (markDictated && inHayate) field.dataset.dictated = "true";
+      else if (!markDictated && inHayate && !initialDictated) delete field.dataset.dictated;
+      if (nextValue === field.value) {
+        lastAppliedValue = nextValue;
+        return;
+      }
+      applying = true;
+      try {
+        field.value = nextValue;
+        lastAppliedValue = field.value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      } finally {
+        applying = false;
+      }
+    }
+    const onVisibility = () => {
+      if (document.hidden) abort();
+    };
+    const onFieldInput = () => {
+      if (applying || finished || activeDictation !== recognition) return;
+      abort();
+    };
     const abort = () => {
-      if (activeDictation !== recognition) return;
+      if (finished || activeDictation !== recognition) return;
       recognition.onresult = null;
-      recognition.abort();
+      try {
+        recognition.abort?.();
+      } catch {
+        /* Ignore abort failures from ended sessions. */
+      }
       finish();
     };
+    const stopTap = () => {
+      if (finished || activeDictation !== recognition) return;
+      if (stopping) {
+        abort();
+        return;
+      }
+      stopping = true;
+      try {
+        recognition.stop?.();
+      } catch {
+        finish();
+        return;
+      }
+      if (!finished) {
+        stopFallback = setTimeout(() => {
+          if (finished || activeDictation !== recognition) return;
+          abort();
+        }, TAP_STOP_FALLBACK_MS);
+      }
+    };
     activeDictationAbort = abort;
+    activeDictationStop = stopTap;
     function finish() {
+      if (finished) return;
+      finished = true;
+      if (stopFallback != null) {
+        clearTimeout(stopFallback);
+        stopFallback = null;
+      }
       setRecording(false);
       if (activeDictation === recognition) {
         activeDictation = null;
         activeDictationAbort = null;
+        activeDictationStop = null;
       }
       window.removeEventListener("hashchange", abort);
+      document.removeEventListener("visibilitychange", onVisibility);
+      field.removeEventListener?.("input", onFieldInput);
       field.form?.removeEventListener("submit", abort);
       observer.disconnect();
     }
     const observer = new MutationObserver(() => { if (!available()) abort(); });
     observer.observe(document.body, { childList:true, subtree:true, attributes:true, attributeFilter:["hidden","inert","disabled","open"] });
     window.addEventListener("hashchange", abort);
+    document.addEventListener("visibilitychange", onVisibility);
+    field.addEventListener?.("input", onFieldInput);
     field.form?.addEventListener("submit", abort);
     recognition.onend = finish;
     recognition.onerror = e => {
-      const notify = activeDictation === recognition && e.error !== "aborted" && available();
+      const notify =
+        activeDictation === recognition &&
+        e.error !== "aborted" &&
+        !(e.error === "no-speech" && lastTranscript) &&
+        available();
       finish();
       if (notify) alert("音声を認識できませんでした。マイクの権限を確認するか、文字で入力してください。");
     };
     recognition.onresult = event => {
-      if (activeDictation !== recognition || !available()) return;
-      const text = event.results[event.resultIndex][0].transcript;
-      const merged = mergeVoiceTranscript(field.value, text, field.maxLength);
-      if (!merged.ok) return alert("文字数の上限を超えるため追加できません。");
-      if (field.closest(".hayate-ask")) field.dataset.dictated="true";
-      field.value = merged.value;
-      field.dispatchEvent(new Event("input", { bubbles: true }));
+      if (finished || activeDictation !== recognition || !available()) return;
+      if (field.value !== lastAppliedValue) {
+        abort();
+        return;
+      }
+      const text = extractVoiceTranscript(event.results);
+      if (!text) return;
+      const merged = mergeVoiceTranscript(baseValue, text, field.maxLength);
+      if (!merged.ok) {
+        if (overflowed) return;
+        overflowed = true;
+        applyFieldValue(baseValue, false);
+        abort();
+        alert("文字数の上限を超えるため追加できません。");
+        return;
+      }
+      lastTranscript = text;
+      applyFieldValue(merged.value, true);
     };
     try { recognition.start(); }
     catch { finish(); alert("マイクを開始できません。文字で入力してください。"); }
