@@ -41,10 +41,26 @@ async function emitBundle(name, ext, content) {
   return `/live/bundles/${file}`;
 }
 
+// Only the instrumented Playwright server writes this manifest, outside public/.
+const impact = process.env.TAKA_IMPACT_OUTPUT ? {} : undefined;
+
 async function bundleFiles(name, ext, paths, transform) {
   const separator = ext.endsWith(".js") ? "\n;\n" : "\n";
   const parts = await Promise.all(paths.map((path) => readFile(path, "utf8")));
-  return emitBundle(name, ext, transform(parts.join(separator)));
+  const source = parts.join(separator);
+  const url = await emitBundle(name, ext, transform(source));
+  if (impact) {
+    const files = paths.map(path => path === "public/live/board.bundle.js" ? "src/ui/board.ts" : path);
+    impact[url] = { files };
+    if (ext === "css") {
+      // Resolve Chromium's used rule offsets back to the concatenated input lines.
+      const { map } = transformSync(source, {
+        loader: "css", minify: true, sourcemap: "external", sourcesContent: false,
+      });
+      impact[url].css = { map: JSON.parse(map), lines: parts.map(part => part.split("\n").length) };
+    }
+  }
+  return url;
 }
 
 // Build TypeScript browser entrypoints before assembling the board bundles.
@@ -420,6 +436,12 @@ const [
   ], minifyJs),
 ]);
 
+if (impact) {
+  impact[accountBundle] = { files: ["src/ui/account.tsx"] };
+  impact[companionBundle] = { files: ["src/ui/companion.ts"] };
+  impact[preflightBundle] = { files: ["scripts/assets.mjs"] };
+}
+
 // The first painted frame and a retry use the same noninteractive shapes.
 function todoSkeletonCard(withStatus) {
   return `<div class="todo-skeleton"><div class="todo-skeleton-top"><span class="todo-skeleton-fill taka-sk todo-skeleton-ticket"></span>${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill taka-sk todo-skeleton-ticket"></span>'}</div><span class="todo-skeleton-fill taka-sk taka-sk--strong todo-skeleton-title"></span><div class="todo-skeleton-byline"><span class="todo-skeleton-fill taka-sk taka-sk--strong todo-skeleton-avatar"></span><span class="todo-skeleton-fill taka-sk todo-skeleton-name"></span></div><div class="todo-skeleton-message"><span class="todo-skeleton-fill taka-sk taka-sk--warm"></span><span class="todo-skeleton-fill taka-sk taka-sk--warm"></span></div><div class="todo-skeleton-reply"><span class="todo-skeleton-fill taka-sk"></span></div><div class="todo-skeleton-actions"><span class="todo-skeleton-fill taka-sk"></span><span class="todo-skeleton-fill taka-sk taka-sk--strong"></span></div></div>`;
@@ -577,6 +599,7 @@ ${mobileSky}${displaySettings}${companionTemplates}<script src="${companionBundl
 if (!board.includes('id="connect-agent"')) throw new Error("Missing agent guide button in board header");
 if (!board.includes('id="ask-hayate"')) throw new Error("Missing ask-hayate button in board header");
 await mkdir(".generated", { recursive: true });
+if (impact) await writeFile(".generated/impact-bundles.json", JSON.stringify(impact));
 await writeFile(".generated/board.html", board);
 await writeFile(".generated/release.json", JSON.stringify(release));
 await writeFile(

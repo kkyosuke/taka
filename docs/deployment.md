@@ -141,7 +141,9 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## CI の検証
 
-`plan` が[テスト方針](testing.md#pr-の検証範囲)に沿って PR の検証範囲（`docs` / `pr-fast` / `pr-specs`）を決め、対象のジョブを並列に開始する。`main` への push とブランチからの手動 `preview`・`up` は常に `full`（全件実行）となる。ブランチ保護では `verify` を必須にする。計画や検証の失敗・キャンセル・予定外のスキップがあると `verify` は通らず、デプロイに進まない。`v*` タグ作成時は `main` で検証済みの `releasable` と成果物を `release_tag` で照合する。手動の `gateway-check` は疎通確認だけを行う。
+`plan` が[テスト方針](testing.md#pr-の検証範囲)に沿って PR の検証範囲（`docs` / `pr-fast` / `pr-specs` / `full`）を決め、対象のジョブを並列に開始する。`main` への push とブランチからの手動 `preview`・`up` は常に `full`（全件実行）となる。ブランチ保護では `verify` を必須にする。計画や検証の失敗・キャンセル・予定外のスキップがあると `verify` は通らず、デプロイに進まない。`v*` タグ作成時は `main` で検証済みの `releasable` と成果物を `release_tag` で照合する。手動の `gateway-check` は疎通確認だけを行う。
+
+全件実行では `test_impact` が8分割の計測結果（保存3日）を統合する。`main` の push だけで `test-impact-<SHA>` を30日間保存する。PR の `plan` は読み取り専用の `actions: read` で比較元と同じ SHA の成功した実行を検索し、対応表が使えなければ全件に戻す。`verify` は全件実行時に集約成功も要求する。
 
 検証範囲を絞る前に `plan` で次の2点を検査する。履歴が取得できなければ停止する。
 

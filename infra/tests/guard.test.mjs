@@ -70,9 +70,9 @@ test("PR・preview・中断では通知しない。main と v* タグの本番�
     "failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && (github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v'))) && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'up')) && contains(needs.*.result, 'failure')",
   );
   const steps = jobs.plan.steps;
-  assert.match(steps.at(-3).run, /scan.sh history/);
-  assert.equal(steps.at(-2).run, "node infra/ci/migrations.mjs");
-  assert.equal(steps.at(-2).env.MIGRATION_BASE, "${{ github.event.pull_request.base.sha || github.event.before || github.sha }}");
+  assert.match(steps.at(-5).run, /scan.sh history/);
+  assert.equal(steps.at(-4).run, "node infra/ci/migrations.mjs");
+  assert.equal(steps.at(-4).env.MIGRATION_BASE, "${{ github.event.pull_request.base.sha || github.event.before || github.sha }}");
   assert.equal(alert.steps.at(-1).env.TAKA_DEPLOY_ALERT_WEBHOOK, "${{ secrets.TAKA_DEPLOY_ALERT_WEBHOOK }}");
 });
 

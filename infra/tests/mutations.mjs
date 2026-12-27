@@ -70,8 +70,18 @@ const moduleCases = [
     ['workerImpactExactPaths.has(path) ||', 'false ||'],
     ['workerImpactPrefixes.some((prefix) => path.startsWith(prefix))', 'false'],
     ['"tests/instruction-learning.spec.ts", ', ''],
+    ['if (!impactPath) return full(', 'if (true) return full('],
     ['if (assetMatch) {\n      addIfExists(`tests/${assetMatch[1]}.spec.ts`);\n    }', 'if (false) {}'],
     ['if (rule.match(path)) {\n        for (const spec of rule.specs) addIfExists(spec);\n      }', 'if (false) {}'],
+  ]],
+  ["test-impact", [
+    ['data.sha !== sha', 'false'],
+    ['if (expected.size)', 'if (false)'],
+    ['if (entry.sources.includes(file))', 'if (false)'],
+    ['if (entry.imports.includes(file))', 'if (false)'],
+    ['if (isShared(file) ||', 'if (false ||'],
+    ['reasons.size === 0', 'false'],
+    ['count > maxSerialTests', 'count >= maxSerialTests'],
   ]],
   ["config", [
     ['"taka-intake-" + stage', '"taka-intake-dev"'],

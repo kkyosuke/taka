@@ -323,8 +323,17 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   });
   git("mv", "source.ts", "docs/source.md");
   const renamed = commit();
-  assert.deepEqual(verificationPlan("pull_request", docs, cwd), {
-    scope: "pr-fast",
+  const impact = join(cwd, ".git/test-impact.json");
+  const writeMap = (sha: string, other: string) => writeFileSync(impact, JSON.stringify({
+    version: 1, sha, specs: {
+      ["tests/" + other + ".spec.ts"]: { tests: 1, sources: [], imports: [] },
+      "tests/billing.spec.ts": { tests: 3, sources: [], imports: ["app/src/server/billing/service.ts"] },
+      "tests/gyro-parallax.spec.ts": { tests: 1, sources: ["app/public/live/gyro-parallax.js"], imports: [] },
+    },
+  }));
+  writeMap(docs, "removed");
+  assert.deepEqual(verificationPlan("pull_request", docs, cwd, impact), {
+    scope: "full",
     specs: [],
     worker: false,
     mutations: noMutations,
@@ -332,25 +341,32 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   writeFileSync(join(cwd, "app/tests/added.spec.ts"), "export {};\n");
   rmSync(join(cwd, "app/tests/removed.spec.ts"));
   const specCommit = commit();
-  assert.deepEqual(verificationPlan("pull_request", renamed, cwd), {
-    scope: "pr-specs",
-    specs: ["tests/added.spec.ts"],
+  writeMap(renamed, "removed");
+  assert.deepEqual(verificationPlan("pull_request", renamed, cwd, impact), {
+    scope: "full",
+    specs: [],
     worker: false,
     mutations: noMutations,
   });
   // Touching billing server file triggers Worker check, billing.spec.ts, and target-suite mutation.
   writeFileSync(join(cwd, "app/src/server/billing/service.ts"), "export const ok = 1 === 1;\n");
   const billingCommit = commit();
-  assert.deepEqual(verificationPlan("pull_request", specCommit, cwd), {
+  assert.equal(verificationPlan("pull_request", specCommit, cwd).scope, "full");
+  assert.equal(verificationPlan("pull_request", specCommit, cwd, impact).scope, "full");
+  writeMap(specCommit, "added");
+  const summary: string[] = [];
+  assert.deepEqual(verificationPlan("pull_request", specCommit, cwd, impact, line => summary.push(line)), {
     scope: "pr-specs",
     specs: ["tests/billing.spec.ts"],
     worker: true,
     mutations: { appSuites: ["target-suite"], mcp: false, infra: false },
   });
+  assert.match(summary.join("\n"), /billing\.spec\.ts.*既存ルール.*import/);
   // Touching gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts without Worker rebuild.
   writeFileSync(join(cwd, "app/public/live/gyro-parallax.js"), "export const g = 2;\n");
   const gyroCommit = commit();
-  assert.deepEqual(verificationPlan("pull_request", billingCommit, cwd), {
+  writeMap(billingCommit, "added");
+  assert.deepEqual(verificationPlan("pull_request", billingCommit, cwd, impact), {
     scope: "pr-specs",
     specs: ["tests/gyro-parallax.spec.ts"],
     worker: false,
@@ -359,7 +375,8 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   // Broken mutation file fails closed to scope: "full".
   writeFileSync(join(cwd, "app/tests/mutations/broken.mjs"), "not valid export;\n");
   commit();
-  assert.deepEqual(verificationPlan("pull_request", gyroCommit, cwd), {
+  writeMap(gyroCommit, "added");
+  assert.deepEqual(verificationPlan("pull_request", gyroCommit, cwd, impact), {
     scope: "full",
     specs: [],
     worker: false,

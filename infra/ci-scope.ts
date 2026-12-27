@@ -2,11 +2,10 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
+import { readImpact, selectSpecs, specPath, validSpecOutputPattern } from "./test-impact.ts";
 
 const docPath =
   /^(?:(?:app\/)?(?:README|AGENTS)\.md|docs\/[a-z0-9-]+\.md|\.github\/pull_request_template\.md)$/;
-const specPath = /^app\/tests\/[a-z0-9-]+\.spec\.ts$/;
-const validSpecOutputPattern = /^tests\/[a-z0-9-]+\.spec\.ts$/;
 const liveOrMockupAssetPattern = /^(?:app\/public\/live|docs\/mockups)\/([a-z0-9-]+)\.(?:js|css)$/;
 const suiteNamePattern = /^[a-z0-9-]+$/;
 const mutationRunnerPaths = new Set([
@@ -325,30 +324,54 @@ export function verificationPlan(
   event: string,
   base: string,
   cwd = process.cwd(),
+  impactPath = "",
+  explain: (line: string) => void = () => {},
 ): VerificationPlan {
-  if (event !== "pull_request" || !/^[0-9a-f]{40}$/.test(base))
+  const full = (reason: string): VerificationPlan => {
+    explain(reason);
     return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+  };
+  if (event !== "pull_request" || !/^[0-9a-f]{40}$/.test(base))
+    return full("PR 以外の実行、または比較元を特定できないため全件実行");
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {
     // GitHub checks out the PR merge commit. Compare with its first parent,
     // keeping both sides of renames and never splitting a filename on LF.
     if (git("rev-parse", "HEAD^1").trim() !== base)
-      return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+      return full("比較元とマージ結果の親が異なるため全件実行");
     const diff = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--");
-    const appMutationIndex = loadAppMutationIndex(cwd);
-    return planFor(diff.split("\0").filter(Boolean), {
-      exists: (path) => existsSync(join(cwd, path)),
-      appMutationIndex,
-    });
+    const paths = diff.split("\0").filter(Boolean);
+    const exists = (path: string) => existsSync(join(cwd, path));
+    const plan = planFor(paths, { exists, appMutationIndex: loadAppMutationIndex(cwd) });
+    if (plan.scope === "docs") {
+      explain("説明資料のみ");
+      return plan;
+    }
+    if (plan.scope === "full") return full("差分が空、またはミューテーション基盤の変更");
+    if (!impactPath) return full("比較元の main に対応表がないため全件実行");
+    const tracked = new Set(git("ls-tree", "-r", "--name-only", "-z", base).split("\0").filter(Boolean));
+    const impact = readImpact(impactPath, base, tracked);
+    const specs = selectSpecs(paths.filter(path => !docPath.test(path)), impact, tracked, exists,
+      path => relatedSpecsFor([path], exists), explain);
+    if (!specs) return full("全件を8分割で実行");
+    if (!specs.length) explain("単体・結合テストの変更のみ。追加のブラウザ検証なし");
+    return { ...plan, scope: specs.length ? "pr-specs" : "pr-fast", specs };
   } catch {
-    console.warn("Could not read PR diff or mutation index, running all checks");
-    return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+    return full("差分、変異定義、対応表の読み取り・整合性確認に失敗したため全件実行");
   }
 }
 
 if (import.meta.main) {
-  const plan = verificationPlan(process.env.GITHUB_EVENT_NAME ?? "", process.env.BASE_SHA ?? "");
+  const reasons: string[] = [];
+  const plan = verificationPlan(process.env.GITHUB_EVENT_NAME ?? "", process.env.BASE_SHA ?? "",
+    process.cwd(), process.env.IMPACT_FILE, line => reasons.push(line));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const lines = reasons.slice(0, 300).map(reason => "- " + reason);
+    if (lines.length < reasons.length) lines.push("- ほか " + (reasons.length - lines.length) + " 件");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      "## E2E の選択結果（" + plan.scope + "）\n\n" + lines.join("\n") + "\n");
+  }
   const specs = plan.specs.join(" ");
   const worker = String(plan.worker);
   const appMutations = plan.mutations.appSuites.join(",");
