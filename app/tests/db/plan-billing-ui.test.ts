@@ -44,3 +44,11 @@ test("「プラン・お支払い」画面は構造化された価格表示と�
     );
   }
 });
+
+test("比較は契約価格の種類を問わず選択肢の直前の上限と解放条件を見る", () => {
+  const panel = readFileSync("src/app/account/plan-panel.tsx", "utf8");
+  assert.match(panel, /previous=\{availablePlans\[index - 1\]\}/);
+  assert.match(panel, /prior != null && \(value === null \|\| value > prior\)/);
+  assert.match(panel, /learning && previous !== undefined && !supportsInstructionLearning\(previous.id\)/);
+  assert.match(panel, /className="plan-gain-label"/);
+});

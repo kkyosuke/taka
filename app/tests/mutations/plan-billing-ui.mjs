@@ -5,6 +5,9 @@ export default {
     "settingsLandingCss": "public/live/settings-landing.css",
   },
   cases: [
+    ["planPanel", "availablePlans[index - 1]", "availablePlans[0]"],
+    ["planPanel", "prior != null && (value === null || value > prior)", "prior != null && (value === null || value >= prior)"],
+    ["planPanel", "!supportsInstructionLearning(previous.id)", "supportsInstructionLearning(previous.id)"],
     ["planPanel", "<strong className=\"plan-price-amount\">", "<span className=\"plan-price-plain\">"],
     ["settingsLandingCss", "grid-template-columns:repeat(2,minmax(0,1fr));", "grid-template-columns:1fr;"],
     ["settingsLandingCss", "#account-controls .board-plan .plan-actions:not(:has(> button:nth-child(2))) {\n  grid-template-columns:minmax(0,1fr);\n}", "#account-controls .board-plan .plan-actions:not(:has(> button:nth-child(2))) {\n  grid-template-columns:repeat(2,minmax(0,1fr));\n}"],

@@ -1047,17 +1047,6 @@
   font-size:13px;
   line-height:1.5;
 }
-#account-controls .plan-specs {
-  list-style:none;
-  padding:0;
-  margin:4px 0 0;
-  display:flex;
-  flex-wrap:wrap;
-  gap:4px 10px;
-  font-size:12px;
-  color:var(--soft,var(--muted));
-  font-variant-numeric:tabular-nums;
-}
 #account-controls .board-plan .primary { margin-top:4px; }
 #account-controls .board-plan .plan-legal-link {
   color:var(--account-accent);

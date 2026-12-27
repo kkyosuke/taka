@@ -30,6 +30,7 @@ import {
   planUsageStatus,
   planVisualSpec,
   supportsInstructionLearning,
+  type PlanDefinition,
   type PlanDiscount,
   type PlanId,
   type PlanLimits,
@@ -107,6 +108,54 @@ function formatCountLimit(limit: number | null, unit: string): string {
   return limit === null
     ? "無制限"
     : `${limit.toLocaleString("ja-JP")} ${unit}`;
+}
+
+function PlanComparison({ plan, previous }: { plan: PlanDefinition; previous?: PlanDefinition }) {
+  const summary = {
+    free: plan.summary,
+    pro: "無料より相棒 AI の回数・音声時間・保存容量が増加",
+    premium: "Pro ＋ 指示の自動学習。定期タスク作成は無制限",
+    apex: "Premium ＋ 共有プロジェクト数が無制限。音声時間も増加",
+  };
+  const learning = supportsInstructionLearning(plan.id);
+  function row(label: string, value: string, gain = false) {
+    return (
+      <li>
+        <span>{label}</span>
+        {gain ? (
+          <strong className="plan-gain">
+            <span aria-hidden="true">↑ </span>
+            <span className="plan-gain-label">{previous?.name} より拡大 </span>
+            {value}
+          </strong>
+        ) : <span>{value}</span>}
+      </li>
+    );
+  }
+  function limit(label: string, key: keyof PlanLimits, format: (n: number) => string) {
+    const value = plan.limits[key];
+    const prior = previous?.limits[key];
+    const gain = prior != null && (value === null || value > prior);
+    return row(label, value === null ? "無制限" : format(value), gain);
+  }
+  return (
+    <>
+      <small>{summary[plan.id]}</small>
+      <ul className="plan-specs">
+        {limit("AI エージェント", "activeAgentLimit", n => formatCountLimit(n, "体"))}
+        {limit("相棒 AI／月", "monthlyAiCallsLimit", n => formatCountLimit(n, "回"))}
+        {limit("音声会話／月", "monthlyLiveSecondsLimit", formatDurationSeconds)}
+        {limit("音声上限／回", "liveSessionMaxSeconds", formatDurationSeconds)}
+        {limit("保存容量", "attachmentStorageLimitBytes", formatStorageBytes)}
+        {limit("定期タスク作成", "monthlyScheduledTasksLimit", n => formatCountLimit(n, "件／月"))}
+        {limit("共有プロジェクト", "sharedProjectsLimit", n => formatCountLimit(n, "件"))}
+        {limit("共有メンバー／件", "projectMembersLimit", n => formatCountLimit(n, "名"))}
+        {row("修正依頼からの自動学習", learning ? "対応" : "対象外",
+          learning && previous !== undefined && !supportsInstructionLearning(previous.id))}
+        {row("プラン演出", planVisualSpec(plan.id))}
+      </ul>
+    </>
+  );
 }
 
 function formatPeriodRange(start: string | null, end: string | null): string | null {
@@ -1535,7 +1584,7 @@ export default function BoardPlanPanel({
               <fieldset className="plan-choices">
                 <legend id="plan-choices-title">プランを選択</legend>
                 {offerNote && <p className="plan-note">{offerNote}</p>}
-                {availablePlans.map((option) => {
+                {availablePlans.map((option, index) => {
                   const active = option.id === currentPlan.id;
                   const chosen = option.id === selectedId;
                   return (
@@ -1573,53 +1622,7 @@ export default function BoardPlanPanel({
                             <span>{formatPlanPriceYen(option.monthlyPriceYen)}</span>
                           </span>
                         </span>
-                        <small>{option.summary}</small>
-                        <ul className="plan-specs">
-                          <li>
-                            AI エージェント {option.limits.activeAgentLimit}体
-                          </li>
-                          <li>
-                            定期タスク作成{" "}
-                            {option.limits.monthlyScheduledTasksLimit === null
-                              ? "無制限"
-                              : `${option.limits.monthlyScheduledTasksLimit}件／月`}
-                          </li>
-                          <li>
-                            相棒 AI{" "}
-                            {option.limits.monthlyAiCallsLimit?.toLocaleString(
-                              "ja-JP",
-                            )}
-                            回／月
-                          </li>
-                          <li>
-                            音声会話{" "}
-                            {formatDurationSeconds(
-                              option.limits.monthlyLiveSecondsLimit,
-                            )}
-                            ／月（1回最大{" "}
-                            {formatDurationSeconds(
-                              option.limits.liveSessionMaxSeconds,
-                            )}
-                            ）
-                          </li>
-                          <li>
-                            共有プロジェクト{" "}
-                            {option.limits.sharedProjectsLimit === null
-                              ? "無制限"
-                              : `${option.limits.sharedProjectsLimit}件`}
-                            （1件あたり{option.limits.projectMembersLimit}名まで）
-                          </li>
-                          <li>
-                            保存容量{" "}
-                            {formatStorageBytes(
-                              option.limits.attachmentStorageLimitBytes,
-                            )}
-                          </li>
-                          <li>プラン演出 {planVisualSpec(option.id)}</li>
-                          {supportsInstructionLearning(option.id) && (
-                            <li>修正依頼からのAIへの指示 自動学習</li>
-                          )}
-                        </ul>
+                        <PlanComparison plan={option} previous={availablePlans[index - 1]} />
                       </span>
                     </label>
                   );
