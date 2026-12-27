@@ -84,6 +84,38 @@ document.querySelector("#w02").addEventListener("click", (event) => {
     heading.scrollIntoView({ block: "start", behavior: "instant" });
   }
 });
+function editTaskTags(task, project) {
+  const box = workDialog("タグを編集");
+  box.querySelector(".work-body").innerHTML = `<form class="tag-assignment">
+    <fieldset class="task-tag-picker"></fieldset>
+    <p role="alert" hidden></p>
+    <button type="submit" class="s-primary">保存</button>
+  </form>`;
+  const form = box.querySelector("form");
+  showTagChoices(form.querySelector("fieldset"), project, (task.tags ?? []).map(tag => tag.id));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.inert) return;
+    const submit = form.querySelector('[type="submit"]');
+    const error = form.querySelector('[role="alert"]');
+    form.inert = true;
+    error.hidden = true;
+    window.takaLoading?.setButtonBusy(submit, true);
+    try {
+      await liveBoard.api(task.id + "/tags", "PATCH", {
+        tagIds: selectedTagIds(form), tagRevision: task.tagRevision,
+      });
+      box.close();
+      await liveBoard.syncAfterSave();
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally {
+      form.inert = false;
+      window.takaLoading?.setButtonBusy(submit, false);
+    }
+  };
+}
 async function openTask(row, origin) {
   const chatDetail = dialog.parentElement?.classList.contains("hayate-task-detail");
   if (chatDetail) origin = "チャット";
@@ -153,6 +185,8 @@ async function openTask(row, origin) {
       ${url?.protocol === "https:" ? withMessageLinkIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
       : "";
     const readOnly = task.canEdit === false;
+    const project = liveBoard.project(task.projectId);
+    const editTags = !readOnly && !completed && !cancelled && (project?.tags?.length || project?.canManage);
     const canReply = task.canReply !== false;
     const roleLabels = window.takaSharing?.roleLabels ?? {
       owner: "所有者",
@@ -247,6 +281,10 @@ async function openTask(row, origin) {
         ${task.requestUpdatedAt ? `<div><dt>依頼者</dt><dd>${task.sharedProject ? "プロジェクトメンバー" : "あなた"}</dd></div>` : ""}
         ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${row.tag || escapeHtml(task.projectName)}</dd></div>` : ""}
+        ${task.tags?.length || editTags ? `<div class="detail-task-tags"><dt>タグ</dt><dd>
+          ${(task.tags ?? []).map(taskTagBadge).join("")}
+          ${editTags ? `<button type="button" class="detail-utility-action" id="edit-task-tags">${task.tags?.length ? "タグを編集" : "＋ タグを追加"}</button>` : ""}
+        </dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}（日本時間）</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
@@ -285,6 +323,8 @@ async function openTask(row, origin) {
     }
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
+    const tagButton = dialog.querySelector("#edit-task-tags");
+    if (tagButton) tagButton.onclick = () => editTaskTags(task, project);
     if (!readOnly) {
       bindDuplicateActions(task, row, origin);
       bindTaskActions(task);

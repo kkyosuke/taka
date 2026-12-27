@@ -72,6 +72,29 @@ function quickRoutingPreference() {
   } catch { /* No consent can be read. Do not route. */ }
   return { autoAssign: false };
 }
+function selectedTagIds(host) {
+  return [...host.querySelectorAll('input[name="tagIds"]:checked')].map(input => input.value).sort();
+}
+
+function showTagChoices(host, project, selected = []) {
+  const tags = project?.tags ?? [];
+  host.hidden = !tags.length && !project?.canManage;
+  host.replaceChildren();
+  if (host.hidden) return;
+  host.innerHTML = `<legend>タグ</legend>
+    <div class="tag-choices">
+      ${tags.map(tag => `<label><input type="checkbox" name="tagIds" value="${escapeHtml(tag.id)}" ${selected.includes(tag.id) ? "checked" : ""}>${taskTagBadge(tag)}</label>`).join("")}
+      ${project.canManage ? '<button type="button" class="detail-utility-action" data-create-tag>＋ タグを作成</button>' : ""}
+    </div>`;
+  const add = host.querySelector("[data-create-tag]");
+  if (add) add.onclick = () => {
+    preferences.editProjectTag(project.id, null, saved => {
+      // Keep the draft's project choices in sync without rebuilding its form.
+      project.tags = [...tags, saved];
+      showTagChoices(host, project, [...selectedTagIds(host), saved.id]);
+    });
+  };
+}
 function editRequest(projects, task, parentId, createHost, onSaved) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
@@ -98,7 +121,8 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd || task ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
-    <label>プロジェクト${optional}<select name="projectId"><option value="">タグなし</option></select></label>
+    <label>プロジェクト${optional}<select name="projectId"><option value="">プロジェクトなし</option></select></label>
+    <fieldset class="task-tag-picker" hidden></fieldset>
     ${task ? "" : `<label>担当${optional}<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label class="request-unclassified"><input type="checkbox" name="keepUnclassified"><span>未分類のままにする（AIで分類しない）</span></label>' : ""}
@@ -164,6 +188,14 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     }
   }
   const selectedProject = () => projects.find((p) => p.id === projectId.value) ?? null;
+  const tagPicker = form.querySelector(".task-tag-picker");
+  const originalTags = (task?.tags ?? []).map(tag => tag.id).sort();
+  showTagChoices(tagPicker, selectedProject(), task ? originalTags : draft?.detailed?.tagIds);
+  // Archived projects have no picker. Editing the title must preserve their tags.
+  const initialSelection = task ? selectedTagIds(tagPicker) : [];
+  projectId.addEventListener("change", () => {
+    showTagChoices(tagPicker, selectedProject(), projectId.value === task?.projectId ? originalTags : []);
+  });
   for (const [key, label] of Object.entries(priorityLabels))
     form.elements.priority.add(new Option(label, key));
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
@@ -418,7 +450,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   const choice = form.elements.keepUnclassified;
   if (choice) {
     choice.onchange = () => {
-      if (choice.checked) { projectId.value = ""; projectId.syncChoice(); }
+      if (choice.checked) { projectId.value = ""; projectId.syncChoice(); showTagChoices(tagPicker, null); }
     };
     projectId.onchange = () => { if (projectId.value) choice.checked = false; };
   }
@@ -461,6 +493,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
+        tagIds: selectedTagIds(tagPicker),
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
         dependencyIds: deps(),
@@ -509,6 +542,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     if (draft) rememberDraft();
     form.inert = true;
     error.hidden = true;
+    const tagIds = selectedTagIds(tagPicker);
     const payload = {
       title: title.value,
       priority: form.elements.priority.value,
@@ -516,6 +550,8 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       parentId: form.elements.parentId.value || null,
       dependencyIds: deps(),
       description: description.value,
+      ...(JSON.stringify(tagIds) !== JSON.stringify(initialSelection)
+        ? { tagIds, ...(task ? { tagRevision: task.tagRevision } : {}) } : {}),
       ...(workflowPayload !== undefined ? { workflow: workflowPayload } : {}),
       ...(choice?.checked ? { keepUnclassified: true } : {}),
       ...(task && task.projectId === (projectId.value || null)

@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gt,
   inArray,
   isNull,
@@ -95,6 +96,7 @@ import { followupDetailQueries, formatFollowupDetail } from "./followups.ts";
 import { pendingProposal, isStalled, resumeOverdue, waitingScheduledChild } from "./activity.ts";
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
+import { clearMovedTaskTags, prepareTaskTags, projectTags, taskTags } from "./tags.ts";
 import type { Actor } from "./identity.ts";
 import { projectInstructionVersion } from "./instructions.ts";
 import { ownPendingReply } from "./inbox.ts";
@@ -404,6 +406,8 @@ export function listTasksQuery(
         .mapWith(Boolean)
         .as("waiting_scheduled_child"),
       ...(actor.userId ? {
+        tags: taskTags,
+        tagRevision: task.tagRevision,
         hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
           AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${now.getTime()} THEN 'classifying' ELSE 'manual' END END`.as("hayate_state"),
@@ -484,7 +488,9 @@ export function listTasksQuery(
         search
           ? sql`(instr(lower(${task.title} || ' ' || ${task.description} || ' ' || coalesce(${task.ownerCompletionNote}, '')),lower(${search})) > 0 or exists (
               select 1 from task_event history where history.task_id = ${task.id}
-              and instr(lower(history.body),lower(${search})) > 0))`
+              and instr(lower(history.body),lower(${search})) > 0)
+              or exists (select 1 from task_tag tt join project_tag pt on pt.id = tt.tag_id
+                where tt.task_id = ${task.id} and instr(lower(pt.name),lower(${search})) > 0))`
           : undefined,
       ),
     )
@@ -1148,6 +1154,7 @@ function ownProjectsQuery(db: TaskDatabase, boardId: string, userId: string) {
       name: project.name,
       color: project.color,
       defaults: project.defaults,
+      tags: projectTags,
       instructionsVersion: projectInstructionVersion.as("instructions_version"),
       memberCount: sql<number>`(SELECT count(*) FROM project_member pm WHERE pm.project_id = ${project.id} AND pm.board_id = ${project.boardId})`.as("member_count"),
       showInTodo: projectMemberPreference.showInTodo,
@@ -1175,6 +1182,7 @@ function sharedProjectsRowsQuery(db: TaskDatabase, shared: readonly SharedProjec
       name: project.name,
       color: project.color,
       defaults: project.defaults,
+      tags: projectTags,
       ownerName: sql<string>`${user.name}`.as("shared_owner_name"),
       ownerEmail: sql<string>`${user.email}`.as("shared_owner_email"),
       instructionsVersion: projectInstructionVersion.as("instructions_version"),
@@ -1226,6 +1234,7 @@ function formatBoardProjects(
         id: p.id,
         name: p.name,
         color: p.color,
+        tags: p.tags,
         defaults: p.defaults,
         instructionsVersion: p.instructionsVersion,
         memberCount: p.memberCount,
@@ -2211,7 +2220,7 @@ export async function writeTask(
     !sharedAccess && "projectId" in attrs
       ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
       : undefined;
-  const [updated] = await db
+  const update = db
     .update(task)
     .set({
       ...attrs,
@@ -2242,6 +2251,7 @@ export async function writeTask(
       ),
     )
     .returning({ id: task.id });
+  const [updated] = moveCleanup ? (await db.batch([update, clearMovedTaskTags(db, id)]))[0] : await update;
   if (!updated) {
     if (sharedAccess) {
       const fresh = await resolveAgentTaskAccess(db, actor, id);
@@ -2979,6 +2989,7 @@ export async function recordEvent(
             requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
             assignedUserId: sql<string | null>`NULL`.as("assigned_user_id"),
             workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
+            tagRevision: sql<string | null>`NULL`.as("tag_revision"),
           })
           .from(task)
           .where(
@@ -3327,10 +3338,11 @@ export async function saveRequest(
     "title",
     "description",
     "projectId",
+    "tagIds",
     "workflow",
     ...planFields,
     ...(id
-      ? ["requestVersion", "keepUnclassified"]
+      ? ["requestVersion", "keepUnclassified", "tagRevision"]
       : ["requestId", "intake", "assignedAgentId", "assignedToOwner", "assignedUserId"]),
   );
   let targetBoardId = boardId;
@@ -3363,6 +3375,14 @@ export async function saveRequest(
   }
   const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId } : actor;
   const attrs = await taskFields(db, effectiveActor, input, !!id, sharedProjectId);
+  if ("tagRevision" in input && !("tagIds" in input)) bad();
+  const tagProject = "keepUnclassified" in input || "projectId" in attrs
+    ? attrs.projectId ?? null
+    : existingTaskAccess?.projectId ?? null;
+  const tags = "tagIds" in input
+    ? await prepareTaskTags(db, actor.userId, targetBoardId, tagProject, input)
+    : undefined;
+  if (tags) attrs.tagRevision = tags.revision;
   if (!id) {
     if ("intake" in input && typeof input.intake !== "boolean") bad();
     if ("assignedToOwner" in input && typeof input.assignedToOwner !== "boolean") bad();
@@ -3441,6 +3461,7 @@ export async function saveRequest(
         )`
       : undefined;
     const boardIdGuardParts = [
+      tags?.guard,
       shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
       storedAssignedUserId
         ? assignableMemberExistsSql(storedAssignedUserId, targetBoardId, attrs.projectId ?? null)
@@ -3453,10 +3474,11 @@ export async function saveRequest(
       : targetBoardId;
     let created: { id: string } | undefined;
     try {
-      [created] = await db
+      const taskId = randomUUID();
+      const insert = db
         .insert(task)
         .values({
-          id: randomUUID(),
+          id: taskId,
           boardId: guardedBoardId,
           requestId,
           intake,
@@ -3487,12 +3509,14 @@ export async function saveRequest(
         })
         .onConflictDoNothing({ target: [task.boardId, task.requestId] })
         .returning({ id: task.id });
+      [created] = tags ? (await db.batch([insert, ...tags.links(taskId)]))[0] : await insert;
     } catch (error) {
       if (shared) {
         const fresh = await resolveProjectAccess(db, actor, sharedProjectId!);
         if (!fresh) missing();
         if (!canEditProjectTasks(fresh.role)) forbidden();
       }
+      if (tags && !await tags.isValid()) conflict();
       if (storedAssignedUserId) {
         const freshTarget = await resolveAssignableUser(
           db,
@@ -3534,7 +3558,7 @@ export async function saveRequest(
       return detail(db, actor, created.id);
     }
     const [saved] = await db
-      .select()
+      .select({ ...getTableColumns(task), tags: taskTags })
       .from(task)
       .where(
         and(
@@ -3552,6 +3576,7 @@ export async function saveRequest(
       saved.assignedUserId !== storedAssignedUserId ||
       (resolvedAgent !== null && saved.assignedAgentId !== resolvedAgent.agentId) ||
       saved.description !== attrs.description ||
+      JSON.stringify(saved.tags.map(tag => tag.id).sort()) !== JSON.stringify(tags?.ids ?? []) ||
       ((!quick || fixedQuickProject) && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
       saved.dueOn !== (attrs.dueOn ?? null) ||
@@ -3631,7 +3656,7 @@ export async function saveRequest(
           AND dep.assigned_to_owner = 1
       )`
     : undefined;
-  const [updated] = await db
+  const update = db
     .update(task)
     .set({
       ...attrs,
@@ -3649,6 +3674,10 @@ export async function saveRequest(
         eq(task.boardId, targetBoardId),
         eq(task.id, id),
         eq(task.requestUpdatedAt, new Date(version)),
+        tags?.guard,
+        tags && !("projectId" in attrs)
+          ? tagProject ? eq(task.projectId, tagProject) : isNull(task.projectId)
+          : undefined,
         isNull(task.cancelledAt),
         isNull(task.ownerCompletedAt),
         shared ? eq(task.projectId, sharedProjectId!) : undefined,
@@ -3666,6 +3695,9 @@ export async function saveRequest(
       ),
     )
     .returning({ id: task.id });
+  const [updated] = tags
+    ? (await db.batch([update, ...tags.links(id)]))[0]
+    : moveCleanup ? (await db.batch([update, clearMovedTaskTags(db, id)]))[0] : await update;
   if (!updated) {
     if (shared) {
       const fresh = await resolveTaskAccess(db, actor, id);

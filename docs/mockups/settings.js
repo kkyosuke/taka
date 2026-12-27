@@ -269,6 +269,7 @@ const preferences = (() => {
         ids: idsByProject.get(tag.id) || [],
       })),
     );
+    renderProjectTags(tasks);
     refreshProjectPreferencesSection();
   }
   function workLinks(work) {
@@ -337,7 +338,7 @@ const preferences = (() => {
   let projectDetailParent = "projects";
   function normalizeProjectTab(tab) {
     if (!live) return "edit";
-    return tab === "share" || tab === "notify" ? tab : "edit";
+    return tab === "share" || tab === "notify" || tab === "tags" ? tab : "edit";
   }
   function projectRowHtml(p, i) {
     const href = "#project/" + encodeURIComponent(live ? p.id : String(i));
@@ -779,6 +780,78 @@ const preferences = (() => {
     await liveBoard.sync(true);
     return "";
   }
+  function editProjectTag(projectId, tag, onCreated) {
+    const path = "projects/" + encodeURIComponent(projectId) + "/tags";
+    modal(
+      tag ? "タグを編集" : "タグを追加",
+      `<label>タグ名<input name="name" required maxlength="48" value="${escape(tag?.name)}" placeholder="例　要確認"></label>${projectColors(tag?.color)}`,
+      tag ? "保存" : "追加",
+      async (name, data) => {
+        const body = { name, color: data.get("color") || data.get("customColor") };
+        try {
+          const saved = await liveBoard.api(tag ? path + "/" + tag.id : path, tag ? "PATCH" : "POST", body);
+          onCreated?.(saved);
+          await liveBoard.syncAfterSave();
+        } catch (error) {
+          return error.message;
+        }
+      },
+      { focusName: !phone.matches && !matchMedia("(pointer: coarse)").matches },
+    );
+    bindProjectEditControls(editor);
+  }
+  function renderProjectTags(tasks) {
+    const host = get("#project-panel-tags");
+    if (!host) return;
+    const project = projects.find(p => p.id === host.closest("#project-detail").dataset.projectId);
+    if (!project) {
+      host.tagMarkup = null;
+      host.replaceChildren();
+      return;
+    }
+    const tags = project.tags ?? [];
+    const counts = new Map();
+    for (const task of tasks) {
+      if (task.projectId !== project.id) continue;
+      for (const { id } of task.tags ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const manage = project.canManage;
+    const markup = `<div class="s-list-heading">
+      <h2>タグ一覧 <small>${tags.length}</small></h2>
+      ${manage ? `<button type="button" class="s-primary icon-button" data-tag-add aria-label="タグを追加" title="タグを追加">${glyph("plus")}</button>` : ""}
+      <p class="s-note">${tags.length ? "このプロジェクトのタスクに複数のタグを付けられます。" : "タグはまだありません。"}</p>
+    </div>
+    <div class="s-list">${tags.map(tag => `<div class="s-line project-tag-row">
+      <div>${taskTagBadge(tag)}<small>${counts.get(tag.id) ?? 0}件のタスク</small></div>
+      ${manage ? `<button type="button" class="icon-button" data-tag-edit="${escape(tag.id)}" aria-label="${escape(tag.name)}を編集" title="タグを編集">${glyph("edit")}</button>
+        <button type="button" class="icon-button" data-tag-delete="${escape(tag.id)}" aria-label="${escape(tag.name)}を削除" title="タグを削除">${glyph("trash")}</button>` : ""}
+    </div>`).join("")}</div>`;
+    if (host.tagMarkup === markup) return;
+    host.tagMarkup = markup;
+    host.innerHTML = markup;
+    host.onclick = (event) => {
+      const button = event.target.closest("button");
+      if (!manage || !button) return;
+      if (button.hasAttribute("data-tag-add")) return editProjectTag(project.id);
+      const tag = tags.find(t => t.id === (button.dataset.tagEdit || button.dataset.tagDelete));
+      if (!tag) return;
+      if (button.dataset.tagEdit) return editProjectTag(project.id, tag);
+      modal(
+        "タグを削除しますか？",
+        `<p>${taskTagBadge(tag)} をこのプロジェクトのすべてのタスクから外し、削除します。タスクと履歴は残ります。</p>`,
+        "削除する",
+        async () => {
+          try {
+            await liveBoard.api("projects/" + encodeURIComponent(project.id) + "/tags/" + tag.id, "DELETE");
+          } catch (error) {
+            if (error.status !== 404) return error.message;
+          }
+          await liveBoard.syncAfterSave();
+        },
+        { destructive: true },
+      );
+    };
+  }
   function projectDetailMeta(i) {
     const project = projects[i];
     if (!project) return null;
@@ -836,6 +909,9 @@ const preferences = (() => {
           <button type="button" role="tab" id="project-tab-notify" aria-controls="project-panel-notify"
             aria-selected="${tab === "notify" ? "true" : "false"}" tabindex="${tab === "notify" ? "0" : "-1"}"
             data-project-tab="notify">${glyph("notifications")}<span>通知設定</span></button>
+          <button type="button" role="tab" id="project-tab-tags" aria-controls="project-panel-tags"
+            aria-selected="${tab === "tags"}" tabindex="${tab === "tags" ? "0" : "-1"}"
+            data-project-tab="tags">${glyph("tag")}<span>タグ</span></button>
         </div>`
       : "";
 
@@ -853,7 +929,8 @@ const preferences = (() => {
         <div class="project-pref-card project-detail-notify-card">${projectPrefControlsHtml(project)}</div>
         <p class="s-note" id="project-pref-status" role="status"></p>
         <a class="s-line s-guide-link project-global-notices-link" href="#notifications">${menuTile("notifications")}<strong>全体の通知チャンネル設定を開く</strong>${arrow}</a>
-      </div>` : ""}
+      </div>
+      <div id="project-panel-tags" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-tags" ${tab === "tags" ? "" : "hidden"}></div>` : ""}
     </div>`;
   }
   function mountProjectDetail(i, initialTab = "edit") {
@@ -861,6 +938,7 @@ const preferences = (() => {
     const project = projects[i];
     if (!root || !project) return;
     let activeTab = normalizeProjectTab(initialTab);
+    if (live) renderProjectTags(liveBoard.overview()?.tasks ?? []);
     let shareLoaded = false;
 
     const form = root.querySelector("[data-project-edit-form]");
@@ -1119,6 +1197,7 @@ const preferences = (() => {
       const dismiss = destructive ? form.querySelectorAll("[data-action=close]") : [];
       for (const control of dismiss) control.disabled = true;
       button.disabled = true;
+      window.takaLoading?.setButtonBusy?.(button, true);
       try {
         const error =
           data.has("name") && !name
@@ -1131,6 +1210,7 @@ const preferences = (() => {
           "操作を完了できませんでした。もう一度お試しください。";
       } finally {
         for (const control of dismiss) control.disabled = false;
+        window.takaLoading?.setButtonBusy?.(button, false);
         button.disabled = false;
       }
     };
@@ -2213,6 +2293,7 @@ const preferences = (() => {
   return {
     init,
     update,
+    editProjectTag,
     boardSettingsState,
     route,
     releaseAccount,

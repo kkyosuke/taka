@@ -430,6 +430,7 @@ function renderBoard({ historyOnly = false } = {}) {
         r.raw?.description,
         r.raw?.message ?? r.text,
         r.raw?.projectName,
+        ...(r.raw?.tags ?? []).map(tag => tag.name),
         r.resumed,
       ]
         .join(" ")

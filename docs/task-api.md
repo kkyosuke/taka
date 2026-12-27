@@ -5,9 +5,11 @@
 ## Web から AI に作業を依頼する
 
 1. [DB を更新](database.md)してログインし、「タスク一覧」から「依頼する」を押す。スマホでは下から、PC では中央にフォームが開く。
-2. タイトルを入力する。作業内容とプロジェクトは任意。プロジェクトで絞り込み中ならそのタグが初期値になる。「依頼を登録」で未着手のタスクを作り、詳細を開く。
+2. タイトルを入力する。作業内容とプロジェクトは任意。プロジェクトで絞り込み中ならそのプロジェクトが初期値になる。プロジェクトを選ぶと複数のタグを指定できる。「依頼を登録」で未着手のタスクを作り、詳細を開く。
 3. AI が引き受けるまでは詳細の「依頼を編集」から変更できる。通信エラー時は同じフォームから再送する。別の画面で先に変更された場合や AI が着手した場合は、必要な入力を控えてからフォームを閉じ、最新の詳細を確認する。
 4. 接続済みの AI が [MCP](mcp.md) の `list_tasks` で候補を確認し、`claim_task` で担当になる。登録だけでは AI は起動しない。
+
+「設定」→「プロジェクト管理」からプロジェクトを開き、「タグ」の「＋」で名前と色を登録する。依頼フォームの「＋ タグを作成」からも追加できる。保存後はタスク詳細の「タグを編集」で付け外しできる。タグ名でタスクを探すには、タスク一覧の検索欄に名前を入力する。
 
 ## AI から質問を送り、スマホで返信する
 
@@ -87,13 +89,14 @@ unset TAKA_API_KEY
 
 | メソッドとパス | 利用者 | 引数と結果 |
 | --- | --- | --- |
-| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`parentId`、`priority`、`q`（タイトル・説明・過去のイベント本文を含む）、`claimable_only=true` を組み合わせられる。[一覧の絞り込み](#一覧の絞り込み)も参照 |
-| GET /projects | 両方 | `{projects: [...]}`。有効なタグの ID、名前、色 |
-| GET /:id | 両方 | タスクと古い順の `events` |
-| POST /requests | 人 | `requestId`（フォームごとに発行した小文字の UUID v4）、`title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。同じボード・同じ ID・同じ内容の再送も元のタスク詳細を 201 で返す。内容が異なれば 409 |
-| PATCH /requests/:id | 人 | タスク ID を指定。`requestVersion`（詳細の `requestUpdatedAt` を `Date.parse` したミリ秒）と変更する項目。タグ解除は null。着手後・版の競合は 409 |
+| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`parentId`、`priority`、`q`（タイトル・説明・タグ名・過去のイベント本文を含む）、`claimable_only=true` を組み合わせられる。[一覧の絞り込み](#一覧の絞り込み)も参照 |
+| GET /projects | 両方 | `{projects: [...]}`。有効なプロジェクトの ID、名前、色。人には各プロジェクトの `tags`（`{id, name, color}` の配列）も返す |
+| GET /:id | 両方 | タスクと古い順の `events`。人には一覧・詳細でタスクの `tags` と `tagRevision`（未設定時は `null`）も返す |
+| POST /requests | 人 | `requestId`（フォームごとに発行した小文字の UUID v4）、`title`（160 字まで）、任意の `description`（10,000 字まで）、`projectId`、そのプロジェクトの `tagIds`（重複のない ID 配列）。同じボード・同じ ID・同じ内容の再送も元のタスク詳細を 201 で返す。内容が異なれば 409 |
+| PATCH /requests/:id | 人 | タスク ID を指定。`requestVersion`（詳細の `requestUpdatedAt` を `Date.parse` したミリ秒）と変更する項目。プロジェクト解除は `projectId: null`。タグ変更時は `tagIds` と取得時の `tagRevision` を送る。着手後・版の競合は 409 |
+| PATCH /:id/tags | 人 | 所有者・管理者・編集者が `tagIds` でタグを一括置換する。全解除は `[]`。`tagRevision` を指定して版が一致しない場合や、完了・取り消し済みの場合は 409。成功時は `{id, tagRevision}` を返す |
 | POST （ルート） | AI | `title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。201 で詳細を返す |
-| PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
+| PATCH /:id | AI | 上記のうち変更する項目。プロジェクト解除は `projectId: null`。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
 | POST /:id/claim | AI | 既定で `assignedOnly: true`（自分宛ての未着手のみ引き受け、未割当・担当解除・変更との競合は 409）。未割当タスクを明示的に引き受ける場合のみ `{"assignedOnly":false}` を指定。実行予定のあるタスクは予定時刻以降のみ |
@@ -120,6 +123,8 @@ unset TAKA_API_KEY
 | DELETE /agents/:id/oauth | 人 | 本文不要。対象の OAuth 接続だけを解除する |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
+| POST /projects/:id/tags、PATCH /projects/:id/tags/:tagId | 人 | 所有者・管理者が `name`（1〜48 文字）と `color`（例 `#205bda`）を指定する。作成・更新後の `{id, name, color}` を返す。同じプロジェクト内での名前の重複は 409 |
+| DELETE /projects/:id/tags/:tagId | 人 | 所有者・管理者がタグを削除し、紐付いていたタスクをすべて残す。削除したタグの `{id}` を返す |
 
 `POST /:id/questions` の `replyOptions` は1件につき80文字以内の1行とし、前後の空白を除いて同じになる候補は指定できない。種類を省略した質問では任意で1〜4件を指定できる。種類を指定した場合は[確認結果を添える返信](#確認結果を添える返信)の条件に従う。質問イベントとその質問が最新の間のタスクに `replyOptions` を返す。候補がない場合は `null`。候補を選んだだけでは返信にならない。
 

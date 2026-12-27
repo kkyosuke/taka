@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-test("プロジェクト詳細の3タブ構成とインライン共有パネル・招待タブ契約を満たす", () => {
+test("プロジェクト詳細の4タブ構成とインライン共有パネル・招待タブ契約を満たす", () => {
   const settingsJs = readFileSync("../docs/mockups/settings.js", "utf8");
   const boardCss = readFileSync("public/live/board.css", "utf8");
 
@@ -14,12 +14,12 @@ test("プロジェクト詳細の3タブ構成とインライン共有パネル�
   assert.match(
     settingsJs,
     /role="tablist" aria-label="プロジェクト詳細の切替"/,
-    "プロジェクト詳細に編集・共有・通知設定のタブリストが存在すること",
+    "プロジェクト詳細に編集・共有・通知設定・タグのタブリストが存在すること",
   );
   assert.match(
     settingsJs,
-    /id="project-panel-edit"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-share"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-notify"[\s\S]*?role="tabpanel"/,
-    "編集・共有・通知設定の3つの tabpanel が揃っていること",
+    /id="project-panel-edit"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-share"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-notify"[\s\S]*?role="tabpanel"[\s\S]*?id="project-panel-tags"[\s\S]*?role="tabpanel"/,
+    "編集・共有・通知設定・タグの4つの tabpanel が揃っていること",
   );
   assert.match(
     settingsJs,

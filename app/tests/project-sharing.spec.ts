@@ -473,7 +473,7 @@ test("プロジェクト詳細の共有タブは共通スケルトンで CLS を
     }).observe({ type: "layout-shift", buffered: true });
   });
 
-  // PC (1280x820) でプロジェクト詳細の3タブと共有読み込みスケルトン・招待タブ切替を検証
+  // PC (1280x820) でプロジェクト詳細の4タブと共有読み込みスケルトン・招待タブ切替を検証
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto("/app#projects");
 
