@@ -5,6 +5,12 @@ import { localOrigin, loginByAPI } from "./task-client";
 import { capture, fetchUnconditional } from "./workflow";
 
 test.use({hasTouch:true});
+// Creating the last request can leave a board refresh in fetchUnconditional.
+// Finish the handler before Playwright closes the page and starts the next spec.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("作成の担当候補と選択欄で同じアイコンを表示する（320 / 390 / 1280px）", async ({page}) => {
   await page.emulateMedia({reducedMotion:"reduce"});
   await loginByAPI(page.request, "request-avatar@example.test");
