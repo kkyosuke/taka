@@ -11,7 +11,9 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
   await login(page, "mobile-spacing@example.test");
   let resume!: () => void;
   const gate = new Promise<void>((resolve) => { resume = resolve; });
-  await page.route("**/demo/app.js", async route => {
+  const entry = "**/live/bundles/board-app.*.bundle.js";
+  const requested = page.waitForRequest(entry);
+  await page.route(entry, async route => {
     await gate;
     await route.continue();
   });
@@ -23,6 +25,7 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
     }));
   await page.goto("/app?cold#tasks", { waitUntil: "commit" });
   try {
+    await requested;
     // The DOM can have geometry before render-blocking stylesheets have loaded.
     // Measure the first painted layout while the app script is still gated.
     await page.waitForFunction(() =>
@@ -34,6 +37,7 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
     await expect(page.locator("#mobile-notices-link")).toBeVisible();
     const before = await centers();
     resume();
+    await page.waitForLoadState("domcontentloaded");
     await expect(page.locator("#mobile-new-request")).toBeVisible();
     expect(await centers()).toEqual(before);
     for (const width of [320, 375, 390, 430]) {

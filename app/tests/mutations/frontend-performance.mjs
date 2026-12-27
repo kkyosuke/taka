@@ -26,6 +26,8 @@ export default {
     ["assetsHeaders", "Cache-Control: no-cache, must-revalidate", "Cache-Control: public, max-age=31536000"],
     ["nextConfig", "value: \"public, max-age=31536000, immutable\"", "value: \"no-store\""],
     ["assetsScript", "`<head><script src=\"${preflightBundle}\"></script>`", "\"<head>\""],
+    ["assetsScript", '<script src="${boardAppJs}"></script>', '<script src="/demo/app.js"></script>'],
+    ["assetsScript", '["public/demo/app.js"]', '["public/demo/data.js"]'],
     ["assetsScript", "source.replaceAll(\n      '\"/live/account.bundle.js\"',\n      JSON.stringify(accountBundle),\n    )", "source"],
     ["appRoute", "\"<!-- pwa-startup-slot -->\",", "\"<!-- missing-slot -->\","],
     ["launchImagesScript", "compressionLevel: 9, adaptiveFiltering: true", "compressionLevel: 0, adaptiveFiltering: false"],

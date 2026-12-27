@@ -174,6 +174,7 @@ test("初回 /app はハッシュ付きバンドルを immutable で読み込み
   });
 
   await page.goto("/app?perf-bundle=1#todo");
+  expect(staticLog.map(item => item.pathname)).not.toContain("/demo/app.js");
   await expect(page.locator("#cards .deck")).toBeVisible();
   await expect(page.locator("#cards")).toContainText("バンドル配信後の確認質問");
 
@@ -212,6 +213,7 @@ test("初回 /app はハッシュ付きバンドルを immutable で読み込み
       expect.stringMatching(/^\/live\/bundles\/companion\.[a-f0-9]{10}\.bundle\.js$/),
       expect.stringMatching(/^\/live\/bundles\/board-core\.[a-f0-9]{10}\.bundle\.js$/),
       expect.stringMatching(/^\/live\/bundles\/board-runtime\.[a-f0-9]{10}\.bundle\.js$/),
+      expect.stringMatching(/^\/live\/bundles\/board-app\.[a-f0-9]{10}\.bundle\.js$/),
       expect.stringMatching(/^\/live\/bundles\/hayate\.[a-f0-9]{10}\.bundle\.js$/),
     ]),
   );
@@ -242,8 +244,17 @@ test("初回 /app はハッシュ付きバンドルを immutable で読み込み
 
   // PWA startup (?launch=home) injects /live/pwa-startup.js at <!-- pwa-startup-slot --> and clears ?launch.
   await page.setViewportSize({ width: 390, height: 844 });
+  // Model an incompatible cached script at the old URL. Launch must never execute it.
+  await page.route("**/demo/app.js", route => route.fulfill({
+    contentType: "application/javascript",
+    body: 'throw new Error("Obsolete /demo/app.js")',
+  }));
   await page.goto("/app?launch=home#todo");
+  expect(staticLog.map(item => item.pathname)).not.toContain("/demo/app.js");
   await expect(page.locator("#cards .deck")).toBeVisible();
+  await expect(page.locator("#cards .deck")).toContainText("バンドル配信後の確認質問");
+  await expect(page.locator("#cards .todo-skeleton")).toHaveCount(0);
+  await expect(page.locator("#load-state")).toBeHidden();
   await expect(page).toHaveURL(/\/app#todo$/);
 });
 
