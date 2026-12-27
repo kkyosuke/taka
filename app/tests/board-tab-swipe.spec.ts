@@ -858,3 +858,89 @@ test("検索の変換中と横スクロールできる操作列ではタブが�
   await finger(page, point, -125, 0);
   await expect(page).toHaveURL(/#create$/);
 });
+
+for (const width of [320, 390, 1280]) test("日カレンダーは複数予定を時刻軸と現在線から分離する " + width, async ({page}) => {
+  await page.setViewportSize({width, height:width === 1280 ? 960 : 844});
+  await setup(page, "calendar-row-" + width);
+  await seedDisplay(page, width === 320 ? {theme:"dark",textSize:"largest"} : {theme:"light"});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const today = new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  await page.clock.setFixedTime(new Date(today+"T10:10:00+09:00"));
+  const events = ["09:05","09:15","09:50","11:00","11:25"].map((time,i)=>({
+    time, title:["朝の集計","新しい展示会の準備状況と長い確認項目の整理","進捗確認","注文の確認","資料整理"][i],
+    agentName:"テスト担当",scheduleId:String(i),kind:"planned",
+  }));
+  await page.route("**/schedules/calendar?*", route=>route.fulfill({json:{today,days:{[today]:events}}}));
+  await page.goto("/app#schedules");
+  await page.locator('[data-sched-view="calendar"]').click();
+  await expect(page.locator(".sched-cal-cell").first()).toBeVisible();
+  const stage = page.locator("[data-calendar-stage]");
+  const size = () => stage.evaluate(el=>[el.clientWidth,el.getBoundingClientRect().height]);
+  const month = await size();
+  await page.locator('[data-cal-zoom="day"]').click();
+  const list = stage.locator(".sched-cal-timeline");
+  const now = list.locator('[data-now="true"] .sched-cal-tl-line');
+  await expect(now).toBeVisible();
+  await expect(now).toHaveCSS("background-color","rgb(239, 68, 68)");
+  await expect(list.locator(".sched-cal-event__time")).toHaveText(events.map(e=>e.time));
+  await expect(stage).toHaveCSS("height","404px");
+  expect(await size()).toEqual(month);
+  await stage.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await now.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await capture(page,"calendar-lanes-"+width);
+  const geometry = async () => list.evaluate(el=>{
+    const rows = [...el.querySelectorAll(".sched-cal-tl-row")];
+    const cards = [...el.querySelectorAll(".sched-cal-event")];
+    const line = el.querySelector('[data-now] .sched-cal-tl-line')!.getBoundingClientRect();
+    return {
+      overflow:el.scrollWidth-el.clientWidth,
+      minHit:Math.min(...cards.map(c=>c.clientHeight)),
+      gap:Math.min(...cards.map(c=>Math.max(c.getBoundingClientRect().top-line.bottom,line.top-c.getBoundingClientRect().bottom))),
+      fits:rows.every(row=>{
+        const box = row.getBoundingClientRect();
+        const hour = row.querySelector(".sched-cal-tl-hour")!.getBoundingClientRect();
+        return [...row.querySelectorAll(".sched-cal-event,.sched-cal-tl-line")].every(c=>{
+          const rect = c.getBoundingClientRect();
+          return rect.left>=hour.right && rect.top>=box.top-0.1 && rect.bottom<=box.bottom+0.1;
+        });
+      }),
+    };
+  });
+  const before = await geometry();
+  console.log(width,month,before);
+  expect(before.gap).toBeGreaterThan(0);
+  expect(before.fits).toBe(true);
+  expect(before.overflow).toBe(0);
+  expect(before.minHit).toBeGreaterThanOrEqual(44);
+  if (width === 1280) {
+    await page.locator('[data-cal-shift="1"]').click();
+    await expect(list.locator(".sched-cal-event")).toHaveCount(0);
+    await expect(list.locator(".sched-cal-tl-line")).toHaveCount(15);
+    await expect(now).toHaveCount(0);
+    expect(await size()).toEqual(month);
+    await page.locator("[data-cal-today]").click();
+    await expect(now).toBeVisible();
+    await expect(list.locator(".sched-cal-event")).toHaveCount(5);
+  }
+  if (width < 1280) {
+    const card = list.locator(".sched-cal-event").nth(3);
+    const box = (await card.boundingBox())!;
+    const point = {x:box.x+box.width*0.8,y:box.y+box.height/2};
+    const scroll = () => list.evaluate(el=>el.scrollTop);
+    const initial = await scroll();
+    await finger(page,point,2,-85);
+    await expect.poll(scroll).toBeGreaterThan(initial);
+    await expect(page).toHaveURL(/#schedules$/);
+    expect((await geometry()).fits).toBe(true);
+    await now.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    // The stage reserves gestures for pinch. Outside it, the same drag switches tabs.
+    await finger(page,point,-155,1,async ()=>{
+      await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    });
+    await expect(page).toHaveURL(/#schedules$/);
+    await expect(now).toBeVisible();
+    const toolbar = (await page.locator(".sched-cal-toolbar").boundingBox())!;
+    await finger(page,{x:width-75,y:toolbar.y+30},-155,1);
+    await expect(page).toHaveURL(/#notices$/);
+  }
+});
