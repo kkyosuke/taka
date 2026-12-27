@@ -107,15 +107,50 @@ type CloudflareWebSocketResponse = Response & {
   webSocket?: LiveSocket & { accept(): void };
 };
 
+export class LiveConnectTimeoutError extends Error {
+  constructor() {
+    super("connect timeout");
+    this.name = "LiveConnectTimeoutError";
+  }
+}
+
 export async function connectLiveGatewaySocket(
   config: LiveGatewayConfig,
   fetcher: typeof fetch = fetch,
   timeoutMs = 10_000,
 ): Promise<LiveSocket> {
-  const response = (await fetcher(liveGatewayRequestUrl(config), {
-    headers: liveGatewayHeaders(config),
-    signal: AbortSignal.timeout(timeoutMs),
-  })) as CloudflareWebSocketResponse;
+  // AbortSignal.timeout() cannot be cancelled after the 101 upgrade succeeds,
+  // and Cloudflare Workers (workerd AbortableWebSocket) keeps the WebSocket bound
+  // to the fetch signal — forcefully disconnecting active sessions after timeoutMs.
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new LiveConnectTimeoutError());
+  }, timeoutMs);
+  let response: CloudflareWebSocketResponse;
+  try {
+    response = (await fetcher(liveGatewayRequestUrl(config), {
+      headers: liveGatewayHeaders(config),
+      signal: controller.signal,
+    })) as CloudflareWebSocketResponse;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new LiveConnectTimeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (controller.signal.aborted) {
+    if (response.webSocket) {
+      try {
+        response.webSocket.close(1000, "connect_timeout");
+      } catch {
+        /* ignore */
+      }
+    }
+    void response.body?.cancel().catch(() => undefined);
+    throw new LiveConnectTimeoutError();
+  }
   if (response.status !== 101 || !response.webSocket) {
     void response.body?.cancel().catch(() => undefined);
     throw new LiveGatewayUpgradeError(Number.isSafeInteger(response.status) ? response.status : 0);
@@ -132,13 +167,6 @@ export type LiveProbeOutcome =
   | { status: "ok" }
   | { status: "not_configured" }
   | { status: "failed"; stage: LiveProbeStage; code: string };
-
-class LiveConnectTimeoutError extends Error {
-  constructor() {
-    super("connect timeout");
-    this.name = "LiveConnectTimeoutError";
-  }
-}
 
 export async function runLiveGatewayProbe(
   env: LiveGatewayEnv,
