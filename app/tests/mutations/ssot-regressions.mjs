@@ -44,6 +44,7 @@ export default {
     ["runtimeCf", "interface CloudflareEnv extends LiveGatewayEnv, BillingEnv {", "interface CloudflareEnv extends LiveGatewayEnv {"],
     ["routes", "export const invitePathPattern = new RegExp(\n  `^\\\\/invite\\\\/${inviteTokenPattern.source.replace(/^\\^|\\$$/g, \"\")}$`,\n);", "export const invitePathPattern = /^\\/invite\\/[A-Za-z0-9_-]+$/;"],
     ["boardTs", "takaSharing: Object.freeze({ roleLabels: projectRoleLabels, memberRoles: projectMemberRoles }),", ""],
-    ["collabJs", "const inTodoScope = (r) => liveBoard.inTodoScope(r);", "const inTodoScope = () => true;"],
+    ["collabJs", "canEdit !== false && liveBoard.inTodoScope(r)", "canEdit !== false"],
+    ["collabJs", "canReply !== false && liveBoard.inTodoScope(r)", "canReply !== false"],
   ],
 };
