@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { copyFileSync, existsSync, readdirSync, readFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { build as esbuild } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PNG } from "pngjs";
 
@@ -1618,5 +1619,126 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.ok(stripeCalls.some((c) => c.method === "POST" && c.path === "/v1/subscriptions/sub_worker_1"));
   assert.ok(stripeCalls.some((c) => c.method === "GET" && c.path === "/v1/subscriptions"));
   assert.ok(stripeCalls.some((c) => c.method === "GET" && c.path === "/v1/invoices"));
+});
+
+test("workerd 上の connectLiveGatewaySocket は 101 確立後に timeoutMs を超えても切断されず、未確立ハング時は中断する", async (t) => {
+  const bundled = await esbuild({
+    entryPoints: ["src/server/live/gateway.ts"],
+    bundle: true,
+    format: "esm",
+    write: false,
+    platform: "neutral",
+    mainFields: ["module", "main"],
+  });
+  const gatewayCode = bundled.outputFiles[0].text;
+  const upstreamScript = `
+    export default {
+      async fetch(request) {
+        if (request.headers.get("upgrade") !== "websocket") return new Response("upgrade required", { status: 426 });
+        if (request.headers.get("x-test-mode") === "hang") {
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 300);
+            request.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              resolve();
+            }, { once: true });
+          });
+          if (request.signal?.aborted) return new Response("aborted", { status: 499 });
+        }
+        const pair = new WebSocketPair();
+        pair[1].accept();
+        pair[1].addEventListener("message", (event) => {
+          pair[1].send("echo:" + String(event.data));
+        });
+        return new Response(null, { status: 101, webSocket: pair[0] });
+      },
+    };
+  `;
+  const clientScript = `
+    import { connectLiveGatewaySocket, LiveConnectTimeoutError } from "./gateway.mjs";
+    const cfg = {
+      stage: "dev",
+      accountId: "${"a".repeat(32)}",
+      gatewayId: "taka-intake-dev",
+      gatewayToken: "test-aig-${"0".repeat(12)}",
+      geminiApiKey: "test-key-${"0".repeat(12)}",
+      model: "gemini-live-1",
+    };
+    export default {
+      async fetch(request, env) {
+        const mode = new URL(request.url).searchParams.get("mode");
+        if (mode === "timeout") {
+          try {
+            await connectLiveGatewaySocket(
+              cfg,
+              (input, init) => env.UPSTREAM.fetch(input, {
+                ...init,
+                headers: { ...(init?.headers ?? {}), "x-test-mode": "hang" },
+              }),
+              60,
+            );
+            return Response.json({ timedOut: false });
+          } catch (error) {
+            return Response.json({
+              timedOut: error instanceof LiveConnectTimeoutError,
+              name: error instanceof Error ? error.name : String(error),
+            });
+          }
+        }
+        const ws = await connectLiveGatewaySocket(
+          cfg,
+          (input, init) => env.UPSTREAM.fetch(input, init),
+          80,
+        );
+        const events = [];
+        ws.addEventListener("message", (event) => events.push("msg:" + String(event.data)));
+        ws.addEventListener("close", (event) => events.push("close:" + String(event.code)));
+        ws.addEventListener("error", () => events.push("error"));
+        ws.send("before");
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        try {
+          ws.send("after");
+        } catch (error) {
+          events.push("sendErr:" + (error instanceof Error ? error.message : String(error)));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        try {
+          ws.close(1000, "done");
+        } catch {
+          /* ignore */
+        }
+        return Response.json({ events });
+      },
+    };
+  `;
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: "live-client",
+          compatibilityDate: config.compatibility_date,
+          compatibilityFlags: config.compatibility_flags,
+          modules: [
+            { type: "ESModule", path: "client.mjs", contents: clientScript },
+            { type: "ESModule", path: "gateway.mjs", contents: gatewayCode },
+          ],
+          serviceBindings: { UPSTREAM: "live-upstream" },
+        },
+        {
+          name: "live-upstream",
+          compatibilityDate: config.compatibility_date,
+          compatibilityFlags: config.compatibility_flags,
+          modules: [{ type: "ESModule", path: "upstream.mjs", contents: upstreamScript }],
+        },
+      ],
+    }),
+  );
+  t.after(() => mf.dispose());
+
+  const stayOpen = await (await mf.dispatchFetch("https://live.example.test/?mode=stay-open")).json();
+  assert.deepEqual(stayOpen, { events: ["msg:echo:before", "msg:echo:after"] });
+
+  const timedOut = await (await mf.dispatchFetch("https://live.example.test/?mode=timeout")).json();
+  assert.deepEqual(timedOut, { timedOut: true, name: "LiveConnectTimeoutError" });
 });
 

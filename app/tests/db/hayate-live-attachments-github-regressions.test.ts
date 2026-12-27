@@ -171,14 +171,85 @@ test("Live gateway/relay は接続タイムアウト signal・遅延 probe ソ�
     model: "gemini-2.5-flash",
   };
 
-  // 1. connectLiveGatewaySocket が AbortSignal を渡す
+  // 1. connectLiveGatewaySocket が接続待機中のみ AbortSignal を有効にし、101 確立後は timeoutMs 経過後も abort しない
   let receivedSignal: AbortSignal | null | undefined;
   const fakeSocket = new FakeSocket();
-  await connectLiveGatewaySocket(config, async (_input, init) => {
-    receivedSignal = init?.signal;
-    return { status: 101, webSocket: fakeSocket } as unknown as Response;
-  });
+  const connectedSocket = await connectLiveGatewaySocket(
+    config,
+    async (_input, init) => {
+      receivedSignal = init?.signal;
+      // workerd の AbortableWebSocket と同様に、確立後の abort でソケットが強制切断される挙動を再現する
+      receivedSignal?.addEventListener("abort", () => fakeSocket.close(1006, "aborted"), { once: true });
+      return { status: 101, webSocket: fakeSocket } as unknown as Response;
+    },
+    25,
+  );
+  assert.equal(connectedSocket, fakeSocket);
   assert.ok(receivedSignal instanceof AbortSignal);
+  assert.equal(receivedSignal.aborted, false);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(receivedSignal.aborted, false, "101 確立後に接続タイムアウト signal が発火してはいけない");
+  assert.equal(fakeSocket.closed, false, "101 確立後に AbortableWebSocket が強制切断されてはいけない");
+
+  // 1b. ハンドシェイクが timeoutMs を超えてハングした場合は signal が abort され、汎用 AbortError でも LiveConnectTimeoutError へ変換される
+  let hangingSignal: AbortSignal | null | undefined;
+  const hangingFetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+    hangingSignal = init?.signal;
+    return await new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), {
+        once: true,
+      });
+    });
+  }) as typeof fetch;
+  await assert.rejects(
+    connectLiveGatewaySocket(config, hangingFetcher, 25),
+    (err: unknown) => err instanceof Error && err.name === "LiveConnectTimeoutError",
+  );
+  assert.equal(hangingSignal?.aborted, true);
+  assert.deepEqual(
+    await runLiveGatewayProbe(
+      {
+        TAKA_STAGE: "dev",
+        CLOUDFLARE_ACCOUNT_ID: validAccount,
+        INTAKE_GATEWAY: "taka-intake-dev",
+        AI_GATEWAY_TOKEN: validToken,
+        GEMINI_API_KEY: validKey,
+      },
+      (cfg) => connectLiveGatewaySocket(cfg, hangingFetcher, 25),
+      500,
+    ),
+    { status: "failed", stage: "upgrade", code: "timeout" },
+  );
+
+  // 1c. タイムアウト発火直後に遅延解決するレースでもソケットを閉じて LiveConnectTimeoutError で拒否する
+  const racedSocket = new FakeSocket();
+  await assert.rejects(
+    connectLiveGatewaySocket(
+      config,
+      async () => {
+        await new Promise((r) => setTimeout(r, 45));
+        return { status: 101, webSocket: racedSocket } as unknown as Response;
+      },
+      15,
+    ),
+    (err: unknown) => err instanceof Error && err.name === "LiveConnectTimeoutError",
+  );
+  assert.equal(racedSocket.closed, true);
+
+  // 1d. 非 101 応答後もタイマーが解除され、後から signal が abort されない
+  let rejectedSignal: AbortSignal | null | undefined;
+  await assert.rejects(
+    connectLiveGatewaySocket(
+      config,
+      async (_input, init) => {
+        rejectedSignal = init?.signal;
+        return new Response("forbidden", { status: 403 });
+      },
+      25,
+    ),
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(rejectedSignal?.aborted, false);
 
   // 2. runLiveGatewayProbe でタイムアウト後に遅延解決したソケットが閉じられる
   const lateSocket = new FakeSocket();

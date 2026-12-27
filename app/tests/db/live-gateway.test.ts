@@ -329,13 +329,22 @@ test("AI Gateway Realtime WebSockets 設定は必須項目・ログ無効ヘッ�
     close() {},
     addEventListener() {},
   };
-  await connectLiveGatewaySocket(cfg, (async (input, init) => {
-    assert.equal(input, requestUrl);
-    assert.deepEqual(init?.headers, headers);
-    return { status: 101, webSocket: fakeWs } as unknown as Response;
-  }) as typeof fetch);
+  let upgradeSignal: AbortSignal | null | undefined;
+  await connectLiveGatewaySocket(
+    cfg,
+    (async (input, init) => {
+      assert.equal(input, requestUrl);
+      assert.deepEqual(init?.headers, headers);
+      upgradeSignal = init?.signal;
+      return { status: 101, webSocket: fakeWs } as unknown as Response;
+    }) as typeof fetch,
+    20,
+  );
   assert.equal(accepted, true);
   assert.equal(binaryTypeAtAccept, "arraybuffer");
+  assert.ok(upgradeSignal instanceof AbortSignal);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(upgradeSignal.aborted, false);
 
   await assert.rejects(
     connectLiveGatewaySocket(cfg, (async () => new Response("nope", { status: 403 })) as typeof fetch),

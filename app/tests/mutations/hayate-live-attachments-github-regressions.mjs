@@ -16,8 +16,11 @@ export default {
     ["liveProtocol", "      ...(usage ? { usage } : {}),\n    };\n  }\n\n  if (usage) {", "    };\n  }\n\n  if (usage) {"],
     ["liveProtocol", "  const output = hasOutput ? rawOutput : 0;", "  if (!hasOutput) return undefined;\n  const output = rawOutput;"],
     ["liveRelay", "const totalTokens = Math.max(attachedUsage.input + attachedUsage.output, attachedUsage.total ?? 0);", "const totalTokens = attachedUsage.input + attachedUsage.output;"],
-    // live/gateway.ts & live/relay.ts: connect timeout signal, late probe socket cleanup, remaining lease duration & upstream cleanup
-    ["liveGateway", "    signal: AbortSignal.timeout(timeoutMs),", ""],
+    // live/gateway.ts & live/relay.ts: connect timeout signal, timer cleanup after 101, timeout error mapping, raced socket close, late probe socket cleanup, remaining lease duration & upstream cleanup
+    ["liveGateway", "      signal: controller.signal,", ""],
+    ["liveGateway", "    clearTimeout(timer);", ""],
+    ["liveGateway", "    if (controller.signal.aborted) {\n      throw new LiveConnectTimeoutError();\n    }", "    if (false) {\n      throw new LiveConnectTimeoutError();\n    }"],
+    ["liveGateway", "  if (controller.signal.aborted) {\n    if (response.webSocket) {", "  if (false) {\n    if (response.webSocket) {"],
     ["liveGateway", "        if (connectTimedOut) {\n          try {\n            lateSocket.close(1000, \"probe_connect_timeout\");\n          } catch {\n            /* ignore */\n          }\n        }", ""],
     ["liveRelay", "    const remainingMs = Math.min(maxDurationMs, leaseUntil - now());\n    if (remainingMs <= 0) {\n      return jsonError(502, \"LIVE_UPSTREAM_UNAVAILABLE\");\n    }", "    const remainingMs = maxDurationMs;"],
     ["liveRelay", "      if (upstream) {\n        try {\n          upstream.close(1011, \"handoff_aborted\");\n        } catch {\n          /* ignore */\n        }\n      }", ""],
