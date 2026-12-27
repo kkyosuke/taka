@@ -207,8 +207,28 @@ test.describe("タスク一覧のスクロール時に下部フッターが消�
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
 
+    const waitForScrollSettled = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let last = scrollY;
+            let stable = 0;
+            const check = () => {
+              if (scrollY === last) stable++;
+              else {
+                stable = 0;
+                last = scrollY;
+              }
+              if (stable >= 4) resolve();
+              else requestAnimationFrame(check);
+            };
+            requestAnimationFrame(check);
+          }),
+      );
+
     await touchSwipeVertical(620, 220);
     await expect.poll(async () => page.evaluate(() => Math.round(scrollY))).toBeGreaterThan(120);
+    await waitForScrollSettled();
     await assertFooterVisibleAndClickable("after-touch-scroll");
 
     // Mid-scroll position (screenshot in light mode regardless of wall-clock hour)
@@ -266,8 +286,8 @@ test.describe("タスク一覧のスクロール時に下部フッターが消�
 
     // Scenario check: tapping another tab from scrolled task list works immediately and returning preserves footer
     await page.setViewportSize({ width: 390, height: 844 });
-    // Wait for both layout and visual viewports and the fixed footer to finish resizing
-    // before sending a single touch at the new screen coordinates.
+    // Wait for both layout and visual viewports, any active fling scroll, and the fixed footer
+    // to finish settling before sending a single touch at the new screen coordinates.
     await page.waitForFunction(
       () =>
         innerWidth === 390 &&
@@ -275,8 +295,7 @@ test.describe("タスク一覧のスクロール時に下部フッターが消�
         visualViewport?.width === 390 &&
         visualViewport.height === 844,
     );
-    await page.evaluate(() => new Promise<void>(resolve =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await waitForScrollSettled();
     await assertFooterVisibleAndClickable("restored-390");
     await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "Todo" }).tap();
     await expect(page.locator("#page-todo")).toBeVisible();

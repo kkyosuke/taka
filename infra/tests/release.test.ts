@@ -47,6 +47,7 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
   assert.equal(plan.steps.at(-1).run, "node infra/ci-scope.ts");
   assert.equal(plan.outputs.scope, "${{ steps.scope.outputs.scope }}");
   assert.equal(plan.outputs.specs, "${{ steps.scope.outputs.specs }}");
+  assert.equal(plan.outputs.worker, "${{ steps.scope.outputs.worker }}");
   assert.equal(plan.outputs.app_mutations, "${{ steps.scope.outputs.app_mutations }}");
   assert.equal(plan.outputs.mcp_mutations, "${{ steps.scope.outputs.mcp_mutations }}");
   assert.equal(plan.outputs.infra_mutations, "${{ steps.scope.outputs.infra_mutations }}");
@@ -107,6 +108,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     PLAN: "${{ needs.plan.result }}",
     SCOPE: "${{ needs.plan.outputs.scope }}",
     SPECS: "${{ needs.plan.outputs.specs }}",
+    WORKER: "${{ needs.plan.outputs.worker }}",
     APP_MUTATIONS: "${{ needs.plan.outputs.app_mutations }}",
     MCP_MUTATIONS: "${{ needs.plan.outputs.mcp_mutations }}",
     INFRA_MUTATIONS: "${{ needs.plan.outputs.infra_mutations }}",
@@ -122,6 +124,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     E2E: "success",
     E2E_PR: "skipped",
     SPECS: "",
+    WORKER: "false",
     APP_MUTATIONS: "",
     MCP_MUTATIONS: "false",
     INFRA_MUTATIONS: "false",
@@ -136,7 +139,11 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     run({ ...base, SCOPE: "pr-specs", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "" }),
     1,
   );
-  // docs with leaked mutation flags must fail.
+  // docs with leaked worker or mutation flags must fail.
+  assert.equal(
+    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", WORKER: "true" }),
+    1,
+  );
   assert.equal(
     run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" }),
     1,
@@ -145,6 +152,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     { ...base, SCOPE: "full" },
     { ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
     { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", WORKER: "true" },
     { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", APP_MUTATIONS: "billing" },
     { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", MCP_MUTATIONS: "true" },
     { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" },
@@ -167,6 +175,8 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ検証�
   const { checks, verify, deploy, deploy_prd } = flow.jobs;
   const [pack, upload] = checks.steps.slice(-2);
   assert.equal(checks.steps.at(-3).run, "bash infra/test-preview.sh");
+  assert.equal(checks.steps.at(-6).if, "needs.plan.outputs.scope == 'full' || needs.plan.outputs.worker == 'true'");
+  assert.equal(checks.steps.at(-5).if, "needs.plan.outputs.scope == 'full' || needs.plan.outputs.worker == 'true'");
   assert.equal(checks.steps.at(-5).run, "bun run --cwd app build:worker && bun run --cwd app test:worker");
   assert.equal(upload.id, "bundle");
   assert.equal(upload.if, "needs.plan.outputs.scope == 'full' && github.event_name != 'pull_request'");
