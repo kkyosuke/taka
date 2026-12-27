@@ -447,6 +447,14 @@ const musePlatform = "https://platform.muse.ai/oauth/credential-test/callback";
 const geminiPrefix = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-";
 const geminiId = "0123456789abcdef01234567";
 
+function expectRedirectRejection(uris: string[], reason: string) {
+  assert.deepEqual(
+    registerClient({ redirect_uris: uris }),
+    { client: null, error: "invalid_redirect_uri", reason },
+    JSON.stringify(uris),
+  );
+}
+
 test("Gemini Web は同じ接続 ID の戻り先を最大 6 件登録し、認可には登録済み URL と state を求める", () => {
   const urls = ["", "-sandbox", "-test"].flatMap((suffix) =>
     ["r", "a"].map((path) =>
@@ -479,7 +487,7 @@ test("Gemini Web は同じ接続 ID の戻り先を最大 6 件登録し、認�
     params.set("redirect_uri", other);
     assert.equal(authorization(params), null, other);
   }
-  assert.equal(registerClient({ redirect_uris: [...urls, urls[0]] }).reason, "redirect_count");
+  expectRedirectRejection([...urls, urls[0]], "redirect_count");
 });
 
 test("Gemini Web は Google の共用ホスト上の別アプリ、URL の改変、接続 ID やプロバイダーの混在を拒否する", () => {
@@ -504,10 +512,10 @@ test("Gemini Web は Google の共用ホスト上の別アプリ、URL の改変
     uri + "#fragment",
     uri + "\n",
   ]) {
-    assert.equal(registerClient({ redirect_uris: [uri, bad] }).reason, "redirect_uri", bad);
+    expectRedirectRejection([uri, bad], "redirect_uri");
   }
   for (const other of [uri, uri + "b", redirect, legacyCursor, chatGPT, grokWeb, museMain]) {
-    assert.equal(registerClient({ redirect_uris: [other, uri] }).reason, "redirect_combination", other);
+    expectRedirectRejection([other, uri], "redirect_combination");
   }
 });
 
