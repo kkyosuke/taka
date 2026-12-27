@@ -792,6 +792,7 @@ export async function runInstructionLearningOnComplete(
       for (const item of suggestions) {
         const nextText = item.appliedInstructions!;
         try {
+          const proposalId = randomUUID();
           const saved = await writeInstructionCheckingScope(db, ownerActor, {
             projectId: item.projectId,
             hook: item.hook,
@@ -799,25 +800,36 @@ export async function runInstructionLearningOnComplete(
             previousInstructions: item.previousInstructions,
             nextInstructions: nextText,
             source: "learning_auto",
+            atomic: {
+              afterWrite: (versionSql) =>
+                db.insert(instructionLearningProposal).select(
+                  db.select({
+                    id: sql<string>`${proposalId}`.as("id"),
+                    boardId: board.id,
+                    taskId: sql<string>`${taskId}`.as("task_id"),
+                    projectId: sql<string | null>`${item.projectId}`.as("project_id"),
+                    hook: sql<string>`${item.hook}`.as("hook"),
+                    reason: sql<string>`${item.reason}`.as("reason"),
+                    policy: sql<string>`${item.policy}`.as("policy"),
+                    previousInstructions: sql<string | null>`${item.previousInstructions}`.as("previous_instructions"),
+                    appliedInstructions: sql<string | null>`${nextText}`.as("applied_instructions"),
+                    baseVersion: sql<number>`${baseVersion}`.as("base_version"),
+                    appliedVersion: sql<number | null>`${versionSql}`.as("applied_version"),
+                    revertedVersion: sql<number | null>`NULL`.as("reverted_version"),
+                    status: sql<typeof instructionLearningProposal.$inferInsert.status>`${"auto_applied"}`.as("status"),
+                    fallbackReason: sql<string | null>`NULL`.as("fallback_reason"),
+                    createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
+                    decidedAt: sql<Date | null>`NULL`.as("decided_at"),
+                    acknowledgedAt: sql<Date | null>`NULL`.as("acknowledged_at"),
+                  })
+                    .from(board)
+                    .where(and(eq(board.id, boardId), sql`changes() = 1`)),
+                ),
+            },
           });
           if (!saved.changed) continue;
           expectedVersion = saved.version;
           appliedCount++;
-          await db.insert(instructionLearningProposal).values({
-            id: randomUUID(),
-            boardId,
-            taskId,
-            projectId: item.projectId,
-            hook: item.hook,
-            reason: item.reason,
-            policy: item.policy,
-            previousInstructions: item.previousInstructions,
-            appliedInstructions: nextText,
-            baseVersion,
-            appliedVersion: saved.version,
-            status: "auto_applied",
-            createdAt: now,
-          });
         } catch (error) {
           const status = error instanceof TaskError ? error.status : 500;
           const fallbackReason = status === 409

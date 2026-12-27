@@ -1,5 +1,6 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { accepted, consentRequired } from "@/server/legal";
+import { consentRequired } from "@/server/legal";
+import { checkActiveUserConsent } from "@/server/tasks/identity";
 
 export const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -15,7 +16,9 @@ export async function githubOwner(request: Request) {
   if (!session) return new Response(null, { status: 401, headers: privateHeaders });
   const db = getTaskDatabase();
   const userId = session.user.id;
-  if (!(await accepted(db, { userId }))) {
+  const status = await checkActiveUserConsent(db, userId);
+  if (status === "restricted") return new Response(null, { status: 403, headers: privateHeaders });
+  if (status === "consent_required") {
     const response = consentRequired();
     for (const [name, value] of Object.entries(privateHeaders)) response.headers.set(name, value);
     return response;

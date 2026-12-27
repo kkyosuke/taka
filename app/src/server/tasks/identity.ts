@@ -176,6 +176,26 @@ export async function resolveActor(
   return { boardId: owner.boardId, userId };
 }
 
+export function userRestrictionQuery(db: TaskDatabase, userId: string) {
+  return db
+    .select({ userId: userRestriction.userId })
+    .from(userRestriction)
+    .where(eq(userRestriction.userId, userId));
+}
+
+export async function checkActiveUserConsent(
+  db: TaskDatabase,
+  userId: string,
+): Promise<"ok" | "restricted" | "consent_required"> {
+  const [consentRows, [blocked]] = await db.batch([
+    acceptedQuery(db, { userId }),
+    userRestrictionQuery(db, userId),
+  ]);
+  if (blocked) return "restricted";
+  if (!isAccepted(consentRows)) return "consent_required";
+  return "ok";
+}
+
 export async function resolveSessionAccess(
   db: TaskDatabase,
   userId: string,
@@ -188,10 +208,7 @@ export async function resolveSessionAccess(
       .where(eq(board.ownerId, userId));
   const [consentRows, [blocked], [existingBoard]] = await db.batch([
     acceptedQuery(db, { userId }),
-    db
-      .select({ userId: userRestriction.userId })
-      .from(userRestriction)
-      .where(eq(userRestriction.userId, userId)),
+    userRestrictionQuery(db, userId),
     lookup(),
   ]);
   if (!isAccepted(consentRows)) return { accepted: false };

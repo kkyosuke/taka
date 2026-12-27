@@ -3436,12 +3436,21 @@ export async function saveRequest(
     const now = new Date();
     const ownerSentinel = assignedToOwner ? await ensureOwnerAgent(db, targetBoardId) : null;
     const runIntakeRunner = autoAssign && !shared && Boolean(onQuickCreated);
+    const ownerDepGuard = attrs.dependencyIds?.length
+      ? sql`NOT EXISTS (
+          SELECT 1 FROM task dep
+          WHERE dep.board_id = ${targetBoardId}
+            AND dep.id IN (${sql.join(attrs.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+            AND dep.assigned_to_owner = 1
+        )`
+      : undefined;
     const boardIdGuardParts = [
       shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
       storedAssignedUserId
         ? assignableMemberExistsSql(storedAssignedUserId, targetBoardId, attrs.projectId ?? null)
         : undefined,
       workflowWrite?.stepGuard,
+      ownerDepGuard,
     ].filter((clause): clause is SQL => Boolean(clause));
     const guardedBoardId = boardIdGuardParts.length
       ? sql<string>`CASE WHEN ${and(...boardIdGuardParts)} THEN ${targetBoardId} ELSE NULL END`
@@ -3507,6 +3516,20 @@ export async function saveRequest(
         if (active.length !== workflowWrite.stepAgentIds.length) {
           bad("子タスクの担当には同じボードの有効なAIを指定してください。");
         }
+      }
+      if (attrs.dependencyIds?.length) {
+        const [ownerDep] = await db
+          .select({ id: task.id })
+          .from(task)
+          .where(
+            and(
+              eq(task.boardId, targetBoardId),
+              inArray(task.id, attrs.dependencyIds),
+              eq(task.assignedToOwner, true),
+            ),
+          )
+          .limit(1);
+        if (ownerDep) bad("自分担当のタスクは先行タスクに指定できません。");
       }
       throw error;
     }
@@ -3604,6 +3627,14 @@ export async function saveRequest(
     "projectId" in attrs
       ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
       : null;
+  const updateOwnerDepGuard = attrs.dependencyIds?.length
+    ? sql`NOT EXISTS (
+        SELECT 1 FROM task dep
+        WHERE dep.board_id = ${targetBoardId}
+          AND dep.id IN (${sql.join(attrs.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+          AND dep.assigned_to_owner = 1
+      )`
+    : undefined;
   const [updated] = await db
     .update(task)
     .set({
@@ -3634,6 +3665,7 @@ export async function saveRequest(
           : undefined,
         attrs.workflow ? and(eq(task.assignedToOwner, false), isNull(task.parentId)) : undefined,
         workflowWrite?.stepGuard,
+        updateOwnerDepGuard,
         sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
       ),
     )
@@ -3658,6 +3690,20 @@ export async function saveRequest(
     if (!current.requestUpdatedAt) forbidden();
     if (current.assignedToOwner && attrs.parentId)
       bad("自分担当のタスクに親タスクは指定できません。");
+    if (attrs.dependencyIds?.length) {
+      const [ownerDep] = await db
+        .select({ id: task.id })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, targetBoardId),
+            inArray(task.id, attrs.dependencyIds),
+            eq(task.assignedToOwner, true),
+          ),
+        )
+        .limit(1);
+      if (ownerDep) bad("自分担当のタスクは先行タスクに指定できません。");
+    }
     throw new TaskError(
       409,
       current.ownerCompletedAt
@@ -3735,6 +3781,30 @@ export async function controlTask(
   if (rawRetrySource?.flowStep !== null && rawRetrySource?.flowStep !== undefined)
     throw new TaskError(409, "ワークフローの子タスクは直接再実行できません。新しく依頼を作成するか、親タスクから実行してください。");
   if (current.retryId) return detail(db, actor, current.retryId);
+  const retryOwnerDepError = () =>
+    new TaskError(409, "自分担当の先行タスクが含まれているため再実行できません。新しく依頼を作成してください。");
+  const retryOwnerDepGuard = current.dependencyIds.length
+    ? sql`NOT EXISTS (
+        SELECT 1 FROM task dep
+        WHERE dep.board_id = ${targetBoardId}
+          AND dep.id IN (${sql.join(current.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+          AND dep.assigned_to_owner = 1
+      )`
+    : undefined;
+  if (current.dependencyIds.length) {
+    const [ownerDep] = await db
+      .select({ id: task.id })
+      .from(task)
+      .where(
+        and(
+          eq(task.boardId, targetBoardId),
+          inArray(task.id, current.dependencyIds),
+          eq(task.assignedToOwner, true),
+        ),
+      )
+      .limit(1);
+    if (ownerDep) throw retryOwnerDepError();
+  }
   const parent = current.parentId
     ? (await loadAccessibleTask(db, actor, current.parentId, taskAccess)) ?? missing()
     : null;
@@ -3765,14 +3835,19 @@ export async function controlTask(
     ownerSentinel && retryAssignedUserId
       ? assignableMemberExistsSql(retryAssignedUserId, targetBoardId, current.projectId)
       : undefined;
+  const retryBoardGuardParts = [
+    shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
+    retryOwnerDepGuard,
+  ].filter((clause): clause is ReturnType<typeof projectAccessExistsSql> => Boolean(clause));
+  const retryBoardId = retryBoardGuardParts.length
+    ? sql<string>`CASE WHEN ${and(...retryBoardGuardParts)} THEN ${targetBoardId} ELSE NULL END`
+    : targetBoardId;
   try {
     await db
       .insert(task)
       .values({
         id: next,
-        boardId: shared
-          ? sql<string>`CASE WHEN ${projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit")} THEN ${targetBoardId} ELSE NULL END`
-          : targetBoardId,
+        boardId: retryBoardId,
         requestId: randomUUID(),
         requestUpdatedAt: now,
         createdAt: now,
@@ -3806,6 +3881,20 @@ export async function controlTask(
       const fresh = await resolveTaskAccess(db, actor, id);
       if (!fresh) missing();
       if (!canEditProjectTasks(fresh.role)) forbidden();
+    }
+    if (current.dependencyIds.length) {
+      const [ownerDep] = await db
+        .select({ id: task.id })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, targetBoardId),
+            inArray(task.id, current.dependencyIds),
+            eq(task.assignedToOwner, true),
+          ),
+        )
+        .limit(1);
+      if (ownerDep) throw retryOwnerDepError();
     }
     throw error;
   }
