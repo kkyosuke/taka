@@ -18,8 +18,16 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
-import { briefSchema, briefText, inheritReportLinks, reportSchema, reportText } from "@taka/mcp/authoring";
+import {
+  briefSchema,
+  briefText,
+  inheritReportLinks,
+  reportSchema,
+  reportText,
+  type StructuredBrief,
+} from "@taka/mcp/authoring";
 import { isReviewQuestion } from "@taka/mcp/reply-options";
+import { taskWorkflowSchema, type ScheduleWorkflow, type TaskWorkflow } from "@taka/mcp/schedules";
 import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
@@ -27,7 +35,7 @@ import { mcpGrant } from "../db/schema/oauth.ts";
 import { pushSubscription } from "../db/schema/operations.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
-import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
+import { task, taskState, taskEvent, taskCandidate, type HayateDecision } from "../db/schema/task.ts";
 import { scheduleRevision } from "../db/schema/schedule.ts";
 import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
@@ -45,8 +53,10 @@ import { resolveLiveVoicePolicy } from "../plans/policy.ts";
 import { boardPlanLiveUsageQuery, planIdFromRow } from "../plans/service.ts";
 import { HOUR, jstDate, dayStart, resolveStepStartAt } from "../schedules/clock.ts";
 import {
+  sameStepDelegations,
   scheduleHistoriesQuery,
   sharedScheduleHistoriesQuery,
+  stepPermission,
   summarizeScheduleRows,
 } from "../schedules/service.ts";
 import {
@@ -122,6 +132,88 @@ type SharedTaskScope = Readonly<{
     editProjects: readonly AgentSharedProjectAccess[];
   };
 }>;
+
+type RunWorkflow =
+  | ScheduleWorkflow
+  | (TaskWorkflow & { overlap?: undefined; depends_on?: undefined });
+
+function parseRunWorkflow(raw: unknown): RunWorkflow | null {
+  if (raw == null) return null;
+  return (typeof raw === "string" ? JSON.parse(raw) : raw) as RunWorkflow;
+}
+
+function normalizeTaskWorkflow(parsed: TaskWorkflow): TaskWorkflow {
+  const hasAgents = parsed.step_agent_ids?.some((id) => id !== null);
+  const hasStarts = parsed.step_starts?.some((s) => s !== null);
+  return {
+    steps: parsed.steps,
+    ...(hasAgents ? { step_agent_ids: parsed.step_agent_ids } : {}),
+    ...(hasStarts ? { step_starts: parsed.step_starts } : {}),
+  };
+}
+
+async function resolveTaskWorkflowWrite(
+  db: TaskDatabase,
+  boardId: string,
+  rawWorkflow: unknown,
+  options: {
+    agentId?: string;
+    priorWorkflow?: TaskWorkflow | null;
+  } = {},
+): Promise<{
+  workflow: TaskWorkflow | null;
+  stepAgentIds: string[];
+  delegationGuard?: SQL;
+  stepGuard?: SQL;
+}> {
+  let workflow: TaskWorkflow | null;
+  if (rawWorkflow === null) {
+    workflow = null;
+  } else {
+    const parsed = taskWorkflowSchema.safeParse(rawWorkflow);
+    if (!parsed.success) {
+      bad(
+        parsed.error.issues[0]?.message ||
+          "子タスクの実行順（workflow）の入力内容を確認してください。",
+      );
+    }
+    workflow = normalizeTaskWorkflow(parsed.data);
+  }
+  const stepAgentIds = [
+    ...new Set(
+      (workflow?.step_agent_ids ?? []).filter((id): id is string => id !== null),
+    ),
+  ];
+  let delegationGuard: SQL | undefined;
+  let stepGuard: SQL | undefined;
+  const effectiveAgentId = options.agentId;
+  const prior = options.priorWorkflow ?? null;
+  const preservesStepDelegations = Boolean(
+    prior && workflow && sameStepDelegations(prior, workflow),
+  );
+  if (
+    effectiveAgentId &&
+    !preservesStepDelegations &&
+    (stepAgentIds.some((id) => id !== effectiveAgentId) ||
+      prior?.step_agent_ids?.some((id) => id && id !== effectiveAgentId))
+  ) {
+    const permission = stepPermission(db, boardId, effectiveAgentId);
+    if (!(await permission).length) forbidden();
+    delegationGuard = exists(permission);
+  }
+  if (stepAgentIds.length) {
+    const eligible = db
+      .select({ id: agent.id })
+      .from(agent)
+      .where(and(activeAgentsOnBoard(boardId), inArray(agent.id, stepAgentIds)));
+    const active = await eligible;
+    stepGuard = sql`(SELECT count(*) FROM (${eligible})) = ${stepAgentIds.length}`;
+    if (active.length !== stepAgentIds.length) {
+      bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+    }
+  }
+  return { workflow, stepAgentIds, delegationGuard, stepGuard };
+}
 
 export function listTasksQuery(
   db: TaskDatabase,
@@ -298,6 +390,8 @@ export function listTasksQuery(
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
       stepStartAt: task.stepStartAt,
+      flowStep: task.flowStep,
+      workflow: task.workflow,
       projectId: task.projectId,
       projectName: sql<string | null>`${project.name}`.as("project_name"),
       status: sql<(typeof statuses)[number]>`${effectiveStatus}`.as("effective_status"),
@@ -337,12 +431,17 @@ export function listTasksQuery(
       permissionDecision: taskEvent.permissionDecision,
       reviewRequired: taskEvent.reviewRequired,
       artifactUrl: taskEvent.artifactUrl,
+      ...(includeBoardCompletion || includeDetailExtras
+        ? {
+            // Use the revision that generated a scheduled occurrence, or the task's own one-off workflow.
+            runWorkflow: sql<string | null>`coalesce((SELECT r.workflow FROM schedule_revision r
+              WHERE r.schedule_id=${task.scheduleId} AND r.effective_at=${task.revisionAt}), ${task.workflow})`
+              .mapWith(parseRunWorkflow)
+              .as("run_workflow"),
+          }
+        : {}),
       ...(includeBoardCompletion
         ? {
-            flowStep: task.flowStep,
-            // Use the revision that generated this occurrence, even after a plan edit.
-            runWorkflow: sql<string | null>`(SELECT r.workflow FROM schedule_revision r
-              WHERE r.schedule_id=${task.scheduleId} AND r.effective_at=${task.revisionAt})`.mapWith(JSON.parse).as("run_workflow"),
             number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`.as("task_number"),
             // The terminal event, not task creation, edits, or state timestamps.
             completedAt: sql<Date | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN ${task.ownerCompletedAt} WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt).as("completed_at"),
@@ -1924,7 +2023,7 @@ export async function writeTask(
   id?: string,
 ) {
   if (!actor.agentId) forbidden();
-  fields(input, "title", "description", "brief", "projectId", ...planFields);
+  fields(input, "title", "description", "brief", "projectId", "workflow", ...planFields);
   if (!id) {
     let targetBoardId = actor.boardId;
     let effectiveAgentId = actor.agentId;
@@ -1945,6 +2044,16 @@ export async function writeTask(
       ? { boardId: targetBoardId, agentId: effectiveAgentId }
       : actor;
     const attrs = await taskFields(db, effectiveActor, input, false, sharedProjectId);
+    let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
+    if (input.workflow !== undefined) {
+      if (input.workflow !== null && attrs.parentId) {
+        bad("サブタスクには子タスクの実行順を設定できません。");
+      }
+      workflowWrite = await resolveTaskWorkflowWrite(db, targetBoardId, input.workflow, {
+        agentId: effectiveAgentId,
+      });
+      attrs.workflow = workflowWrite.workflow;
+    }
     if (sharedAccess) {
       const ensured = await ensureProxyAgent(
         db,
@@ -1967,11 +2076,12 @@ export async function writeTask(
           "edit",
         )
       : undefined;
+    const insertGuard = and(proxyGuard, workflowWrite?.delegationGuard, workflowWrite?.stepGuard);
     try {
       await db.insert(task).values({
         id: taskId,
-        boardId: proxyGuard
-          ? sql<string>`CASE WHEN ${proxyGuard} THEN ${targetBoardId} ELSE NULL END`
+        boardId: insertGuard
+          ? sql<string>`CASE WHEN ${insertGuard} THEN ${targetBoardId} ELSE NULL END`
           : targetBoardId,
         createdBy: effectiveAgentId,
         createdAt: new Date(),
@@ -1990,6 +2100,18 @@ export async function writeTask(
           .where(and(eq(agent.id, effectiveAgentId), eq(agent.boardId, targetBoardId), proxyGuard!))
           .limit(1);
         if (!activeProxy) forbidden();
+      }
+      if (workflowWrite?.delegationGuard) {
+        if (!(await stepPermission(db, targetBoardId, effectiveAgentId)).length) forbidden();
+      }
+      if (workflowWrite?.stepAgentIds.length) {
+        const active = await db
+          .select({ id: agent.id })
+          .from(agent)
+          .where(and(activeAgentsOnBoard(targetBoardId), inArray(agent.id, workflowWrite.stepAgentIds)));
+        if (active.length !== workflowWrite.stepAgentIds.length) {
+          bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+        }
       }
       throw error;
     }
@@ -2022,12 +2144,15 @@ export async function writeTask(
     true,
     sharedAccess?.projectId ?? undefined,
   );
-  if (!Object.keys(attrs).length) bad();
+  const hasWorkflowInput = input.workflow !== undefined;
+  if (!Object.keys(attrs).length && !hasWorkflowInput) bad();
   if (current.paused) conflict();
   const [rawMeta] = await db
     .select({
       flowStep: task.flowStep,
       scheduleId: task.scheduleId,
+      parentId: task.parentId,
+      workflow: task.workflow,
     })
     .from(task)
     .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
@@ -2044,17 +2169,38 @@ export async function writeTask(
     ("projectId" in attrs || "title" in attrs || "description" in attrs)
   )
     forbidden();
+  if (hasWorkflowInput && (rawMeta.scheduleId !== null || rawMeta.flowStep !== null))
+    forbidden();
   if (current.quickRequest && "projectId" in attrs)
     throw new TaskError(403, "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
+  if (hasWorkflowInput && current.quickRequest)
+    bad("ざっくり依頼には子タスクの実行順を設定できません。");
   if (current.status === "completed" || current.status === "cancelled")
     conflict();
   if (
     current.status !== "pending" &&
-    ("parentId" in attrs || "dependencyIds" in attrs)
+    ("parentId" in attrs || "dependencyIds" in attrs || hasWorkflowInput)
   )
     conflict();
   if ("parentId" in attrs && attrs.parentId !== null && current.assignedToOwner)
     bad("自分担当のタスクはサブタスクにできません。");
+  let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
+  if (hasWorkflowInput) {
+    if (input.workflow !== null) {
+      if (current.assignedToOwner)
+        bad("人担当のタスクには子タスクの実行順を設定できません。");
+      const nextParentId = "parentId" in attrs ? attrs.parentId : rawMeta.parentId;
+      if (nextParentId)
+        bad("サブタスクには子タスクの実行順を設定できません。");
+    }
+    workflowWrite = await resolveTaskWorkflowWrite(db, targetBoardId, input.workflow, {
+      agentId: effectiveAgentId,
+      priorWorkflow: rawMeta.workflow,
+    });
+    attrs.workflow = workflowWrite.workflow;
+  } else if ("parentId" in attrs && attrs.parentId !== null && rawMeta.workflow !== null) {
+    bad("子タスクの実行順が設定されているタスクはサブタスクにできません。");
+  }
   const proxyGuard = sharedAccess
     ? proxyAgentActiveSql(
         effectiveAgentId,
@@ -2080,9 +2226,22 @@ export async function writeTask(
         eq(task.boardId, targetBoardId),
         eq(task.id, id),
         isNull(task.ownerCompletedAt),
-        attrs.parentId ? eq(task.assignedToOwner, false) : undefined,
+        attrs.parentId
+          ? and(eq(task.assignedToOwner, false), !hasWorkflowInput ? isNull(task.workflow) : undefined)
+          : undefined,
+        hasWorkflowInput
+          ? and(
+              isNull(task.scheduleId),
+              isNull(task.flowStep),
+              eq(task.quickRequest, false),
+              sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+            )
+          : undefined,
+        attrs.workflow ? and(eq(task.assignedToOwner, false), isNull(task.parentId)) : undefined,
         sharedAccess ? eq(task.projectId, sharedAccess.projectId!) : undefined,
         proxyGuard,
+        workflowWrite?.delegationGuard,
+        workflowWrite?.stepGuard,
         sql`(SELECT version FROM task_state WHERE task_id = ${task.id}) = ${current.version}`,
       ),
     )
@@ -2098,6 +2257,18 @@ export async function writeTask(
         .where(and(eq(agent.id, effectiveAgentId), eq(agent.boardId, targetBoardId), proxyGuard!))
         .limit(1);
       if (!activeProxy) forbidden();
+    }
+    if (workflowWrite?.delegationGuard) {
+      if (!(await stepPermission(db, targetBoardId, effectiveAgentId)).length) forbidden();
+    }
+    if (workflowWrite?.stepAgentIds.length) {
+      const active = await db
+        .select({ id: agent.id })
+        .from(agent)
+        .where(and(activeAgentsOnBoard(targetBoardId), inArray(agent.id, workflowWrite.stepAgentIds)));
+      if (active.length !== workflowWrite.stepAgentIds.length) {
+        bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+      }
     }
     conflict();
   }
@@ -2224,6 +2395,8 @@ export async function assignTask(
     if (current.parentId) bad("サブタスクは人担当にできません。");
     if (current.childIds.length)
       throw new TaskError(409, "サブタスクがあるため、人担当に変更できません。");
+    if (current.workflow?.steps?.length)
+      throw new TaskError(409, "子タスクの実行順が設定されているため、人担当に変更できません。");
     const resolvedHuman = requestedUserId
       ? await resolveAssignableUser(db, targetBoardId, taskAccess.projectId, requestedUserId)
       : { userId: actor.userId, isBoardOwner: true };
@@ -2279,6 +2452,7 @@ export async function assignTask(
       eq(task.id, id), eq(task.boardId, targetBoardId),
       eq(task.assignmentVersion, version), isNull(task.cancelledAt),
       isNull(task.ownerCompletedAt), isNull(task.parentId),
+      isNull(task.workflow),
       shared ? eq(task.projectId, taskAccess.projectId!) : undefined,
       shared ? projectAccessExistsSql(actor.userId, targetBoardId, taskAccess.projectId!, "edit") : undefined,
       storedUserId
@@ -2629,8 +2803,9 @@ export async function recordEvent(
     : undefined;
   const eventId = randomUUID();
   const occurredAt = now;
-  let stepParent: string | null = kind === "claim" && current.scheduleId ? id : null;
-  let currentFlowStep: number | null = kind === "claim" && current.scheduleId ? -1 : null;
+  let stepParent: string | null =
+    kind === "claim" && (current.scheduleId || current.workflow?.steps?.length) ? id : null;
+  let currentFlowStep: number | null = stepParent ? -1 : null;
   if (kind === "complete") {
     const [rawSelf] = await db
       .select({ parentId: task.parentId, flowStep: task.flowStep })
@@ -2643,30 +2818,47 @@ export async function recordEvent(
     }
   }
   let stepStartAt: Date | null = null;
+  let oneOffStepIndex: number | null = null;
+  let isScheduledStep = false;
   if (stepParent && currentFlowStep !== null) {
     const [stepMeta] = await db
       .select({
+        scheduleId: task.scheduleId,
         scheduledAt: task.scheduledAt,
+        taskWorkflow: task.workflow,
         timeZone: scheduleRevision.timeZone,
-        workflow: scheduleRevision.workflow,
+        revisionWorkflow: scheduleRevision.workflow,
+        parentClaimedAt: taskEvent.occurredAt,
       })
       .from(task)
-      .innerJoin(
+      .leftJoin(
         scheduleRevision,
         and(
           eq(scheduleRevision.scheduleId, task.scheduleId),
           eq(scheduleRevision.effectiveAt, task.revisionAt),
         ),
       )
+      .leftJoin(
+        taskEvent,
+        and(eq(taskEvent.taskId, task.id), eq(taskEvent.sequence, 1)),
+      )
       .where(and(eq(task.id, stepParent), eq(task.boardId, targetBoardId)))
       .limit(1);
-    if (stepMeta?.scheduledAt && stepMeta.workflow?.step_starts) {
-      const nextStepIndex = kind === "claim" ? 0 : currentFlowStep + 1;
-      const startSpec = stepMeta.workflow.step_starts[nextStepIndex];
+    const effectiveWorkflow = stepMeta?.revisionWorkflow ?? stepMeta?.taskWorkflow ?? null;
+    const nextStepIndex = kind === "claim" ? 0 : currentFlowStep + 1;
+    isScheduledStep = Boolean(stepMeta?.scheduleId);
+    if (!isScheduledStep && stepMeta?.taskWorkflow?.steps && nextStepIndex < stepMeta.taskWorkflow.steps.length) {
+      oneOffStepIndex = nextStepIndex;
+    }
+    const baseTime =
+      stepMeta?.scheduledAt ??
+      (kind === "claim" ? occurredAt : (stepMeta?.parentClaimedAt ?? null));
+    if (baseTime && effectiveWorkflow?.step_starts) {
+      const startSpec = effectiveWorkflow.step_starts[nextStepIndex];
       if (startSpec) {
         stepStartAt = resolveStepStartAt(
-          stepMeta.scheduledAt.getTime(),
-          stepMeta.timeZone,
+          baseTime.getTime(),
+          stepMeta?.timeZone ?? "Asia/Tokyo",
           startSpec,
         );
       }
@@ -2737,9 +2929,75 @@ export async function recordEvent(
       reviewDecision: reply?.reviewDecision,
       artifactUrl: reviewed ? null : artifactUrl,
     });
-  // schedule_step_next initially assigns the parent’s first claimant. Resolve
-  // the override and step_start_at from the run's pinned revision in the same atomic batch.
-  const assignStep = stepParent
+  // For one-off workflows, spawn the next step atomically inside the same batch as task_event
+  // (keeping D1 migration 0083 100% additive with no trigger replacement).
+  // For scheduled runs, schedule_step_next spawns the row and assignStep resolves overrides + step_start_at.
+  const spawnOneOffStep = stepParent && oneOffStepIndex !== null
+    ? db.insert(task).select(
+        db
+          .select({
+            id: sql<string>`${randomUUID()}`.as("id"),
+            boardId: task.boardId,
+            projectId: task.projectId,
+            priority: sql<"normal">`'normal'`.as("priority"),
+            dueOn: sql<string | null>`NULL`.as("due_on"),
+            flowStep: sql<number | null>`${oneOffStepIndex}`.as("flow_step"),
+            parentId: task.id,
+            dependencyIds: sql<string[]>`'[]'`.as("dependency_ids"),
+            cancelledAt: sql<Date | null>`NULL`.as("cancelled_at"),
+            retryOf: sql<string | null>`NULL`.as("retry_of"),
+            title: sql<string>`json_extract(${task.workflow}, ${"$.steps[" + oneOffStepIndex + "]"})`.as("title"),
+            description: task.description,
+            structuredBrief: sql<StructuredBrief | null>`NULL`.as("structured_brief"),
+            createdAt: sql<Date>`${occurredAt.getTime()}`.as("created_at"),
+            createdBy: sql<string | null>`${effectiveAgentId}`.as("created_by"),
+            assignedAgentId: sql<string | null>`(
+              SELECT a.id FROM task_event pilot
+              LEFT JOIN json_each(task.workflow, '$.step_agent_ids') target ON target.key = ${oneOffStepIndex}
+              JOIN agent a ON a.board_id = task.board_id AND a.disabled_at IS NULL
+                AND a.id = coalesce(target.value, pilot.agent_id)
+                AND (target.value IS NULL OR a.source_agent_id IS NULL)
+                AND ${proxyRowValidSql("a", sql`task.board_id`, sql`task.project_id`)}
+              WHERE pilot.task_id = task.id AND pilot.sequence = 1
+            )`.as("assigned_agent_id"),
+            assignedToOwner: sql<boolean>`0`.as("assigned_to_owner"),
+            ownerCompletedAt: sql<Date | null>`NULL`.as("owner_completed_at"),
+            ownerCompletionNote: sql<string | null>`NULL`.as("owner_completion_note"),
+            assignedAt: sql<Date | null>`NULL`.as("assigned_at"),
+            assignmentVersion: sql<number>`0`.as("assignment_version"),
+            duplicateOf: sql<string | null>`NULL`.as("duplicate_of"),
+            duplicateVersion: sql<number>`0`.as("duplicate_version"),
+            requestId: sql<string | null>`NULL`.as("request_id"),
+            intake: sql<boolean>`0`.as("intake"),
+            intakeRoutingReason: sql<string | null>`NULL`.as("intake_routing_reason"),
+            hayateUntil: sql<Date | null>`NULL`.as("hayate_until"),
+            hayateDecision: sql<HayateDecision | null>`NULL`.as("hayate_decision"),
+            quickRequest: sql<boolean>`0`.as("quick_request"),
+            quickProjectLocked: sql<boolean>`0`.as("quick_project_locked"),
+            quickProjectReason: sql<string | null>`NULL`.as("quick_project_reason"),
+            requestUpdatedAt: sql<Date | null>`NULL`.as("request_updated_at"),
+            scheduleId: sql<string | null>`NULL`.as("schedule_id"),
+            revisionAt: sql<Date | null>`NULL`.as("revision_at"),
+            scheduledAt: sql<Date | null>`NULL`.as("scheduled_at"),
+            stepStartAt: sql<Date | null>`${stepStartAt ? stepStartAt.getTime() : null}`.as("step_start_at"),
+            requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
+            assignedUserId: sql<string | null>`NULL`.as("assigned_user_id"),
+            workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
+          })
+          .from(task)
+          .where(
+            and(
+              eq(task.id, stepParent),
+              eq(task.boardId, targetBoardId),
+              isNull(task.scheduleId),
+              isNull(task.cancelledAt),
+              isNotNull(task.workflow),
+              sql`json_extract(${task.workflow}, ${"$.steps[" + oneOffStepIndex + "]"}) IS NOT NULL`,
+            ),
+          ),
+      )
+    : undefined;
+  const assignStep = spawnOneOffStep ?? (stepParent && isScheduledStep
     ? db.update(task).set({
         assignedAgentId: sql`(
           SELECT a.id FROM task p
@@ -2756,7 +3014,7 @@ export async function recordEvent(
         eq(task.boardId, targetBoardId), eq(task.parentId, stepParent),
         eq(task.flowStep, kind === "claim" ? 0 : sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
       ))
-    : undefined;
+    : undefined);
   // When the board owner muted push for this project, prevent the push_question
   // trigger from clobbering an unsent question push from another unmuted project.
   // Verify the mute state and subscription snapshot atomically inside INSERT and
@@ -3073,6 +3331,7 @@ export async function saveRequest(
     "title",
     "description",
     "projectId",
+    "workflow",
     ...planFields,
     ...(id
       ? ["requestVersion", "keepUnclassified"]
@@ -3131,6 +3390,17 @@ export async function saveRequest(
     if (assignedToOwner && attrs.parentId)
       bad("サブタスクは人担当にできません。");
     if (shared && assignedToOwner && !requestedUserId) forbidden();
+    let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
+    if (input.workflow !== undefined) {
+      if (input.workflow !== null) {
+        if (assignedToOwner)
+          bad("人担当のタスクには子タスクの実行順を設定できません。");
+        if (attrs.parentId)
+          bad("サブタスクには子タスクの実行順を設定できません。");
+      }
+      workflowWrite = await resolveTaskWorkflowWrite(db, targetBoardId, input.workflow);
+      attrs.workflow = workflowWrite.workflow;
+    }
     let storedAssignedUserId: string | null = null;
     if (requestedUserId) {
       const resolvedHuman = await resolveAssignableUser(
@@ -3166,12 +3436,22 @@ export async function saveRequest(
     const now = new Date();
     const ownerSentinel = assignedToOwner ? await ensureOwnerAgent(db, targetBoardId) : null;
     const runIntakeRunner = autoAssign && !shared && Boolean(onQuickCreated);
+    const ownerDepGuard = attrs.dependencyIds?.length
+      ? sql`NOT EXISTS (
+          SELECT 1 FROM task dep
+          WHERE dep.board_id = ${targetBoardId}
+            AND dep.id IN (${sql.join(attrs.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+            AND dep.assigned_to_owner = 1
+        )`
+      : undefined;
     const boardIdGuardParts = [
       shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
       storedAssignedUserId
         ? assignableMemberExistsSql(storedAssignedUserId, targetBoardId, attrs.projectId ?? null)
         : undefined,
-    ].filter((clause): clause is ReturnType<typeof projectAccessExistsSql> => Boolean(clause));
+      workflowWrite?.stepGuard,
+      ownerDepGuard,
+    ].filter((clause): clause is SQL => Boolean(clause));
     const guardedBoardId = boardIdGuardParts.length
       ? sql<string>`CASE WHEN ${and(...boardIdGuardParts)} THEN ${targetBoardId} ELSE NULL END`
       : targetBoardId;
@@ -3228,6 +3508,29 @@ export async function saveRequest(
           throw new TaskError(403, "このプロジェクトで担当に指定できるメンバーではありません。");
         }
       }
+      if (workflowWrite?.stepAgentIds.length) {
+        const active = await db
+          .select({ id: agent.id })
+          .from(agent)
+          .where(and(activeAgentsOnBoard(targetBoardId), inArray(agent.id, workflowWrite.stepAgentIds)));
+        if (active.length !== workflowWrite.stepAgentIds.length) {
+          bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+        }
+      }
+      if (attrs.dependencyIds?.length) {
+        const [ownerDep] = await db
+          .select({ id: task.id })
+          .from(task)
+          .where(
+            and(
+              eq(task.boardId, targetBoardId),
+              inArray(task.id, attrs.dependencyIds),
+              eq(task.assignedToOwner, true),
+            ),
+          )
+          .limit(1);
+        if (ownerDep) bad("自分担当のタスクは先行タスクに指定できません。");
+      }
       throw error;
     }
     if (created) {
@@ -3258,13 +3561,47 @@ export async function saveRequest(
       saved.dueOn !== (attrs.dueOn ?? null) ||
       saved.parentId !== (attrs.parentId ?? null) ||
       JSON.stringify(saved.dependencyIds) !==
-        JSON.stringify(attrs.dependencyIds ?? [])
+        JSON.stringify(attrs.dependencyIds ?? []) ||
+      JSON.stringify(saved.workflow ?? null) !== JSON.stringify(attrs.workflow ?? null)
     )
       throw new TaskError(
         409,
         "この依頼はすでに登録されています。タスク一覧で内容を確認してください。",
       );
     return detail(db, actor, saved.id);
+  }
+  const hasWorkflowInput = input.workflow !== undefined;
+  let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
+  if (hasWorkflowInput || ("parentId" in attrs && attrs.parentId !== null)) {
+    const [rawExisting] = await db
+      .select({
+        workflow: task.workflow,
+        parentId: task.parentId,
+        assignedToOwner: task.assignedToOwner,
+        quickRequest: task.quickRequest,
+        scheduleId: task.scheduleId,
+        flowStep: task.flowStep,
+      })
+      .from(task)
+      .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
+      .limit(1);
+    if (!rawExisting) missing();
+    if (hasWorkflowInput) {
+      if (rawExisting.scheduleId !== null || rawExisting.flowStep !== null) forbidden();
+      if (rawExisting.quickRequest && input.workflow !== null)
+        bad("ざっくり依頼には子タスクの実行順を設定できません。");
+      if (input.workflow !== null) {
+        if (rawExisting.assignedToOwner)
+          bad("人担当のタスクには子タスクの実行順を設定できません。");
+        const nextParentId = "parentId" in attrs ? attrs.parentId : rawExisting.parentId;
+        if (nextParentId)
+          bad("サブタスクには子タスクの実行順を設定できません。");
+      }
+      workflowWrite = await resolveTaskWorkflowWrite(db, targetBoardId, input.workflow);
+      attrs.workflow = workflowWrite.workflow;
+    } else if ("parentId" in attrs && attrs.parentId !== null && rawExisting.workflow !== null) {
+      bad("子タスクの実行順が設定されているタスクはサブタスクにできません。");
+    }
   }
   if ("keepUnclassified" in input) {
     if (input.keepUnclassified !== true || ("projectId" in attrs && attrs.projectId !== null)) bad();
@@ -3290,6 +3627,14 @@ export async function saveRequest(
     "projectId" in attrs
       ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
       : null;
+  const updateOwnerDepGuard = attrs.dependencyIds?.length
+    ? sql`NOT EXISTS (
+        SELECT 1 FROM task dep
+        WHERE dep.board_id = ${targetBoardId}
+          AND dep.id IN (${sql.join(attrs.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+          AND dep.assigned_to_owner = 1
+      )`
+    : undefined;
   const [updated] = await db
     .update(task)
     .set({
@@ -3312,7 +3657,15 @@ export async function saveRequest(
         isNull(task.ownerCompletedAt),
         shared ? eq(task.projectId, sharedProjectId!) : undefined,
         shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
-        attrs.parentId ? eq(task.assignedToOwner, false) : undefined,
+        attrs.parentId
+          ? and(eq(task.assignedToOwner, false), !hasWorkflowInput ? isNull(task.workflow) : undefined)
+          : undefined,
+        hasWorkflowInput
+          ? and(isNull(task.scheduleId), isNull(task.flowStep), eq(task.quickRequest, false))
+          : undefined,
+        attrs.workflow ? and(eq(task.assignedToOwner, false), isNull(task.parentId)) : undefined,
+        workflowWrite?.stepGuard,
+        updateOwnerDepGuard,
         sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
       ),
     )
@@ -3323,11 +3676,34 @@ export async function saveRequest(
       if (!fresh) missing();
       if (!canEditProjectTasks(fresh.role)) forbidden();
     }
+    if (workflowWrite?.stepAgentIds.length) {
+      const active = await db
+        .select({ id: agent.id })
+        .from(agent)
+        .where(and(activeAgentsOnBoard(targetBoardId), inArray(agent.id, workflowWrite.stepAgentIds)));
+      if (active.length !== workflowWrite.stepAgentIds.length) {
+        bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+      }
+    }
     const current = await loadAccessibleTask(db, actor, id, existingTaskAccess);
     if (!current) missing();
     if (!current.requestUpdatedAt) forbidden();
     if (current.assignedToOwner && attrs.parentId)
       bad("自分担当のタスクに親タスクは指定できません。");
+    if (attrs.dependencyIds?.length) {
+      const [ownerDep] = await db
+        .select({ id: task.id })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, targetBoardId),
+            inArray(task.id, attrs.dependencyIds),
+            eq(task.assignedToOwner, true),
+          ),
+        )
+        .limit(1);
+      if (ownerDep) bad("自分担当のタスクは先行タスクに指定できません。");
+    }
     throw new TaskError(
       409,
       current.ownerCompletedAt
@@ -3398,13 +3774,37 @@ export async function controlTask(
   if (current.ownerCompletedAt)
     throw new TaskError(409, "自分担当の完了済みタスクは再実行できません。新しく依頼を作成してください。");
   const [rawRetrySource] = await db
-    .select({ flowStep: task.flowStep })
+    .select({ flowStep: task.flowStep, workflow: task.workflow, scheduleId: task.scheduleId })
     .from(task)
     .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
     .limit(1);
   if (rawRetrySource?.flowStep !== null && rawRetrySource?.flowStep !== undefined)
-    throw new TaskError(409, "定期ワークフローの子タスクは直接再実行できません。新しく依頼を作成するか、定期予定から実行してください。");
+    throw new TaskError(409, "ワークフローの子タスクは直接再実行できません。新しく依頼を作成するか、親タスクから実行してください。");
   if (current.retryId) return detail(db, actor, current.retryId);
+  const retryOwnerDepError = () =>
+    new TaskError(409, "自分担当の先行タスクが含まれているため再実行できません。新しく依頼を作成してください。");
+  const retryOwnerDepGuard = current.dependencyIds.length
+    ? sql`NOT EXISTS (
+        SELECT 1 FROM task dep
+        WHERE dep.board_id = ${targetBoardId}
+          AND dep.id IN (${sql.join(current.dependencyIds.map((depId) => sql`${depId}`), sql`, `)})
+          AND dep.assigned_to_owner = 1
+      )`
+    : undefined;
+  if (current.dependencyIds.length) {
+    const [ownerDep] = await db
+      .select({ id: task.id })
+      .from(task)
+      .where(
+        and(
+          eq(task.boardId, targetBoardId),
+          inArray(task.id, current.dependencyIds),
+          eq(task.assignedToOwner, true),
+        ),
+      )
+      .limit(1);
+    if (ownerDep) throw retryOwnerDepError();
+  }
   const parent = current.parentId
     ? (await loadAccessibleTask(db, actor, current.parentId, taskAccess)) ?? missing()
     : null;
@@ -3435,14 +3835,19 @@ export async function controlTask(
     ownerSentinel && retryAssignedUserId
       ? assignableMemberExistsSql(retryAssignedUserId, targetBoardId, current.projectId)
       : undefined;
+  const retryBoardGuardParts = [
+    shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
+    retryOwnerDepGuard,
+  ].filter((clause): clause is ReturnType<typeof projectAccessExistsSql> => Boolean(clause));
+  const retryBoardId = retryBoardGuardParts.length
+    ? sql<string>`CASE WHEN ${and(...retryBoardGuardParts)} THEN ${targetBoardId} ELSE NULL END`
+    : targetBoardId;
   try {
     await db
       .insert(task)
       .values({
         id: next,
-        boardId: shared
-          ? sql<string>`CASE WHEN ${projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit")} THEN ${targetBoardId} ELSE NULL END`
-          : targetBoardId,
+        boardId: retryBoardId,
         requestId: randomUUID(),
         requestUpdatedAt: now,
         createdAt: now,
@@ -3455,6 +3860,10 @@ export async function controlTask(
         dueOn: current.dueOn,
         parentId,
         dependencyIds: current.dependencyIds,
+        workflow:
+          !parentId && !ownerSentinel && !rawRetrySource?.scheduleId
+            ? (rawRetrySource?.workflow ?? null)
+            : null,
         assignedToOwner: retryMemberGuard
           ? sql<boolean>`CASE WHEN ${retryMemberGuard} THEN 1 ELSE 0 END`
           : Boolean(ownerSentinel),
@@ -3472,6 +3881,20 @@ export async function controlTask(
       const fresh = await resolveTaskAccess(db, actor, id);
       if (!fresh) missing();
       if (!canEditProjectTasks(fresh.role)) forbidden();
+    }
+    if (current.dependencyIds.length) {
+      const [ownerDep] = await db
+        .select({ id: task.id })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, targetBoardId),
+            inArray(task.id, current.dependencyIds),
+            eq(task.assignedToOwner, true),
+          ),
+        )
+        .limit(1);
+      if (ownerDep) throw retryOwnerDepError();
     }
     throw error;
   }

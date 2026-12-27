@@ -20,7 +20,7 @@ export default {
     ["schedules", "prior?.assigneeKind === \"owner\"", "false"],
     ["schedules", "if (assigneeKind === \"owner\" && effectiveWorkflow?.steps.length)", "if (false && effectiveWorkflow?.steps.length)"],
     ["schedules", "isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),", "isNull(task.cancelledAt), isNull(task.parentId),"],
-    ["schedules", "assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE ${assignedToOwnerExpr} END`,", "assignedToOwner: sql`${assignedToOwnerExpr}`,"],
+    ["schedules", "assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE excluded.assigned_to_owner END`,", "assignedToOwner: sql`excluded.assigned_to_owner`,"],
     ["schedules", "isNull(task.ownerCompletedAt),\n          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,", "sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,"],
   ],
 };

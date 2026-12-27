@@ -472,6 +472,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & [data-add-step], & li::before { color:var(--accent); background:var(--header-shortcut-active); }
       & li::after { border-color:var(--field-edge); }
       & .step-handle { color:var(--soft); }
+      & li > button:last-child { color:var(--danger); }
       & .step-dragging { background:var(--header-shortcut-tint); outline-color:var(--accent); }
     }
     & .plan-weekdays {
@@ -517,9 +518,14 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #w02 {
       --line:var(--edge);
       & .w-context .w-task-code { background:#10213ddd; color:var(--soft); }
-      & :is(.w-info,.w-feed,.detail-action-card,.task-actions,.detail-utility,.work-card) {
+      & :is(.w-info,.w-feed,.detail-action-card,.task-actions,.detail-utility,.work-card,.detail-workflow) {
         background:var(--surface); border-color:var(--edge); color:var(--bright);
       }
+      & .detail-workflow-num { background:#203f66; color:#b5deff; }
+      & .detail-workflow-step.is-unspawned .detail-workflow-num,
+      & .detail-workflow-state { background:#1b3152; color:var(--soft); }
+      & .detail-workflow-state.is-cancelled { background:#4c212c; color:#ffb4be; }
+      & .detail-workflow-step:not(:last-child)::after { background:#466790; }
       & :is(.w-caption,.w-heading,.w-author,.empty,.awaiting) { color:var(--bright); }
       & :is(.w-empty,.wait-hint,.w-heading small,.w-author time,dt,.detail-utility-muted,
             .detail-utility-quiet,.work-card p,.detail-utility-list small) { color:var(--soft); }

@@ -67,7 +67,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE", "PREF_UPDATED_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE", "STEP_PERMISSION_UPGRADE", "LIVE_QUOTA_UPGRADE", "STEP_START_UPGRADE", "PREF_UPDATED_UPGRADE", "TASK_WORKFLOW_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1286,6 +1286,78 @@ test("D1 0080 は既存タスクの step_start_at を NULL に保ち、工程の
   await assert.rejects(recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart - 1)), { status: 409 });
   const claimed = await recordEvent(store, ai, step2.id, "claim", {}, undefined, new Date(expectedStart));
   assert.equal(claimed.status, "in_progress");
+});
+
+test("D1 0083 は既存タスクの workflow を NULL に保ち、JSON CHECK 制約と単発ワークフロー工程の一括生成を適用する", async () => {
+  const binding = await mf.getD1Database("TASK_WORKFLOW_UPGRADE");
+  await migrate(binding, 0, 82);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','task-wf@example.test',0,0)");
+  await exec("INSERT INTO board(id,owner_id,created_at) VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','実行AI',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('b2','b','レビューAI',0)");
+  await exec("INSERT INTO task(id,board_id,title,description,created_at,created_by,assigned_agent_id) VALUES ('existing','b','既存','',1,'a','a')");
+  await migrate(binding, 83, Infinity);
+  assert.equal(await binding.prepare("SELECT workflow FROM task WHERE id='existing'").first("workflow"), null);
+
+  // Additive CHECK constraint rejects non-JSON workflow values at D1 level
+  await assert.rejects(
+    exec(`INSERT INTO task(id,board_id,title,description,created_at,created_by,workflow)
+      VALUES ('bad-json','b','不正JSON','',2,'a','{not-json')`),
+    /CHECK constraint failed/,
+  );
+
+  // Valid one-off workflow parent spawns step 0 atomically on claim and step 1 atomically on step 0 complete
+  const store = createAppDatabase(binding);
+  const aiA = { boardId: "b", agentId: "a" };
+  const aiB = { boardId: "b", agentId: "b2" };
+  const owner = { boardId: "b", userId: "u" };
+  const created = await saveRequest(store, owner, {
+    requestId: "11111111-1111-4111-8111-111111111111",
+    title: "単発フロー親",
+    description: "共通手順",
+    assignedAgentId: "a",
+    workflow: {
+      steps: ["準備", "翌朝レビュー"],
+      step_agent_ids: [null, "b2"],
+      step_starts: [null, { day_offset: 1, hour: 9, minute: 0 }],
+    },
+  });
+
+  const claimedAt = new Date("2027-05-01T19:00:00+09:00");
+  await recordEvent(store, aiA, created.id, "claim", {}, undefined, claimedAt);
+
+  // Post-claim workflow mutation is rejected (409)
+  await assert.rejects(
+    saveRequest(store, owner, { requestVersion: created.requestUpdatedAt!.getTime(), workflow: null }, created.id),
+    { status: 409 },
+  );
+
+  const step0 = (await binding
+    .prepare("SELECT id, title, flow_step, assigned_agent_id, step_start_at FROM task WHERE parent_id = ? AND flow_step = 0")
+    .bind(created.id)
+    .first<{ id: string; title: string; flow_step: number; assigned_agent_id: string | null; step_start_at: number | null }>())!;
+  assert.equal(step0.title, "準備");
+  assert.equal(step0.assigned_agent_id, "a");
+  assert.equal(step0.step_start_at, null);
+
+  await recordEvent(store, aiA, step0.id, "claim", {}, undefined, new Date("2027-05-01T19:10:00+09:00"));
+  await recordEvent(store, aiA, step0.id, "complete", { version: 1, message: "準備完了" }, undefined, new Date("2027-05-01T19:20:00+09:00"));
+
+  const step1 = (await binding
+    .prepare("SELECT id, title, flow_step, assigned_agent_id, step_start_at FROM task WHERE parent_id = ? AND flow_step = 1")
+    .bind(created.id)
+    .first<{ id: string; title: string; flow_step: number; assigned_agent_id: string | null; step_start_at: number | null }>())!;
+  assert.equal(step1.title, "翌朝レビュー");
+  assert.equal(step1.assigned_agent_id, "b2");
+  assert.equal(step1.step_start_at, Date.parse("2027-05-02T09:00:00+09:00"));
+
+  await assert.rejects(
+    recordEvent(store, aiB, step1.id, "claim", {}, undefined, new Date("2027-05-02T08:59:59+09:00")),
+    { status: 409 },
+  );
+  const step1Claimed = await recordEvent(store, aiB, step1.id, "claim", {}, undefined, new Date("2027-05-02T09:00:00+09:00"));
+  assert.equal(step1Claimed.status, "in_progress");
 });
 
 test("D1 の既存エージェントには権限を付与せず、同じボードの許可後だけ保存する", async () => {

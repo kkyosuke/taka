@@ -12,6 +12,7 @@ import {
   weekdaysToMask,
   type ScheduleChange,
   type ScheduleWorkflow,
+  type TaskWorkflow,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, type TaskDatabase } from "../db/queries.ts";
@@ -373,9 +374,9 @@ export function summarizeScheduleRows(
     );
 }
 
-function sameStepDelegations(
-  prev: ScheduleWorkflow,
-  next: ScheduleWorkflow,
+export function sameStepDelegations(
+  prev: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
+  next: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
 ): boolean {
   if (prev.steps.length !== next.steps.length) return false;
   for (let i = 0; i < prev.steps.length; i++) {
@@ -385,7 +386,7 @@ function sameStepDelegations(
   return true;
 }
 
-function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
+export function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
   return db.select({ id: agent.id }).from(agent).where(and(
     activeAgentOnBoard(boardId, agentId), eq(agent.assignScheduleSteps, true),
   ));
@@ -620,6 +621,7 @@ function children(
             stepStartAt: sql<Date | null>`NULL`.as("step_start_at"),
             requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
             assignedUserId: assignedUserExpr.as("assigned_user_id"),
+            workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
           })
           .from(board)
           .where(
@@ -642,9 +644,9 @@ function children(
           title: r.title,
           description: r.description,
           structuredBrief: r.structuredBrief,
-          assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE ${assignedToOwnerExpr} END`,
-          assignedAgentId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedAgentId} ELSE ${assignedAgentExpr} END`,
-          assignedUserId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedUserId} ELSE ${assignedUserExpr} END`,
+          assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE excluded.assigned_to_owner END`,
+          assignedAgentId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedAgentId} ELSE excluded.assigned_agent_id END`,
+          assignedUserId: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedUserId} ELSE excluded.assigned_user_id END`,
         },
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
@@ -900,16 +902,6 @@ export async function saveSchedule(
       stepGuard = sql`(SELECT count(*) FROM (${eligible})) = ${ids.length}`;
       if (active.length !== ids.length) bad("子タスクの担当には同じボードの有効なAIを指定してください。");
     }
-    const prerequisites = [...new Set(input.workflow.depends_on)];
-    if (prerequisites.length) {
-      const found = await db.select({ id: task.id }).from(task).where(and(
-        inArray(task.id, prerequisites), eq(task.boardId, boardId), isNull(task.scheduleId),
-        isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),
-        effectiveSharedScope ? eq(task.projectId, effectiveSharedScope.projectId) : undefined,
-      ));
-      if (found.length !== prerequisites.length)
-        bad("同じボードの中止されていない通常の親タスクを指定してください。");
-    }
   }
   if (sharedAgentAccess && !edit) {
     const ensured = await ensureProxyAgent(
@@ -949,6 +941,20 @@ export async function saveSchedule(
     ...timing,
   };
   const resuming = Boolean(edit && !prior!.enabled && revision.enabled);
+  const prerequisites = [...new Set(effectiveWorkflow?.depends_on ?? [])];
+  const prerequisiteError = () =>
+    bad("同じボードの中止されていない通常の親タスクを指定してください。");
+  let prerequisiteGuard: SQL | undefined;
+  if (prerequisites.length && (input.workflow || resuming)) {
+    const eligiblePrerequisites = db.select({ id: task.id }).from(task).where(and(
+      inArray(task.id, prerequisites), eq(task.boardId, boardId), isNull(task.scheduleId),
+      isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),
+      effectiveSharedScope ? eq(task.projectId, effectiveSharedScope.projectId) : undefined,
+    ));
+    const found = await eligiblePrerequisites;
+    if (found.length !== prerequisites.length) prerequisiteError();
+    prerequisiteGuard = sql`(SELECT count(*) FROM (${eligiblePrerequisites})) = ${prerequisites.length}`;
+  }
   const serialBlockSql =
     edit &&
     revision.enabled &&
@@ -960,8 +966,10 @@ export async function saveSchedule(
           WHERE t.board_id = ${boardId}
             AND t.schedule_id = ${id}
             AND t.cancelled_at IS NULL
-            AND t.owner_completed_at IS NOT NULL
-            AND t.scheduled_at < ${now.getTime()}
+            AND (
+              (t.scheduled_at < ${now.getTime()} AND (t.owner_completed_at IS NOT NULL OR t.assigned_to_owner = 1))
+              OR (t.scheduled_at >= ${now.getTime()} AND t.assigned_to_owner = 1 AND t.assignment_version > 0 AND t.owner_completed_at IS NULL)
+            )
             AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
             AND t.revision_at = (
               SELECT r.effective_at
@@ -1031,38 +1039,51 @@ export async function saveSchedule(
     const bounds = jstMonthBounds(row.scheduledAt);
     revivableMonths.set(bounds.month, { startMs: bounds.startMs, endMs: bounds.endMs });
   }
-  const resumeQuotaGuards = [...revivableMonths.values()].map(({ startMs, endMs }) => {
-    const limitSql = boardPlanLimitSql(boardId, "monthlyScheduledTasksLimit");
-    const countSql = monthlyScheduledTaskCountSql(boardId, startMs, endMs);
-    const revivableInMonthSql = sql`(
-      SELECT count(*)
-      FROM task t
-      WHERE t.board_id = ${boardId}
-        AND t.schedule_id = ${id}
-        AND t.cancelled_at IS NULL
-        AND t.owner_completed_at IS NULL
-        AND t.scheduled_at >= ${startMs}
-        AND t.scheduled_at < ${Math.min(endMs, now.getTime())}
-        AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
-        AND t.revision_at = (
-          SELECT r.effective_at
-          FROM schedule_revision r
-          WHERE r.schedule_id = t.schedule_id
-            AND r.effective_at <= t.scheduled_at
-          ORDER BY r.effective_at DESC
-          LIMIT 1
-        )
-        AND EXISTS (
+  const revivableMonthWindows = [...revivableMonths.values()].map(({ startMs, endMs }) => ({
+    startMs,
+    endMs,
+    revivableEndMs: Math.min(endMs, now.getTime()),
+  }));
+  const resumeQuotaGuard = revivableMonthWindows.length
+    ? (() => {
+        const limitSql = boardPlanLimitSql(boardId, "monthlyScheduledTasksLimit");
+        const monthStartSql = sql`CAST(json_extract(m.value, '$.startMs') AS INTEGER)`;
+        const monthEndSql = sql`CAST(json_extract(m.value, '$.endMs') AS INTEGER)`;
+        const revivableEndSql = sql`CAST(json_extract(m.value, '$.revivableEndMs') AS INTEGER)`;
+        const countSql = monthlyScheduledTaskCountSql(boardId, monthStartSql, monthEndSql);
+        const revivableInMonthSql = sql`(
+          SELECT count(*)
+          FROM task t
+          WHERE t.board_id = ${boardId}
+            AND t.schedule_id = ${id}
+            AND t.cancelled_at IS NULL
+            AND t.owner_completed_at IS NULL
+            AND t.scheduled_at >= ${monthStartSql}
+            AND t.scheduled_at < ${revivableEndSql}
+            AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+            AND t.revision_at = (
+              SELECT r.effective_at
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at <= t.scheduled_at
+              ORDER BY r.effective_at DESC
+              LIMIT 1
+            )
+            AND EXISTS (
+              SELECT 1
+              FROM schedule_revision r
+              WHERE r.schedule_id = t.schedule_id
+                AND r.effective_at = t.revision_at
+                AND r.enabled = 1
+            )
+        )`;
+        return sql`(${limitSql} IS NULL OR NOT EXISTS (
           SELECT 1
-          FROM schedule_revision r
-          WHERE r.schedule_id = t.schedule_id
-            AND r.effective_at = t.revision_at
-            AND r.enabled = 1
-        )
-    )`;
-    return sql`(${limitSql} IS NULL OR ${countSql} + ${revivableInMonthSql} <= ${limitSql})`;
-  });
-  const resumeQuotaGuard = resumeQuotaGuards.length ? and(...resumeQuotaGuards) : undefined;
+          FROM json_each(${JSON.stringify(revivableMonthWindows)}) AS m
+          WHERE ${countSql} + ${revivableInMonthSql} > ${limitSql}
+        ))`;
+      })()
+    : undefined;
   const resumeQuotaError = () =>
     new TaskError(
       429,
@@ -1108,6 +1129,7 @@ export async function saveSchedule(
     assigneeGuard,
     delegationGuard,
     stepGuard,
+    prerequisiteGuard,
     serialGuard,
     resumeQuotaGuard,
   );
@@ -1178,6 +1200,14 @@ export async function saveSchedule(
       if (assigneeGuard && assigneeUserId) {
         const assignable = await resolveAssignableUser(db, boardId, projectId, assigneeUserId);
         if (!assignable) forbidden();
+      }
+      if (prerequisiteGuard) {
+        const [prereqsOk] = await db
+          .select({ ok: sql<number>`1` })
+          .from(board)
+          .where(and(eq(board.id, boardId), prerequisiteGuard))
+          .limit(1);
+        if (!prereqsOk) prerequisiteError();
       }
       if (serialBlockSql) {
         const [blocked] = await db

@@ -72,8 +72,8 @@ const cases = [
   ["定期", "（scheduledAt / stepStartAt）", "（scheduledAt）"],
   ["定期", "step_starts：親の予定時刻以降かつ前工程以降", "時刻のみ"],
   ["定期", "workflow.step_starts に steps と同じ長さの配列", "workflow のみ"],
-  ["定期", "workflow（steps・step_agent_ids・step_starts）", "詳細情報"],
-  ["定期", "steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です", "更新には権限が必要です"],
+  ["定期", "定期予定と次回の予定日時、workflow（steps・step_agent_ids・step_starts）を取得します。", "定期予定と次回の予定日時、詳細情報を取得します。"],
+  ["定期", "（steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です。別AIへの割り当て", "（更新には権限が必要です。別AIへの割り当て"],
   ["定期", "step_starts のみ変更する場合は steps と step_agent_ids を変えずに指定してください", "workflow を省略してください"],
   ["定期", "tasks.scheduleStepCandidates?.()", "undefined"],
   ["定期", "status === 403", "false"],
@@ -141,6 +141,14 @@ const cases = [
   ["プロトコル・入力検証", '.refine((s) => !s.includes("\\0"), "工程名に無効な文字が含まれています。")', "", "schedules.ts"],
   ["プロトコル・入力検証", "!hasUnsafeUrlChar(v)", "true"],
   ["プロトコル・入力検証", "!u.username &&\n                !u.password &&", ""],
+  ["単発ワークフロー", '.min(1, "子タスクの工程を1件以上指定してください。")', ".min(0)", "schedules.ts"],
+  ["単発ワークフロー", "const err = validateStepStarts(w.step_starts);\n    if (err) ctx.addIssue({ code: \"custom\", path: [\"step_starts\"], message: err });\n  });\nexport const scheduleFieldsSchema", "void w;\n  });\nexport const scheduleFieldsSchema", "schedules.ts"],
+  ["単発ワークフロー", "...(workflow !== undefined ? { workflow } : {}),", ""],
+  ["単発ワークフロー", "if (workflow !== undefined) change.workflow = workflow;", ""],
+  ["単発ワークフロー", "workflow.step_starts（前工程以降）", "入力"],
+  ["単発ワークフロー", "workflow.step_agent_ids で他 AI を指定・変更・解除するには、MCP接続設定で「子タスクの担当変更を許可」が必要です。", ""],
+  ["単発ワークフロー", "親・先行タスク・workflow（子タスクの実行順、null で解除）の変更は未着手のみ。steps と step_agent_ids を変えずに step_starts のみ変更する場合は担当変更権限は不要です。", "親・先行タスクの変更は未着手のみ。"],
+  ["単発ワークフロー", "単発タスクでも create_task / update_task の workflow（steps・step_agent_ids・step_starts）を指定すると", ""],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

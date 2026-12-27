@@ -139,9 +139,9 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 
 ## 計画と進捗
 
-人と AI の登録・編集には `priority`（`urgent` / `high` / `normal` / `low`）、`dueOn`（日本時間 YYYY-MM-DD）、`parentId`、`dependencyIds`（ID の配列）を追加できる。親と期限の解除は null、先行タスクの解除は空配列。変更権限は既存の依頼と同じで、着手後は親・先行タスクを変更できない。無効なリンクや循環は 400。
+人と AI の登録・編集には `priority`（`urgent` / `high` / `normal` / `low`）、`dueOn`（日本時間 YYYY-MM-DD）、`parentId`、`dependencyIds`（ID の配列）、`workflow`（単発タスクの子タスク実行順 `{ steps, step_agent_ids?, step_starts? }`、`null` で解除）を追加できる。親と期限の解除は null、先行タスクの解除は空配列。変更権限は既存の依頼と同じで、着手後は親・先行タスク・`workflow` を変更できない。無効なリンクや循環、人担当・サブタスク・ざっくり依頼への `workflow` 設定、前工程より前の `step_starts` は 400。`workflow` を持つ未着手タスクを人担当へ変更する操作は 409。
 
-一覧・詳細には `childIds`、`blockedBy`、`overdue`、`stalled`、`cancelledAt`、`retryOf`、`retryId`、`stepStartAt`、`flowStep`、`runWorkflow` を含む。再実行は元の内容・タグ・優先度・期限・先行タスクを持ち、親が終了済みなら独立したタスクになる。定期予定そのものと既存の子タスクは複製しない。中止は完了とみなさないため、先行タスクを中止した場合は後続の依頼を編集し、先行タスクを差し替える。後続も中止して再実行した場合は元の依存関係が残るため、新しい依頼から差し替えられる。
+一覧・詳細には `childIds`、`blockedBy`、`overdue`、`stalled`、`cancelledAt`、`retryOf`、`retryId`、`stepStartAt`、`workflow`、`flowStep`、`runWorkflow` を含む。単発タスクの `workflow` が設定された親タスクを AI が引き受けると 1 つ目の子タスクが自動作成され、各工程の完了時に次の子タスクが順番に作成される。`step_starts` の相対日数は親タスクの着手日（日本時間）を基準に `stepStartAt` を算出する。再実行は元の内容・タグ・優先度・期限・先行タスク（および単発ワークフロー親の `workflow`）を持ち、親が終了済みなら独立したタスクになる。定期予定そのものと既存の子タスクは複製せず、ワークフロー子タスク（`flowStep` 付き）の直接再実行は 409 とする。中止は完了とみなさないため、先行タスクを中止した場合は後続の依頼を編集し、先行タスクを差し替える。後続も中止して再実行した場合は元の依存関係が残るため、新しい依頼から差し替えられる。
 
 `GET /board` の AI ごとの `lastSeenAt` は API キーと OAuth の最終通信のうち新しい方。`recentlyActive` は有効な接続と直近5分の通信を表す。停滞は進行中の報告予定（既定1時間）を基準に読み出し時に判定し、アプリ内で案内する。
 

@@ -263,7 +263,7 @@ export async function createBoardCheckout(
       throw error;
     }
 
-    const [saved] = await db
+    const [inserted] = await db
       .insert(boardBilling)
       .select(
         db
@@ -298,21 +298,60 @@ export async function createBoardCheckout(
             ),
           ),
       )
-      .onConflictDoUpdate({
-        target: boardBilling.boardId,
-        set: {
-          stripeCustomerId: sql`coalesce(${boardBilling.stripeCustomerId}, ${customerId})`,
-          updatedAt: now,
-        },
-      })
+      .onConflictDoNothing({ target: boardBilling.boardId })
       .returning({
         paidOffer: boardBilling.paidOffer,
         stripeCustomerId: boardBilling.stripeCustomerId,
         stripeSubscriptionId: boardBilling.stripeSubscriptionId,
         subscriptionStatus: boardBilling.subscriptionStatus,
       });
+    let saved = inserted;
+    if (!saved) {
+      const [ownerOk] = await db
+        .select({ id: board.id })
+        .from(board)
+        .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+        .where(
+          and(
+            eq(board.id, actor.boardId),
+            eq(board.ownerId, actor.userId),
+            isNull(userRestriction.userId),
+          ),
+        )
+        .limit(1);
+      if (!ownerOk) forbidden();
+      const [filled] = await db
+        .update(boardBilling)
+        .set({ stripeCustomerId: customerId, updatedAt: now })
+        .where(
+          and(
+            eq(boardBilling.boardId, actor.boardId),
+            isNull(boardBilling.stripeCustomerId),
+          ),
+        )
+        .returning({
+          paidOffer: boardBilling.paidOffer,
+          stripeCustomerId: boardBilling.stripeCustomerId,
+          stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+          subscriptionStatus: boardBilling.subscriptionStatus,
+        });
+      saved =
+        filled ??
+        (
+          await db
+            .select({
+              paidOffer: boardBilling.paidOffer,
+              stripeCustomerId: boardBilling.stripeCustomerId,
+              stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+              subscriptionStatus: boardBilling.subscriptionStatus,
+            })
+            .from(boardBilling)
+            .where(eq(boardBilling.boardId, actor.boardId))
+            .limit(1)
+        )[0];
+    }
     if (!saved?.stripeCustomerId) forbidden();
-    const conflictRecovered = saved.stripeCustomerId !== customerId;
+    const conflictRecovered = !inserted;
     customerId = saved.stripeCustomerId;
     if (conflictRecovered) {
       existing = saved;
@@ -776,6 +815,8 @@ type ReconcileBillingRow = Readonly<{
   subscriptionStatus: StripeSubscriptionStatus | null;
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
+  lastEventCreated: number;
+  updatedAt: Date;
 }>;
 
 async function reconcileBoardWithStripe(
@@ -830,6 +871,33 @@ async function reconcileBoardWithStripe(
     row.stripeSubscriptionId,
   );
   const currentPlan = await getBoardPlan(db, row.boardId);
+  const rowUnchanged = and(
+    eq(boardBilling.boardId, row.boardId),
+    eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
+    eq(boardBilling.updatedAt, row.updatedAt),
+    eq(boardBilling.lastEventCreated, row.lastEventCreated),
+  );
+  const conditionalBoardPlanUpsert = (planId: PlanId) => {
+    const cols = boardPlanWriteColumns(planId);
+    return db
+      .insert(boardPlan)
+      .select(
+        db
+          .select({
+            boardId: boardBilling.boardId,
+            planId: sql<typeof cols.planId>`${cols.planId}`.as("plan_id"),
+            tier: sql<typeof cols.tier>`${cols.tier}`.as("tier"),
+            planTier: sql<typeof cols.planTier>`${cols.planTier}`.as("plan_tier"),
+            updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+          })
+          .from(boardBilling)
+          .where(and(eq(boardBilling.boardId, row.boardId), sql`changes() = 1`)),
+      )
+      .onConflictDoUpdate({
+        target: boardPlan.boardId,
+        set: { ...cols, updatedAt: now },
+      });
+  };
 
   if (!authoritative) {
     if (!row.stripeSubscriptionId) {
@@ -837,12 +905,7 @@ async function reconcileBoardWithStripe(
       await db
         .update(boardBilling)
         .set({ updatedAt: now })
-        .where(
-          and(
-            eq(boardBilling.boardId, row.boardId),
-            eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
-          ),
-        );
+        .where(rowUnchanged);
       return {
         changed: false,
         planId: currentPlan.id,
@@ -854,7 +917,7 @@ async function reconcileBoardWithStripe(
       row.subscriptionStatus !== "canceled" ||
       Boolean(row.cancelAtPeriodEnd) ||
       currentPlan.id !== "free";
-    await db.batch([
+    const [[applied]] = await db.batch([
       db
         .update(boardBilling)
         .set({
@@ -862,24 +925,17 @@ async function reconcileBoardWithStripe(
           cancelAtPeriodEnd: false,
           updatedAt: now,
         })
-        .where(
-          and(
-            eq(boardBilling.boardId, row.boardId),
-            eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
-          ),
-        ),
-      db
-        .insert(boardPlan)
-        .values({
-          boardId: row.boardId,
-          ...boardPlanWriteColumns("free"),
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: boardPlan.boardId,
-          set: { ...boardPlanWriteColumns("free"), updatedAt: now },
-        }),
+        .where(rowUnchanged)
+        .returning({ boardId: boardBilling.boardId }),
+      conditionalBoardPlanUpsert("free"),
     ]);
+    if (!applied) {
+      return {
+        changed: false,
+        planId: currentPlan.id,
+        status: row.subscriptionStatus,
+      };
+    }
     return { changed, planId: "free", status: "canceled" };
   }
 
@@ -890,7 +946,14 @@ async function reconcileBoardWithStripe(
   let effectiveStatus = authoritative.status;
   let effectiveCancelAtPeriodEnd = authoritative.cancelAtPeriodEnd;
   if (row.ownerWithdrawn && isActiveStripeSubscription(effectiveStatus)) {
-    await cancelSubscription(config, authoritative.id, fetchImpl);
+    const activeSubs = subs.filter(
+      (s) =>
+        s.customer === row.stripeCustomerId &&
+        isActiveStripeSubscription(s.status),
+    );
+    for (const activeSub of activeSubs) {
+      await cancelSubscription(config, activeSub.id, fetchImpl);
+    }
     effectiveStatus = "canceled";
     effectiveCancelAtPeriodEnd = false;
   }
@@ -903,7 +966,6 @@ async function reconcileBoardWithStripe(
         authoritative.priceId,
         currentPlan.id,
       );
-  const planCols = boardPlanWriteColumns(nextPlanId);
   const nextPeriodEndMs = authoritative.currentPeriodEndMs;
   const periodEndDate =
     nextPeriodEndMs !== null ? new Date(nextPeriodEndMs) : null;
@@ -928,17 +990,12 @@ async function reconcileBoardWithStripe(
     await db
       .update(boardBilling)
       .set({ ...offer, updatedAt: now })
-      .where(
-        and(
-          eq(boardBilling.boardId, row.boardId),
-          eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
-        ),
-      );
+      .where(rowUnchanged);
     return { changed: false, planId: nextPlanId, status: effectiveStatus };
   }
 
   // Keep last_event_created unchanged so subsequent Stripe webhooks continue applying cleanly.
-  await db.batch([
+  const [[applied]] = await db.batch([
     db
       .update(boardBilling)
       .set({
@@ -950,31 +1007,17 @@ async function reconcileBoardWithStripe(
         cancelAtPeriodEnd: effectiveCancelAtPeriodEnd,
         updatedAt: now,
       })
-      .where(
-        and(
-          eq(boardBilling.boardId, row.boardId),
-          eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
-        ),
-      ),
-    db
-      .insert(boardPlan)
-      .values({
-        boardId: row.boardId,
-        planId: planCols.planId,
-        tier: planCols.tier,
-        planTier: planCols.planTier,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: boardPlan.boardId,
-        set: {
-          planId: planCols.planId,
-          tier: planCols.tier,
-          planTier: planCols.planTier,
-          updatedAt: now,
-        },
-      }),
+      .where(rowUnchanged)
+      .returning({ boardId: boardBilling.boardId }),
+    conditionalBoardPlanUpsert(nextPlanId),
   ]);
+  if (!applied) {
+    return {
+      changed: false,
+      planId: currentPlan.id,
+      status: row.subscriptionStatus,
+    };
+  }
 
   return { changed: true, planId: nextPlanId, status: effectiveStatus };
 }
@@ -1012,6 +1055,8 @@ export async function syncBoardBilling(
       subscriptionStatus: boardBilling.subscriptionStatus,
       currentPeriodEnd: boardBilling.currentPeriodEnd,
       cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+      lastEventCreated: boardBilling.lastEventCreated,
+      updatedAt: boardBilling.updatedAt,
     })
     .from(boardBilling)
     .where(eq(boardBilling.boardId, actor.boardId));
@@ -1032,6 +1077,8 @@ export async function syncBoardBilling(
           subscriptionStatus: row.subscriptionStatus,
           currentPeriodEnd: row.currentPeriodEnd,
           cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
+          lastEventCreated: row.lastEventCreated,
+          updatedAt: row.updatedAt,
         },
         now,
         fetchImpl,
@@ -1142,6 +1189,8 @@ export async function reconcileBillingSubscriptions(
         subscriptionStatus: boardBilling.subscriptionStatus,
         currentPeriodEnd: boardBilling.currentPeriodEnd,
         cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+        lastEventCreated: boardBilling.lastEventCreated,
+        updatedAt: boardBilling.updatedAt,
       })
       .from(boardBilling)
       .innerJoin(board, eq(board.id, boardBilling.boardId))
@@ -1178,6 +1227,8 @@ export async function reconcileBillingSubscriptions(
           subscriptionStatus: row.subscriptionStatus,
           currentPeriodEnd: row.currentPeriodEnd,
           cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
+          lastEventCreated: row.lastEventCreated,
+          updatedAt: row.updatedAt,
         },
         now,
         fetchImpl,
@@ -1483,39 +1534,72 @@ export async function processStripeWebhook(
       ? new Date(subscription.currentPeriodEndMs)
       : null;
 
+  const isInitialIncomplete =
+    effectiveStatus === "incomplete" || effectiveStatus === "incomplete_expired";
+  const currentNotActive = or(
+    isNull(boardBilling.subscriptionStatus),
+    sql`${boardBilling.subscriptionStatus} NOT IN (${sql.join(activeStripeStatuses.map((s) => sql`${s}`), sql`, `)})`,
+  );
   const notSuperseded = isActiveStripeSubscription(effectiveStatus)
     ? sql`1 = 1`
-    : or(
-        isNull(boardBilling.stripeSubscriptionId),
-        eq(boardBilling.stripeSubscriptionId, subscription.id),
-        isNull(boardBilling.subscriptionStatus),
-        sql`${boardBilling.subscriptionStatus} NOT IN (${sql.join(activeStripeStatuses.map((s) => sql`${s}`), sql`, `)})`,
-      );
+    : isInitialIncomplete
+      ? currentNotActive
+      : or(
+          isNull(boardBilling.stripeSubscriptionId),
+          eq(boardBilling.stripeSubscriptionId, subscription.id),
+          currentNotActive,
+        );
+  const offer = offerColumns(resolved.config, subscription);
 
-  await db.batch([
+  const [[recorded]] = await db.batch([
     db
       .insert(stripeWebhookEvent)
       .values({ eventId, eventType, receivedAt: now })
-      .onConflictDoNothing(),
+      .onConflictDoNothing()
+      .returning({ eventId: stripeWebhookEvent.eventId }),
     db
       .insert(boardBilling)
-      .values({
-        boardId: target.boardId,
-        stripeCustomerId: subscription.customer,
-        ...offerColumns(resolved.config, subscription),
-        stripeSubscriptionId: subscription.id,
-        stripePriceId: subscription.priceId,
-        subscriptionStatus: effectiveStatus,
-        currentPeriodEnd: periodEndDate,
-        cancelAtPeriodEnd: effectiveCancelAtPeriodEnd,
-        lastEventCreated: eventCreated,
-        updatedAt: now,
-      })
+      .select(
+        db
+          .select({
+            boardId: board.id,
+            stripeCustomerId: sql<string | null>`${subscription.customer}`.as(
+              "stripe_customer_id",
+            ),
+            stripeSubscriptionId: sql<string | null>`${subscription.id}`.as(
+              "stripe_subscription_id",
+            ),
+            stripePriceId: sql<string | null>`${subscription.priceId}`.as(
+              "stripe_price_id",
+            ),
+            subscriptionStatus: sql<StripeSubscriptionStatus | null>`${effectiveStatus}`.as(
+              "subscription_status",
+            ),
+            currentPeriodEnd: sql<Date | null>`${periodEndDate ? periodEndDate.getTime() : null}`.as(
+              "current_period_end",
+            ),
+            cancelAtPeriodEnd: sql<boolean>`${effectiveCancelAtPeriodEnd ? 1 : 0}`.as(
+              "cancel_at_period_end",
+            ),
+            paidOffer: sql<typeof boardBilling.$inferInsert.paidOffer>`${offer.paidOffer ?? null}`.as(
+              "paid_offer",
+            ),
+            introEndsAt: sql<Date | null>`${offer.introEndsAt ? offer.introEndsAt.getTime() : null}`.as(
+              "intro_ends_at",
+            ),
+            introNoticeSentAt: sql<Date | null>`NULL`.as("intro_notice_sent_at"),
+            introNoticeRetryAt: sql<Date | null>`NULL`.as("intro_notice_retry_at"),
+            lastEventCreated: sql<number>`${eventCreated}`.as("last_event_created"),
+            updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+          })
+          .from(board)
+          .where(and(eq(board.id, target.boardId), sql`changes() = 1`)),
+      )
       .onConflictDoUpdate({
         target: boardBilling.boardId,
         set: {
           stripeCustomerId: subscription.customer,
-          ...offerColumns(resolved.config, subscription),
+          ...offer,
           stripeSubscriptionId: subscription.id,
           stripePriceId: subscription.priceId,
           subscriptionStatus: effectiveStatus,
@@ -1543,6 +1627,7 @@ export async function processStripeWebhook(
               eq(boardBilling.boardId, target.boardId),
               eq(boardBilling.stripeSubscriptionId, subscription.id),
               lte(boardBilling.lastEventCreated, eventCreated),
+              sql`changes() = 1`,
             ),
           ),
       )
@@ -1556,6 +1641,9 @@ export async function processStripeWebhook(
         },
       }),
   ]);
+  if (!recorded) {
+    return { received: true, duplicate: true };
+  }
 
   return {
     received: true,

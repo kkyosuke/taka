@@ -942,7 +942,22 @@
         : typeof location === "undefined" ||
           location.hash === "#schedules" ||
           location.hash.startsWith("#schedules/");
+    if (shouldLoad) activeOnSchedules = true;
     if (viewMode === "calendar" && shouldLoad) void ensureMonthLoaded(selectedDate.slice(0, 7));
+  }
+
+  let activeOnSchedules = false;
+  function enterSchedules() {
+    activeOnSchedules = true;
+    mount({ load: false });
+    if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+  }
+  function onRoute(page) {
+    if (page === "schedules") {
+      if (!activeOnSchedules) enterSchedules();
+    } else {
+      activeOnSchedules = false;
+    }
   }
 
   const api = {
@@ -959,6 +974,7 @@
     shiftDateByZoom,
     statusLabel,
     mount,
+    onRoute,
     refresh: () => {
       if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
     },
@@ -971,8 +987,9 @@
       mount();
       window.addEventListener("hashchange", () => {
         if (location.hash === "#schedules") {
-          mount({ load: false });
-          if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+          if (!activeOnSchedules) enterSchedules();
+        } else {
+          activeOnSchedules = false;
         }
       });
     }

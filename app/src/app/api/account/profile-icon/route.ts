@@ -1,5 +1,5 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { accepted, acceptedQuery, isAccepted } from "@/server/legal";
+import { acceptedQuery, isAccepted } from "@/server/legal";
 import {
   decodeProfileIcon,
   profileIconQuery,
@@ -7,6 +7,7 @@ import {
   removeProfileIcon,
   saveProfileIcon,
 } from "@/server/profile-icon";
+import { checkActiveUserConsent, userRestrictionQuery } from "@/server/tasks/identity";
 import { TaskError } from "@/server/tasks/validation";
 
 const headers = {
@@ -28,19 +29,20 @@ async function handle(request: Request) {
   if (request.method === "GET") {
     const revision = new URL(request.url).searchParams.get("v") ?? "";
     if (!profileIconRevision.test(revision)) {
-      return (await accepted(db, { userId })) ? empty(404) : empty(403);
+      return (await checkActiveUserConsent(db, userId)) === "ok" ? empty(404) : empty(403);
     }
-    const [acceptedRows, [row]] = await db.batch([
+    const [acceptedRows, [blocked], [row]] = await db.batch([
       acceptedQuery(db, { userId }),
+      userRestrictionQuery(db, userId),
       profileIconQuery(db, userId),
     ]);
-    if (!isAccepted(acceptedRows)) return empty(403);
+    if (blocked || !isAccepted(acceptedRows)) return empty(403);
     const icon = decodeProfileIcon(row, revision);
     return icon
       ? new Response(new Uint8Array(icon), { headers: { ...headers, "Content-Type": "image/jpeg" } })
       : empty(404);
   }
-  if (!(await accepted(db, { userId }))) return empty(403);
+  if ((await checkActiveUserConsent(db, userId)) !== "ok") return empty(403);
   if (request.method === "DELETE") {
     await removeProfileIcon(db, userId);
     return Response.json({ revision: null }, { headers });

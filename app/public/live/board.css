@@ -1110,16 +1110,16 @@ dialog:not(.hayate-ask) {
   font-weight: bold;
   padding: 9px 0;
 }
-.request-composer .required-mark, .task-links .link-count {
+.request-composer .required-mark, .task-links .link-count, .task-workflow .workflow-count {
   display:inline-block; padding:2px 7px; border-radius:8px;
   color:var(--accent,#234fb2); background:var(--header-shortcut-tint,#eaf2ff);
   font-size:12px; font-weight:650; white-space:nowrap;
 }
-.task-links .link-count[hidden] { display:none; }
-.request-composer :is(.task-links,.drawing) {
+.task-links .link-count[hidden], .task-workflow .workflow-count[hidden], .request-composer .task-workflow[hidden] { display:none; }
+.request-composer :is(.task-links,.task-workflow,.drawing) {
   margin:0; min-width:0; border-radius:15px; border:1px solid var(--edge,#d4e2f5);
 }
-.request-composer .task-links > summary,
+.request-composer :is(.task-links,.task-workflow) > summary,
 .request-composer .drawing > .drawing-head {
   display:flex; align-items:center; gap:8px; min-height:50px; padding:8px 12px;
   border-radius:14px; color:var(--accent,#234fb2); font-weight:700; list-style:none;
@@ -1150,8 +1150,8 @@ dialog:not(.hayate-ask) {
 }
 .request-composer details[open] > summary svg:last-child { transform:rotate(-90deg); }
 .request-composer summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.request-composer .task-links[open] { padding:0 12px 12px; }
-.request-composer .task-links[open] > summary {
+.request-composer :is(.task-links,.task-workflow)[open] { padding:0 12px 12px; }
+.request-composer :is(.task-links,.task-workflow)[open] > summary {
   margin:0 -12px 12px; border-radius:14px 14px 0 0; border-bottom:1px solid var(--edge,#d4e2f5);
 }
 .request-composer .drawing:has(.drawing-preview:not([hidden]), [role=status]:not(:empty)) > .drawing-head {
@@ -1159,12 +1159,12 @@ dialog:not(.hayate-ask) {
 }
 .request-composer .drawing .drawing-preview { padding:12px; }
 .request-composer .drawing > p[role=status] { margin:0; padding:10px 12px 12px; }
-.request-composer .task-links > summary { text-wrap:balance; }
+.request-composer :is(.task-links,.task-workflow) > summary { text-wrap:balance; }
 @media (max-width:360px) {
-  .request-composer .task-links > summary { gap:5px; padding-inline:8px; }
-  .task-links .link-count { white-space:nowrap; }
+  .request-composer :is(.task-links,.task-workflow) > summary { gap:5px; padding-inline:8px; }
+  .task-links .link-count, .task-workflow .workflow-count { white-space:nowrap; }
 }
-.request-composer .task-links select { min-width:0; max-width:100%; text-overflow:ellipsis; }
+.request-composer :is(.task-links,.task-workflow) select { min-width:0; max-width:100%; text-overflow:ellipsis; }
 .request-composer .prerequisites label:has(:checked) {
   color:var(--accent,#234fb2); background:var(--header-shortcut-tint,#eef5ff);
 }

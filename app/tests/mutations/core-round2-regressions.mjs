@@ -36,8 +36,8 @@ export default {
     ],
     [
       "schedules",
-      "return sql`(${limitSql} IS NULL OR ${countSql} + ${revivableInMonthSql} <= ${limitSql})`;",
-      "return sql`1 = 1`;",
+      "        return sql`(${limitSql} IS NULL OR NOT EXISTS (\n          SELECT 1\n          FROM json_each(${JSON.stringify(revivableMonthWindows)}) AS m\n          WHERE ${countSql} + ${revivableInMonthSql} > ${limitSql}\n        ))`;",
+      "        return sql`1 = 1`;",
       "core-round2-regressions",
     ],
     [
