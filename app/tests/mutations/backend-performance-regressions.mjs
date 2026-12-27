@@ -88,8 +88,8 @@ export default {
     ],
     [
       "profileIconRoute",
-      "    const [acceptedRows, [row]] = await db.batch([\n      acceptedQuery(db, { userId }),\n      profileIconQuery(db, userId),\n    ]);",
-      "    const acceptedRows = await acceptedQuery(db, { userId });\n    const [row] = await profileIconQuery(db, userId);",
+      "    const [acceptedRows, [blocked], [row]] = await db.batch([\n      acceptedQuery(db, { userId }),\n      userRestrictionQuery(db, userId),\n      profileIconQuery(db, userId),\n    ]);",
+      "    const acceptedRows = await acceptedQuery(db, { userId });\n    const [blocked] = await userRestrictionQuery(db, userId);\n    const [row] = await profileIconQuery(db, userId);",
     ],
     [
       "billingCheckoutRoute",

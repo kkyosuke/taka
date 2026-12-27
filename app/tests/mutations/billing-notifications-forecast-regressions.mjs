@@ -14,7 +14,7 @@ export default {
     ["billingService", "boardPlanOverview(db, boardId, now),", "boardPlanOverview(db, boardId),"],
     [
       "billingService",
-      "const conflictRecovered = saved.stripeCustomerId !== customerId;",
+      "const conflictRecovered = !inserted;",
       "const conflictRecovered = false;",
     ],
     [
@@ -44,7 +44,7 @@ export default {
     ],
     [
       "billingService",
-      "              eq(boardBilling.boardId, target.boardId),\n              eq(boardBilling.stripeSubscriptionId, subscription.id),\n              lte(boardBilling.lastEventCreated, eventCreated),",
+      "              eq(boardBilling.boardId, target.boardId),\n              eq(boardBilling.stripeSubscriptionId, subscription.id),\n              lte(boardBilling.lastEventCreated, eventCreated),\n              sql`changes() = 1`,",
       "              eq(boardBilling.boardId, target.boardId),\n              lte(boardBilling.lastEventCreated, eventCreated),",
     ],
     [

@@ -412,7 +412,10 @@ test("9. 請求・アカウントルートは resolveSessionAccess / db.batch �
   }
 
   const profileIconRouteSrc = readFileSync(join(appDir, "src/app/api/account/profile-icon/route.ts"), "utf8");
-  assert.match(profileIconRouteSrc, /db\.batch\(\[\s*acceptedQuery\(db, \{ userId \}\),\s*profileIconQuery\(db, userId\),\s*\]\)/);
+  assert.match(
+    profileIconRouteSrc,
+    /db\.batch\(\[\s*acceptedQuery\(db, \{ userId \}\),\s*userRestrictionQuery\(db, userId\),\s*profileIconQuery\(db, userId\),\s*\]\)/,
+  );
 
   const pushTakeSrc = readFileSync(join(appDir, "src/app/api/tasks/[[...path]]/route.ts"), "utf8");
   assert.match(
