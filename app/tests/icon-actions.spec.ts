@@ -130,6 +130,9 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
       if (name === "mcp") await expect(page.locator(".s-code button").first()).toBeVisible();
       if (name === "schedules") await expect(page.getByRole("button", {name:"定期予定を追加"})).toBeEnabled();
       if (name === "notifications") await expect(page.locator("#notices input:visible").first()).toBeVisible();
+      // During the settings slide a fractional translation can turn a 44px
+      // button into a 43.99994px DOMRect. Measure the final layout at full precision.
+      await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
       await checkLayout(page, name, width);
       if (width === 390) {
         await page.clock.setFixedTime(new Date(2026,11,19,21));

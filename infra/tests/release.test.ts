@@ -92,14 +92,38 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
     assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
     assert.equal(cache.with.path, "~/.cache/ms-playwright");
   }
-  assert.equal(e2e.steps.at(-3).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+  assert.equal(e2e.steps.at(-4).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
   assert.equal(e2e_pr.steps.at(-3).env.CHANGED_SPECS, "${{ needs.plan.outputs.specs }}");
   assert.match(e2e_pr.steps.at(-3).run, /bun run test:e2e "\$\{specs\[@\]\}"/);
 });
 
+test("対応表は全件実行の分割から生成し、比較元と一致した main の成功済み push だけから取得する", () => {
+  const { plan, e2e, e2e_pr, test_impact: impact } = flow.jobs;
+  assert.deepEqual(plan.permissions, { contents: "read", actions: "read" });
+  const [lookup, download, scope] = plan.steps.slice(-3);
+  assert.match(lookup.if, /github\.base_ref == 'main'/);
+  assert.match(lookup.run, /workflows\/ci\.yml\/runs\?event=push&branch=main&head_sha=\$BASE_SHA&status=success/);
+  assert.match(lookup.run, /\.head_sha == \$sha and \.head_repository.full_name == \$repo/);
+  assert.match(lookup.run, /\.name == \$name and \.expired == false/);
+  assert.equal(spawnSync("bash", ["-n", "-c", lookup.run]).status, 0);
+  assert.equal(download.with["run-id"], "${{ steps.baseline.outputs.run }}");
+  assert.equal(download.with.name, "test-impact-${{ github.event.pull_request.base.sha }}");
+  assert.equal(download.with["digest-mismatch"], "error");
+  assert.ok(download["continue-on-error"] && lookup["continue-on-error"]);
+  assert.match(scope.env.IMPACT_FILE, /steps\.impact\.outcome == 'success'/);
+  assert.equal(e2e.steps.at(-4).env.TAKA_IMPACT_OUTPUT, e2e.steps.at(-3).with.path);
+  assert.doesNotMatch(JSON.stringify(e2e_pr), /TAKA_IMPACT_OUTPUT/);
+  assert.equal(impact.needs, "e2e");
+  assert.equal(impact.steps.at(-3).with.pattern, "impact-shard-*");
+  assert.match(impact.steps.at(-2).run, /build-test-impact\.ts/);
+  assert.equal(impact.steps.at(-1).if, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.equal(impact.steps.at(-1).with.name, "test-impact-${{ github.sha }}");
+  assert.doesNotMatch(JSON.stringify(impact), /secrets\./);
+});
+
 test("必須の verify は PR の簡易計画・差分変異だけを認め、main・失敗・中断を見逃さない", () => {
   const { verify } = flow.jobs;
-  assert.deepEqual(verify.needs, ["plan", ...suites]);
+  assert.deepEqual(verify.needs, ["plan", ...suites, "test_impact"]);
   assert.equal(verify.if.trim().replace(/\s+/g, " "), `always() && ${runChecks}`);
   assert.equal(verify.steps.length, 1);
   const [gate] = verify.steps;
@@ -116,6 +140,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     MUTATIONS: "${{ needs.mutations.result }}",
     E2E: "${{ needs.e2e.result }}",
     E2E_PR: "${{ needs.e2e_pr.result }}",
+    TEST_IMPACT: "${{ needs.test_impact.result }}",
   });
   const base = {
     PLAN: "success",
@@ -130,7 +155,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     INFRA_MUTATIONS: "false",
   };
   function run(results: Record<string, string>, event = "pull_request") {
-    const env = { GITHUB_EVENT_NAME: event, ...results };
+    const env = { GITHUB_EVENT_NAME: event, TEST_IMPACT: results.SCOPE === "full" ? "success" : "skipped", ...results };
     return spawnSync("bash", ["-e", "-c", gate.run], { env }).status;
   }
   for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...base, SCOPE }), 1);
@@ -162,9 +187,10 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     assert.equal(run(expected), 0, expected.SCOPE);
     for (const event of ["push", "workflow_dispatch"])
       assert.equal(run(expected, event), expected.SCOPE === "full" ? 0 : 1);
-    for (const name of ["PLAN", "CHECKS", "MUTATIONS", "E2E", "E2E_PR"] as const) {
+    const expectedResults = { ...expected, TEST_IMPACT: expected.SCOPE === "full" ? "success" : "skipped" };
+    for (const name of ["PLAN", "CHECKS", "MUTATIONS", "E2E", "E2E_PR", "TEST_IMPACT"] as const) {
       for (const result of ["failure", "cancelled", "skipped", "success", ""]) {
-        if (result !== expected[name])
+        if (result !== expectedResults[name])
           assert.equal(run({ ...expected, [name]: result }), 1, `${expected.SCOPE} ${name}=${result}`);
       }
     }

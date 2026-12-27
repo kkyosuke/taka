@@ -34,7 +34,8 @@ test("失敗した分割のみ要約と暗号化済みファイルを3日間保�
   assert.equal(upload.with.path.trim(), "${{ runner.temp }}/taka-diagnostics/report.json\n${{ runner.temp }}/taka-diagnostics/details.tar.gz.age");
   assert.equal(upload.if, "failure() && steps.browser.outcome == 'failure'");
   assert.equal(job.steps.at(-2).if, upload.if);
-  assert.equal(job.steps.at(-3).id, "browser");
+  assert.equal(job.steps.at(-4).id, "browser");
+  assert.equal(job.steps.at(-3).with.path, "${{ runner.temp }}/impact-${{ matrix.shard }}.json");
 });
 
 test("e2e-failure.sh は app/test-results 不在でも有効な公開鍵指定時に 0 終了して要約を残し、不正鍵は拒否する", (t) => {

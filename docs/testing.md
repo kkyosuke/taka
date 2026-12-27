@@ -25,16 +25,23 @@
 
 ## PR の検証範囲
 
-[判定処理](../infra/ci-scope.ts)は PR のマージ結果とベースの差分を読む。改名は削除と追加の両方を調べる。PR は開発サイクルを速く保つため簡易検証に加え、差分に紐づくミューテーションスイート（`app/tests/mutations/*.mjs` の対象ファイル・テスト・定義一致、および `mcp/`・`infra/` 変更時の該当変異）、影響範囲に応じた Worker テスト（`build:worker`＋`test:worker`）、および変更済み・関連・共通 UI/CLS の Playwright スペックを自動実行する。全件検証（全ミューテーション・Playwright 8分割・Pulumi プレビュー・配布物作成）は `main` へのマージ時（push）および手動実行で必ず実施する。
+[判定処理](../infra/ci-scope.ts)は PR のマージ結果の第1親が比較元の SHA と一致することを確認し、`git diff --no-renames --name-only -z "$BASE_SHA" HEAD --` で変更ファイルを取得する。改名は削除と追加の両方を調べる。Worker とミューテーションの選択は既存の変更パス・スイート定義を使う。
 
 | `plan` の結果 | 対象 | 実行する検証 |
 | --- | --- | --- |
 | `docs` | ルートと `app/` の README・AGENTS、`docs/` 直下の説明用 Markdown、PR テンプレートだけ | 資格情報・D1 の検査、差分の判定と `verify`。リンクや説明の正しさはレビューで確認する |
-| `pr-fast` | 上記以外の変更があり、変更済み・関連の `app/tests/*.spec.ts` を含まない PR | `checks`（Lint・型・単体/結合・ビルド・Playwright `@api`、Worker/サーバー/DB/配信設定変更時はローカル D1 移行＋`build:worker`＋`test:worker` も実行）および差分に紐づくミューテーション（該当スイートがある場合のみ並列実行） |
-| `pr-specs` | 変更済み `app/tests/*.spec.ts`、同名 `.spec.ts` を持つ `app/public/live/*`・`docs/mockups/*`、または共通 UI/CLS・モバイルデッキ・課金・ハヤテ・公開サイト・管理画面に影響する変更を含む PR | 上記 `checks`（必要時は Worker テスト含む）・差分に紐づくミューテーションに加え、`e2e_pr` で対象 `.spec.ts` ファイルを並列実行 |
-| `full` | `main` への push、手動の `preview`・`up`、空の差分、ミューテーション基盤（`planning-mutations*.mjs`）の変更、または PR 差分・変異定義を読み取れない場合 | `checks` 全工程（ローカル D1・Worker・Pulumi プレビュー・配布物作成）、全ミューテーション、Playwright 8分割全件 |
+| `pr-fast` | 対応表が有効で、単体・結合・変異テストの変更だけで関連 E2E がない PR | `checks`（Lint・型・単体/結合・ビルド・Playwright `@api`、Worker/サーバー/DB/配信設定変更時はローカル D1 移行＋`build:worker`＋`test:worker` も実行）および差分に紐づくミューテーション（該当スイートがある場合のみ並列実行） |
+| `pr-specs` | 有効な対応表と既存ルールで全変更を判定でき、変更・関連 spec の前回の合計が160件以下の PR | 上記 `checks`・該当する変異と並行して、`e2e_pr` で選択した `.spec.ts` を1ワーカーで実行 |
+| `full` | `main` への push、手動の `preview`・`up`、差分が空または不明、基盤変更、対応表が無効、影響を判定できない変更を含む場合、対象が160件を超える場合 | `checks` 全工程（ローカル D1・Worker・Pulumi プレビュー・配布物作成）、全ミューテーション、Playwright 8分割全件、対応表の生成・検証 |
 
 `docs/mockups`、`docs/site`、`docs/admin` は配信物の入力なので説明資料（`docs`）に含めない。依存関係が変わったら[判定のテスト](../infra/tests/ci-scope.test.ts)と対象パスを一緒に見直す。
+
+### ファイルと E2E の対応表
+
+1. 全件実行時だけ [Playwright の計測用 fixture](../app/tests/impact/fixture.ts) を有効にする。画面・API のパスは Next.js のルートファイルに変換する。実行した JS はバンドルの入力全体、CSS は Chromium が使ったルールをソースマップで元の入力に戻す。範囲を取得できなければそのバンドル全体を含める。URL、識別子、通信内容、画面は対応表に保存しない。
+2. [集約処理](../infra/build-test-impact.ts)が全分割の SHA、全 spec の過不足と重複、Git 管理対象のパスを確認する。spec と観測したファイルから TypeScript の import、再エクスポート、文字列リテラルの動的 import・require をたどる。例えば料金プランの UI を使う自動学習テストから `app/src/ui/account.tsx` 経由で `plan-panel.tsx` を特定できる。
+3. 同じリポジトリの比較元 SHA で成功した `main` の push だけから対応表を取得する。[選択処理](../infra/test-impact.ts)で実測・依存関係・変更した spec（追加を含む）・既存の明示ルールの和集合を取り、選択理由を Actions の Summary に残す。
+4. 初回、期限切れ、取得失敗、形式や SHA の不一致、記録漏れでは全件実行する。新規ソース、削除、改名、共通設定、CI・計測基盤、対応先のないソースを含む場合も全件に戻す。新しい spec は前回の件数がないため1件として見積もる。実測には未実行の分岐や動的依存の限界があるため、`main` で毎回全件を再検証する。
 
 すべての PR で[資格情報・D1 の検査](deployment.md#ci-の検証)を行う。`main` への push とブランチからの手動 `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
 

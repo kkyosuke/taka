@@ -1,15 +1,19 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, type ReporterDescription } from "@playwright/test";
 
 const baseURL = "http://localhost:3142";
 const dataDir = (process.env.TAKA_TEST_DIR ??= ".data/e2e-" + randomUUID());
 const cronSecret = (process.env.TAKA_TEST_CRON_SECRET ??=
   randomBytes(32).toString("hex"));
+const impact = process.env.TAKA_IMPACT_OUTPUT;
+const reporters: ReporterDescription[] = process.env.GITHUB_ACTIONS
+  ? [["github"], ["json", { outputFile: "test-results/results.json" }]]
+  : [["list"]];
+if (impact) reporters.push(["./tests/impact/reporter.ts"]);
 export default defineConfig({
   workers: 1,
-  reporter: process.env.GITHUB_ACTIONS
-    ? [["github"], ["json", { outputFile: "test-results/results.json" }]]
-    : "list",
+  tsconfig: impact ? "./tsconfig.impact.json" : undefined,
+  reporter: reporters,
   testDir: "tests",
   testIgnore: "**/db/**",
   timeout: 90000,
