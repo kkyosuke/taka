@@ -19,6 +19,7 @@ export {
   planIds,
   planList,
   planUsageStatus,
+  planVisualShortSpec,
   planVisualSpec,
   resolveLiveVoicePolicy,
   resolvePlanId,

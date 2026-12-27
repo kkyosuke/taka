@@ -26,6 +26,7 @@ import {
   introMonths,
   releaseDiscount,
   planUsageStatus,
+  planVisualShortSpec,
   planVisualSpec,
   supportsInstructionLearning,
   type PlanDefinition,
@@ -113,51 +114,170 @@ function formatCountLimit(limit: number | null, unit: string): string {
     : `${limit.toLocaleString("ja-JP")} ${unit}`;
 }
 
-function PlanComparison({ plan, previous }: { plan: PlanDefinition; previous?: PlanDefinition }) {
-  const summary = {
-    free: plan.summary,
-    pro: "無料より相棒 AI の回数・音声時間・保存容量が増加",
-    premium: "Pro ＋ 指示の自動学習。定期タスク作成は無制限",
-    apex: "Premium ＋ 共有プロジェクト数が無制限。音声時間も増加",
+type PlanCompareCell = Readonly<{
+  value: string;
+  gain: boolean;
+  muted?: boolean;
+  title?: string;
+}>;
+
+type PlanCompareRow = Readonly<{
+  key: string;
+  label: string;
+  cell: (plan: PlanDefinition, previous?: PlanDefinition) => PlanCompareCell;
+}>;
+
+function limitCompareRow(
+  key: keyof PlanLimits,
+  label: string,
+  format: (n: number) => string,
+): PlanCompareRow {
+  return {
+    key,
+    label,
+    cell(plan, previous) {
+      const value = plan.limits[key];
+      const prior = previous?.limits[key];
+      const gain = prior != null && (value === null || value > prior);
+      return {
+        value: value === null ? "無制限" : format(value),
+        gain,
+      };
+    },
   };
-  const learning = supportsInstructionLearning(plan.id);
-  function row(label: string, value: string, gain = false) {
-    return (
-      <li>
-        <span>{label}</span>
-        {gain ? (
-          <strong className="plan-gain">
-            <span aria-hidden="true">↑ </span>
-            <span className="plan-gain-label">{previous?.name} より拡大 </span>
-            {value}
-          </strong>
-        ) : <span>{value}</span>}
-      </li>
-    );
+}
+
+const planComparisonRows: readonly PlanCompareRow[] = [
+  limitCompareRow("activeAgentLimit", "AI エージェント", (n) => formatCountLimit(n, "体")),
+  limitCompareRow("monthlyAiCallsLimit", "相棒 AI／月", (n) => formatCountLimit(n, "回")),
+  limitCompareRow("monthlyLiveSecondsLimit", "音声会話／月", formatDurationSeconds),
+  limitCompareRow("liveSessionMaxSeconds", "音声上限／回", formatDurationSeconds),
+  limitCompareRow("attachmentStorageLimitBytes", "保存容量", formatStorageBytes),
+  limitCompareRow("monthlyScheduledTasksLimit", "定期タスク／月", (n) => formatCountLimit(n, "件")),
+  limitCompareRow("sharedProjectsLimit", "共有プロジェクト", (n) => formatCountLimit(n, "件")),
+  limitCompareRow("projectMembersLimit", "共有メンバー／件", (n) => formatCountLimit(n, "名")),
+  {
+    key: "instructionLearning",
+    label: "修正依頼からの自動学習",
+    cell(plan, previous) {
+      const learning = supportsInstructionLearning(plan.id);
+      return {
+        value: learning ? "対応" : "対象外",
+        gain: learning && previous !== undefined && !supportsInstructionLearning(previous.id),
+        muted: !learning,
+      };
+    },
+  },
+  {
+    key: "visualSpec",
+    label: "プラン演出",
+    cell(plan) {
+      return {
+        value: planVisualShortSpec(plan.id),
+        gain: false,
+        muted: plan.id === "free",
+        title: planVisualSpec(plan.id),
+      };
+    },
+  },
+];
+
+function planOptionSummary(plan: PlanDefinition): string {
+  switch (plan.id) {
+    case "free":
+      return "個人利用の標準プラン";
+    case "pro":
+      return `AI ${formatCountLimit(plan.limits.monthlyAiCallsLimit, "回")}・音声 ${formatDurationSeconds(plan.limits.monthlyLiveSecondsLimit)}`;
+    case "premium":
+      return "自動学習・定期タスク無制限";
+    case "apex":
+      return `共有無制限・AI ${formatCountLimit(plan.limits.monthlyAiCallsLimit, "回")}`;
   }
-  function limit(label: string, key: keyof PlanLimits, format: (n: number) => string) {
-    const value = plan.limits[key];
-    const prior = previous?.limits[key];
-    const gain = prior != null && (value === null || value > prior);
-    return row(label, value === null ? "無制限" : format(value), gain);
-  }
+}
+
+function PlanComparisonTable({
+  plans,
+  currentPlanId,
+  selectedId,
+  disabled,
+  onSelect,
+}: {
+  plans: readonly PlanDefinition[];
+  currentPlanId: PlanId;
+  selectedId: PlanId;
+  disabled: boolean;
+  onSelect: (id: PlanId) => void;
+}) {
   return (
-    <>
-      <small>{summary[plan.id]}</small>
-      <ul className="plan-specs">
-        {limit("AI エージェント", "activeAgentLimit", n => formatCountLimit(n, "体"))}
-        {limit("相棒 AI／月", "monthlyAiCallsLimit", n => formatCountLimit(n, "回"))}
-        {limit("音声会話／月", "monthlyLiveSecondsLimit", formatDurationSeconds)}
-        {limit("音声上限／回", "liveSessionMaxSeconds", formatDurationSeconds)}
-        {limit("保存容量", "attachmentStorageLimitBytes", formatStorageBytes)}
-        {limit("定期タスク作成", "monthlyScheduledTasksLimit", n => formatCountLimit(n, "件／月"))}
-        {limit("共有プロジェクト", "sharedProjectsLimit", n => formatCountLimit(n, "件"))}
-        {limit("共有メンバー／件", "projectMembersLimit", n => formatCountLimit(n, "名"))}
-        {row("修正依頼からの自動学習", learning ? "対応" : "対象外",
-          learning && previous !== undefined && !supportsInstructionLearning(previous.id))}
-        {row("プラン演出", planVisualSpec(plan.id))}
-      </ul>
-    </>
+    <div className="plan-compare-wrap" role="region" aria-label="プラン別の機能と上限の比較">
+      <table className="plan-compare-table">
+        <caption className="plan-gain-label">プランごとの利用上限と機能の比較</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="plan-compare-metric">項目</th>
+            {plans.map((option) => {
+              const chosen = option.id === selectedId;
+              const active = option.id === currentPlanId;
+              return (
+                <th
+                  key={option.id}
+                  scope="col"
+                  className={`plan-compare-col${chosen ? " selected" : ""}`}
+                  data-plan-col={option.id}
+                  data-selected={chosen ? "true" : undefined}
+                  data-active={active ? "true" : undefined}
+                >
+                  <button
+                    type="button"
+                    className="plan-compare-col-btn"
+                    disabled={disabled}
+                    aria-pressed={chosen}
+                    onClick={() => onSelect(option.id)}
+                  >
+                    <span className="plan-compare-col-name">{option.name}</span>
+                    {active && <span className="plan-compare-active-tag">利用中</span>}
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {planComparisonRows.map((row) => (
+            <tr key={row.key} data-compare-row={row.key}>
+              <th scope="row" className="plan-compare-metric">{row.label}</th>
+              {plans.map((option, index) => {
+                const previous = plans[index - 1];
+                const chosen = option.id === selectedId;
+                const cell = row.cell(option, previous);
+                return (
+                  <td
+                    key={option.id}
+                    className={`plan-compare-cell${chosen ? " selected" : ""}${cell.muted ? " muted" : ""}`}
+                    data-plan-col={option.id}
+                    data-selected={chosen ? "true" : undefined}
+                    title={cell.title}
+                    onClick={() => {
+                      if (!disabled) onSelect(option.id);
+                    }}
+                  >
+                    {cell.gain ? (
+                      <strong className="plan-gain">
+                        <span className="plan-gain-arrow" aria-hidden="true">↑</span>
+                        <span className="plan-gain-label">{previous?.name} より拡大 </span>
+                        {cell.value}
+                      </strong>
+                    ) : (
+                      <span>{cell.value}</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -1587,7 +1707,7 @@ export default function BoardPlanPanel({
 
           {/* Plan Selection / In-app Plan Change Dialog */}
           <dialog
-            className="plan-dialog"
+            className="plan-dialog plan-chooser-dialog"
             ref={chooser}
             aria-labelledby="plan-choices-title"
             onCancel={(event) => {
@@ -1604,50 +1724,64 @@ export default function BoardPlanPanel({
               <fieldset className="plan-choices">
                 <legend id="plan-choices-title">プランを選択</legend>
                 {offerNote && <p className="plan-note">{offerNote}</p>}
-                {availablePlans.map((option, index) => {
-                  const active = option.id === currentPlan.id;
-                  const chosen = option.id === selectedId;
-                  return (
-                    <label
-                      key={option.id}
-                      className={`plan-option${chosen ? " selected" : ""}`}
-                    >
-                      <input
-                        type="radio"
-                        name="boardPlan"
-                        value={option.id}
-                        checked={chosen}
-                        disabled={actionBusy}
-                        onChange={() => {
-                          setSelectedId(option.id);
-                          setPlanError("");
-                          setPlanNotice("");
-                        }}
-                      />
-                      <span className="plan-option-body">
+                <div className="plan-option-grid">
+                  {availablePlans.map((option) => {
+                    const active = option.id === currentPlan.id;
+                    const chosen = option.id === selectedId;
+                    return (
+                      <label
+                        key={option.id}
+                        className={`plan-option${chosen ? " selected" : ""}`}
+                        data-plan-option={option.id}
+                      >
                         <span className="plan-option-head">
+                          <input
+                            type="radio"
+                            name="boardPlan"
+                            value={option.id}
+                            checked={chosen}
+                            disabled={actionBusy}
+                            onChange={() => {
+                              setSelectedId(option.id);
+                              setPlanError("");
+                              setPlanNotice("");
+                            }}
+                          />
                           <strong>{option.name}</strong>
                           {active && <span className="plan-badge">利用中</span>}
-                          <span className="plan-option-price">
-                            {hasPlanDiscount(option) && option.discount && (
-                              <>
-                                <s className="plan-price-regular">
-                                  {formatPlanPriceYen(option.regularMonthlyPriceYen)}
-                                </s>
-                                <span className="plan-discount-pill">
-                                  {option.discount.shortLabel}
-                                </span>
-                              </>
-                            )}
-                            <span>{formatPlanPriceYen(option.monthlyPriceYen)}</span>
-                          </span>
                         </span>
-                        <PlanComparison plan={option} previous={availablePlans[index - 1]} />
-                      </span>
-                    </label>
-                  );
-                })}
+                        <span className="plan-option-price">
+                          {hasPlanDiscount(option) && option.discount && (
+                            <span className="plan-option-discount">
+                              <s className="plan-price-regular">
+                                {formatPlanPriceYen(option.regularMonthlyPriceYen)}
+                              </s>
+                              <span className="plan-discount-pill">
+                                {option.discount.shortLabel}
+                              </span>
+                            </span>
+                          )}
+                          <strong className="plan-option-amount">
+                            {formatPlanPriceYen(option.monthlyPriceYen)}
+                          </strong>
+                        </span>
+                        <small className="plan-option-summary">{planOptionSummary(option)}</small>
+                      </label>
+                    );
+                  })}
+                </div>
               </fieldset>
+              <PlanComparisonTable
+                plans={availablePlans}
+                currentPlanId={currentPlan.id}
+                selectedId={selectedId}
+                disabled={actionBusy}
+                onSelect={(id) => {
+                  setSelectedId(id);
+                  setPlanError("");
+                  setPlanNotice("");
+                }}
+              />
               <p className="plan-note">
                 {dialogNoteText}{" "}
                 <a
@@ -1673,21 +1807,23 @@ export default function BoardPlanPanel({
                   選択したプランの上限を超えている項目も既存データは削除されませんが、上限未満になるまで新規追加できなくなります。
                 </p>
               )}
-              <button
-                type="button"
-                className="plan-cancel"
-                disabled={saving || portalOpening}
-                onClick={() => chooser.current?.close()}
-              >
-                キャンセル
-              </button>
-              <button
-                type="submit"
-                className="primary"
-                disabled={dialogSubmitDisabled}
-              >
-                {dialogSubmitLabel}
-              </button>
+              <div className="plan-dialog-actions">
+                <button
+                  type="button"
+                  className="plan-cancel"
+                  disabled={saving || portalOpening}
+                  onClick={() => chooser.current?.close()}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={dialogSubmitDisabled}
+                >
+                  {dialogSubmitLabel}
+                </button>
+              </div>
               {dialogOpen && planError && (
                 <p className="error" role="alert">
                   {planError}

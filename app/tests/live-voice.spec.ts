@@ -408,7 +408,7 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   let failMode: "none" | "plan_limit" | "conflict" = "none";
   await enableLiveVoiceRoutes(page, {
-    liveVoicePolicy: { maxDurationSec: 180, monthlyLimitSec: 900, usedSec: 180, remainingSec: 720 },
+    liveVoicePolicy: { maxDurationSec: 180, monthlyLimitSec: 300, usedSec: 180, remainingSec: 120 },
     sessionHandler: (body) => {
       if (failMode === "plan_limit") {
         return {
@@ -442,8 +442,8 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
           companion: { id: cid, ...meta },
           maxDurationSec: 180,
           idleTimeoutSec: 30,
-          monthlyLimitSec: 900,
-          remainingSec: 720,
+          monthlyLimitSec: 300,
+          remainingSec: 120,
         },
       };
     },
@@ -464,7 +464,7 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
 
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toHaveAttribute("data-live-state", "confirm");
-  await expect(stage.locator(".hayate-live-disclosure")).toContainText("1回あたり最大3分（今月の残り 12分 / 15分）");
+  await expect(stage.locator(".hayate-live-disclosure")).toContainText("1回あたり最大3分（今月の残り 2分 / 5分）");
   await expect(stage.locator(".hayate-live-disclosure")).not.toContainText(/Gemini|Cloudflare/i);
   if (captureEvidence) {
     await page.screenshot({ path: `${evidenceDir}/live-confirm-pro-desktop-1280.png` });

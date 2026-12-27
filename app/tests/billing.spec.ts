@@ -219,7 +219,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
     monthlyPriceYen: 420,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 300,
+    monthlyAiCallsLimit: 100,
     monthlyScheduledTasksLimit: 30,
     activeAgentLimit: 5,
   };
@@ -229,7 +229,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     summary: "大規模な自動化と大容量の添付・相棒 AI を使い切るプラン",
     monthlyPriceYen: 1400,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 1000,
+    monthlyAiCallsLimit: 350,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
   };
@@ -240,7 +240,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     regularMonthlyPriceYen: 6000,
     monthlyPriceYen: 4200,
     attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 3000,
+    monthlyAiCallsLimit: 1000,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 25,
   };
@@ -862,7 +862,7 @@ test("既存契約の旧料金が現在のプランと変更先に表示され�
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
     monthlyPriceYen: 300,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 300,
+    monthlyAiCallsLimit: 100,
     monthlyScheduledTasksLimit: 30,
     activeAgentLimit: 5,
   };

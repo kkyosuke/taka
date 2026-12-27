@@ -101,8 +101,8 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     ...monthlyPricing(600, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 1 * GiB,
-      monthlyAiCallsLimit: 300,
-      monthlyLiveSecondsLimit: 900,
+      monthlyAiCallsLimit: 100,
+      monthlyLiveSecondsLimit: 300,
       liveSessionMaxSeconds: 180,
       monthlyScheduledTasksLimit: 30,
       activeAgentLimit: 5,
@@ -117,8 +117,8 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     ...monthlyPricing(2000, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
-      monthlyAiCallsLimit: 1000,
-      monthlyLiveSecondsLimit: 2700,
+      monthlyAiCallsLimit: 350,
+      monthlyLiveSecondsLimit: 900,
       liveSessionMaxSeconds: 300,
       monthlyScheduledTasksLimit: null,
       activeAgentLimit: 10,
@@ -133,8 +133,8 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     ...monthlyPricing(6000, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 20 * GiB,
-      monthlyAiCallsLimit: 3000,
-      monthlyLiveSecondsLimit: 7200,
+      monthlyAiCallsLimit: 1000,
+      monthlyLiveSecondsLimit: 2700,
       liveSessionMaxSeconds: 600,
       monthlyScheduledTasksLimit: null,
       activeAgentLimit: 25,
@@ -245,6 +245,19 @@ export function planVisualSpec(planId: PlanId): string {
       return "王冠バッジ・豪華オーロラ演出";
     case "apex":
       return "頂点クレスト・プリズム最上位演出";
+    default:
+      return "標準";
+  }
+}
+
+export function planVisualShortSpec(planId: PlanId): string {
+  switch (planId) {
+    case "pro":
+      return "星・オーロラ";
+    case "premium":
+      return "王冠・豪華";
+    case "apex":
+      return "頂点・プリズム";
     default:
       return "標準";
   }
