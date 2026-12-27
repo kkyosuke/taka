@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -19,7 +19,7 @@ import { formatStorageBytes } from "../../src/shared/plans.ts";
 process.env.BETTER_AUTH_URL = "https://taka.example.org";
 process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("hex");
 
-function createAuthFixture() {
+function createAuthFixture(signupPolicy: string | undefined) {
   const sqlite = new DatabaseSync(":memory:");
   const initialSql = readFileSync(
     new URL("../../drizzle/0000_initial.sql", import.meta.url),
@@ -39,13 +39,56 @@ function createAuthFixture() {
           sent.set(email, otp);
         },
       },
-      "open",
+      signupPolicy,
     ),
     advanced: { ipAddress: { ipAddressHeaders: ["x-test-ip"] } },
     database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
   });
   return { sqlite, db, auth, sent };
 }
+
+const restricted = {
+  status: "FORBIDDEN",
+  body: { code: "SIGNUP_RESTRICTED", message: "Registration is restricted" },
+};
+
+test("新規登録では指定した各アドレスだけに OTP を発行し、どちらも登録できる", async (t) => {
+  const allowed = ["owner@example.test", "guest@example.test"];
+  const policy = allowed
+    .map((email) => createHash("sha256").update(email).digest("hex"))
+    .join(",");
+  const { sqlite, auth, sent } = createAuthFixture(policy);
+  t.after(() => sqlite.close());
+  const send = (email: string) =>
+    auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
+
+  await assert.rejects(send("guest+alias@example.test"), restricted);
+  assert.equal(sent.size, 0);
+  for (const email of allowed) {
+    await assert.doesNotReject(send(email.toUpperCase()));
+    const otp = sent.get(email);
+    assert.ok(otp);
+    const { user } = await auth.api.signInEmailOTP({ body: { email, otp } });
+    assert.equal(user.email, email);
+  }
+});
+
+test("単一ハッシュは引き続き有効で、設定の欠落や不正な要素があれば新規登録を拒否する", async (t) => {
+  const email = "owner@example.test";
+  const hash = createHash("sha256").update(email).digest("hex");
+  for (const policy of [hash, undefined, "", hash + ",", "open," + hash, hash + "," + "x".repeat(64)]) {
+    const { sqlite, auth, sent } = createAuthFixture(policy);
+    t.after(() => sqlite.close());
+    const request = auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
+    if (policy === hash) {
+      await request;
+      assert.ok(sent.has(email));
+    } else {
+      await assert.rejects(request, restricted);
+      assert.equal(sent.size, 0);
+    }
+  }
+});
 
 test("parseBody は 256 KiB を超える Content-Length およびストリーミング本体を 413 で拒否し、不正 UTF-8 を 400 にする", async () => {
   const maxBytes = 256 * 1024;
@@ -186,7 +229,7 @@ test("parseBody は 256 KiB を超える Content-Length およびストリーミ
 });
 
 test("authSettings は /update-user と /sign-in/email-otp の不正なプロフィール入力・image 注入を 400 で拒否する", async (t) => {
-  const { sqlite, auth, sent } = createAuthFixture();
+  const { sqlite, auth, sent } = createAuthFixture("open");
   t.after(() => sqlite.close());
 
   let seq = 0;
