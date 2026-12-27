@@ -84,6 +84,14 @@ document.querySelector("#w02").addEventListener("click", (event) => {
     heading.scrollIntoView({ block: "start", behavior: "instant" });
   }
 });
+function detailTagRow(tags, editable) {
+  if (!tags?.length && !editable) return "";
+  return `<div class="detail-task-tags"><dt>タグ</dt><dd>
+    ${tags?.length ? `<span class="detail-tag-list">${tags.map(taskTagBadge).join("")}</span>` : ""}
+    ${editable ? `<button type="button" class="icon-button" id="edit-task-tags" aria-label="タグを編集" title="タグを編集" aria-haspopup="dialog">${actionIcons.edit}</button>` : ""}
+  </dd></div>`;
+}
+
 function editTaskTags(task, project) {
   const box = workDialog("タグを編集");
   box.querySelector(".work-body").innerHTML = `<form class="tag-assignment">
@@ -281,10 +289,7 @@ async function openTask(row, origin) {
         ${task.requestUpdatedAt ? `<div><dt>依頼者</dt><dd>${task.sharedProject ? "プロジェクトメンバー" : "あなた"}</dd></div>` : ""}
         ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${row.tag || escapeHtml(task.projectName)}</dd></div>` : ""}
-        ${task.tags?.length || editTags ? `<div class="detail-task-tags"><dt>タグ</dt><dd>
-          ${(task.tags ?? []).map(taskTagBadge).join("")}
-          ${editTags ? `<button type="button" class="detail-utility-action" id="edit-task-tags">${task.tags?.length ? "タグを編集" : "＋ タグを追加"}</button>` : ""}
-        </dd></div>` : ""}
+        ${detailTagRow(task.tags, editTags)}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}（日本時間）</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
