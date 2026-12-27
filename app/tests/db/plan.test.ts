@@ -25,6 +25,7 @@ import {
   nextUpgradePlanId,
   planCatalog,
   planUsageStatus,
+  planVisualShortSpec,
   planVisualSpec,
   resolveBoardPlan,
   resolveLiveVoicePolicy,
@@ -119,8 +120,8 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     monthlyPriceYen: 420,
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 300,
-    monthlyLiveSecondsLimit: 900,
+    monthlyAiCallsLimit: 100,
+    monthlyLiveSecondsLimit: 300,
     liveSessionMaxSeconds: 180,
     monthlyScheduledTasksLimit: 30,
     activeAgentLimit: 5,
@@ -136,8 +137,8 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     monthlyPriceYen: 1400,
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 1000,
-    monthlyLiveSecondsLimit: 2700,
+    monthlyAiCallsLimit: 350,
+    monthlyLiveSecondsLimit: 900,
     liveSessionMaxSeconds: 300,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
@@ -153,8 +154,8 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
     monthlyPriceYen: 4200,
     discount: releaseDiscount,
     attachmentStorageLimitBytes: 20 * 1024 * 1024 * 1024,
-    monthlyAiCallsLimit: 3000,
-    monthlyLiveSecondsLimit: 7200,
+    monthlyAiCallsLimit: 1000,
+    monthlyLiveSecondsLimit: 2700,
     liveSessionMaxSeconds: 600,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 25,
@@ -177,7 +178,7 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
   assert.equal(formatDurationSeconds(60), "1 分");
   assert.equal(formatDurationSeconds(90), "1 分 30 秒");
   assert.equal(formatDurationSeconds(180), "3 分");
-  assert.equal(formatDurationSeconds(7200), "120 分");
+  assert.equal(formatDurationSeconds(2700), "45 分");
   assert.equal(formatDurationSeconds(-5), "0 分");
   assert.equal(formatDurationSeconds(Number.NaN), "0 分");
 
@@ -185,6 +186,10 @@ test("無料・Pro・Premium・Apex の上限値、残り・使用率の丸め�
   assert.equal(planVisualSpec("pro"), "星バッジ・オーロラ演出");
   assert.equal(planVisualSpec("premium"), "王冠バッジ・豪華オーロラ演出");
   assert.equal(planVisualSpec("apex"), "頂点クレスト・プリズム最上位演出");
+  assert.equal(planVisualShortSpec("free"), "標準");
+  assert.equal(planVisualShortSpec("pro"), "星・オーロラ");
+  assert.equal(planVisualShortSpec("premium"), "王冠・豪華");
+  assert.equal(planVisualShortSpec("apex"), "頂点・プリズム");
 
   assert.equal(discountedPriceYen(600, 50), 300);
   assert.equal(discountedPriceYen(1000, 50), 500);
@@ -340,7 +345,7 @@ test("ボードプランの取得と変更（無料・Pro・Premium・Apex）は
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "apex");
   assert.equal(toApex.plan.monthlyScheduledTasksLimit, null);
   assert.equal(toApex.plan.activeAgentLimit, 25);
-  assert.equal(toApex.plan.monthlyAiCallsLimit, 3000);
+  assert.equal(toApex.plan.monthlyAiCallsLimit, 1000);
   assert.equal(toApex.plan.attachmentStorageLimitBytes, 20 * 1024 * 1024 * 1024);
 
   // Restricted owner cannot change board plan even with an existing actor handle.
@@ -527,7 +532,7 @@ test("定期タスクの月間自動作成カウントと上限（無料 10 / Pr
   assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 54);
 });
 
-test("相棒 AI の月間回数カウント・上限（無料 30 / Pro 300 / Premium 1,000）・失敗時返却・JST 月跨ぎを検証する", async () => {
+test("相棒 AI の月間回数カウント・上限（無料 30 / Pro 100 / Premium 350 / Apex 1,000）・失敗時返却・JST 月跨ぎを検証する", async () => {
   const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const other = await resolveActor(db, null, async () => "v");
@@ -775,13 +780,13 @@ test("DB の CHECK 制約で不正なプラン ID・tier・plan_tier（free/pro/
 
 test("プラン別リアルタイム音声時間ポリシー・秒数予約/精算/期限回収・AI利用枠の境界値とクエリ計画を検証する", async () => {
   assert.deepEqual(liveVoicePlanPolicy.free, { maxDurationSec: 180, monthlySecondsLimit: 180 });
-  assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 180, monthlySecondsLimit: 900 });
-  assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 300, monthlySecondsLimit: 2700 });
-  assert.deepEqual(liveVoicePlanPolicy.apex, { maxDurationSec: 600, monthlySecondsLimit: 7200 });
+  assert.deepEqual(liveVoicePlanPolicy.pro, { maxDurationSec: 180, monthlySecondsLimit: 300 });
+  assert.deepEqual(liveVoicePlanPolicy.premium, { maxDurationSec: 300, monthlySecondsLimit: 900 });
+  assert.deepEqual(liveVoicePlanPolicy.apex, { maxDurationSec: 600, monthlySecondsLimit: 2700 });
   assert.deepEqual(resolveLiveVoicePolicy("free"), { maxDurationSec: 180, monthlySecondsLimit: 180 });
-  assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 180, monthlySecondsLimit: 900 });
-  assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 300, monthlySecondsLimit: 2700 });
-  assert.deepEqual(resolveLiveVoicePolicy("apex"), { maxDurationSec: 600, monthlySecondsLimit: 7200 });
+  assert.deepEqual(resolveLiveVoicePolicy("pro"), { maxDurationSec: 180, monthlySecondsLimit: 300 });
+  assert.deepEqual(resolveLiveVoicePolicy("premium"), { maxDurationSec: 300, monthlySecondsLimit: 900 });
+  assert.deepEqual(resolveLiveVoicePolicy("apex"), { maxDurationSec: 600, monthlySecondsLimit: 2700 });
   assert.deepEqual(resolveLiveVoicePolicy("unknown"), { maxDurationSec: 180, monthlySecondsLimit: 180 });
 
   const { sqlite, db } = setup();

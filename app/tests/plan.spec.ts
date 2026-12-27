@@ -113,8 +113,8 @@ test(
       expect(proBody.plan.id).toBe("pro");
       expect(proBody.plan.activeAgentLimit).toBe(5);
       expect(proBody.plan.monthlyScheduledTasksLimit).toBe(30);
-      expect(proBody.plan.monthlyAiCallsLimit).toBe(300);
-      expect(proBody.plan.monthlyLiveSecondsLimit).toBe(900);
+      expect(proBody.plan.monthlyAiCallsLimit).toBe(100);
+      expect(proBody.plan.monthlyLiveSecondsLimit).toBe(300);
       expect(proBody.plan.liveSessionMaxSeconds).toBe(180);
       expect(proBody.plan.sharedProjectsLimit).toBe(5);
       expect(proBody.plan.projectMembersLimit).toBe(5);
@@ -129,8 +129,8 @@ test(
       expect(premiumBody.plan.id).toBe("premium");
       expect(premiumBody.plan.activeAgentLimit).toBe(10);
       expect(premiumBody.plan.monthlyScheduledTasksLimit).toBeNull();
-      expect(premiumBody.plan.monthlyAiCallsLimit).toBe(1000);
-      expect(premiumBody.plan.monthlyLiveSecondsLimit).toBe(2700);
+      expect(premiumBody.plan.monthlyAiCallsLimit).toBe(350);
+      expect(premiumBody.plan.monthlyLiveSecondsLimit).toBe(900);
       expect(premiumBody.plan.liveSessionMaxSeconds).toBe(300);
       expect(premiumBody.plan.sharedProjectsLimit).toBe(15);
       expect(premiumBody.plan.projectMembersLimit).toBe(15);
@@ -145,8 +145,8 @@ test(
       expect(apexBody.plan.id).toBe("apex");
       expect(apexBody.plan.activeAgentLimit).toBe(25);
       expect(apexBody.plan.monthlyScheduledTasksLimit).toBeNull();
-      expect(apexBody.plan.monthlyAiCallsLimit).toBe(3000);
-      expect(apexBody.plan.monthlyLiveSecondsLimit).toBe(7200);
+      expect(apexBody.plan.monthlyAiCallsLimit).toBe(1000);
+      expect(apexBody.plan.monthlyLiveSecondsLimit).toBe(2700);
       expect(apexBody.plan.liveSessionMaxSeconds).toBe(600);
       expect(apexBody.plan.sharedProjectsLimit).toBeNull();
       expect(apexBody.plan.projectMembersLimit).toBe(50);
@@ -297,7 +297,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("2 体 / 5 体")).toBeVisible();
   await expect(content.getByText("上限まであと 3 体")).toBeVisible();
-  await expect(content.getByText("上限まであと 300 回")).toBeVisible();
+  await expect(content.getByText("上限まであと 100 回")).toBeVisible();
   await expect(content.getByText("上限まで残り 1 GB")).toBeVisible();
   await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
   await capture(page, "plan-pro-1280");

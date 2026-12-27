@@ -45,10 +45,20 @@ test("「プラン・お支払い」画面は構造化された価格表示と�
   }
 });
 
-test("比較は契約価格の種類を問わず選択肢の直前の上限と解放条件を見る", () => {
+test("比較表は4プランを横並びで比較し、直前の上限・解放条件・選択列同期・横幅対応を満たす", () => {
   const panel = readFileSync("src/app/account/plan-panel.tsx", "utf8");
-  assert.match(panel, /previous=\{availablePlans\[index - 1\]\}/);
+  const dialogCss = readFileSync("public/live/plan-dialog.css", "utf8");
+  assert.match(panel, /const previous = plans\[index - 1\];/);
   assert.match(panel, /prior != null && \(value === null \|\| value > prior\)/);
   assert.match(panel, /learning && previous !== undefined && !supportsInstructionLearning\(previous.id\)/);
   assert.match(panel, /className="plan-gain-label"/);
+  assert.match(panel, /<PlanComparisonTable[\s\S]*plans=\{availablePlans\}[\s\S]*selectedId=\{selectedId\}[\s\S]*onSelect=\{\(id\) =>/);
+  assert.match(panel, /<table className="plan-compare-table">/);
+  assert.match(panel, /className="plan-compare-col-btn"[\s\S]*aria-pressed=\{chosen\}/);
+  assert.match(panel, /className="plan-dialog-actions"/);
+  assert.match(dialogCss, /\.plan-chooser-dialog \.plan-option-grid[\s\S]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(dialogCss, /@media \(max-width: 719px\)[\s\S]*\.plan-chooser-dialog \.plan-option-grid[\s\S]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(dialogCss, /\.plan-compare-wrap\s*\{[\s\S]*position:\s*relative;[\s\S]*overflow-x:\s*auto;/);
+  assert.match(dialogCss, /\.plan-compare-table th\.plan-compare-metric[\s\S]*position:\s*sticky;\s*left:\s*0;/);
+  assert.match(dialogCss, /\.plan-chooser-dialog \.plan-dialog-actions[\s\S]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
 });

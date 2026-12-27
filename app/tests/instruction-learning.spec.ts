@@ -80,17 +80,16 @@ for (const width of [390, 1280]) {
     const planDialog = page.locator("dialog.plan-dialog[open]");
     // Premium の値には比較元の読み上げ用テキストが付く。「非対応」とは区別する。
     const supported = /(?:^|\s)対応$/;
+    const learningRow = planDialog.locator("table.plan-compare-table tbody tr").filter({
+      has: page.getByRole("rowheader", { name: "修正依頼からの自動学習", exact: true }),
+    });
     for (const [plan, status] of Object.entries({
       free: /^対象外$/,
       pro: /^対象外$/,
       premium: supported,
       apex: supported,
     })) {
-      const option = planDialog.locator(`.plan-option:has(input[value="${plan}"])`);
-      const learning = option.getByRole("listitem").filter({
-        has: page.getByText("修正依頼からの自動学習", { exact: true }),
-      });
-      await expect(learning.getByText(status)).toBeVisible();
+      await expect(learningRow.locator(`td[data-plan-col="${plan}"]`)).toHaveText(status);
     }
     await planDialog.locator('input[value="premium"]').check();
     await planDialog.getByRole("button", { name: "プランを変更" }).click();

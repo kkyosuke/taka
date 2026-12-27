@@ -391,34 +391,312 @@ html:has(.plan-dialog[open]) {
 }
 
 /* Shared by the board and standalone account chooser. */
-.plan-dialog .plan-specs {
-  list-style:none;
-  padding:0;
-  margin:4px 0 0;
-  color:inherit;
-  font-size:13px;
-  line-height:1.45;
-  font-variant-numeric:tabular-nums;
+.board-plan dialog.plan-dialog.plan-chooser-dialog,
+#account-controls .board-plan dialog.plan-dialog.plan-chooser-dialog {
+  width: min(860px, 100% - 16px);
+  padding: 18px;
 }
-.plan-dialog .plan-specs li {
-  display:grid;
-  grid-template-columns:minmax(0, 1fr) minmax(0, 43%);
-  align-items:baseline;
-  gap:6px;
-  padding:4px 0;
-  border:0;
-  border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);
-  overflow-wrap:anywhere;
+.board-plan dialog.plan-chooser-dialog .plan-form,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-form {
+  grid-template-columns: minmax(0, 1fr);
 }
-.plan-dialog .plan-specs li > :last-child { text-align:right; }
+.board-plan dialog.plan-chooser-dialog .plan-form > *,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-form > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.board-plan dialog.plan-chooser-dialog .plan-choices,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-grid,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+  padding: 1px;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 10px 11px;
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option:hover,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option:hover {
+  background: color-mix(in srgb, var(--account-accent, var(--blue)) 6%, transparent);
+}
+.board-plan dialog.plan-chooser-dialog .plan-option.selected,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option.selected {
+  border-color: var(--account-accent, var(--blue));
+  box-shadow: 0 0 0 1px var(--account-accent, var(--blue));
+  background: color-mix(in srgb, var(--account-accent, var(--blue)) 8%, transparent);
+}
+.board-plan dialog.plan-chooser-dialog .plan-option input[type="radio"],
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  flex: none;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-head,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-head strong,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-head strong {
+  font-size: 14px;
+  line-height: 1.3;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-price,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-price {
+  margin-left: 0;
+  width: 100%;
+  display: grid;
+  justify-content: flex-start;
+  justify-items: start;
+  text-align: left;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-discount,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-discount {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-amount,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-amount {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--bright, var(--ink));
+}
+.board-plan dialog.plan-chooser-dialog .plan-option-summary,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-option-summary {
+  margin-top: auto;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--soft, var(--muted));
+  overflow-wrap: anywhere;
+}
+
+.plan-compare-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+.plan-compare-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.plan-compare-table th,
+.plan-compare-table td {
+  padding: 8px 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.plan-compare-table thead th {
+  border-top: 0;
+  padding: 4px 4px;
+  font-weight: 700;
+  text-align: center;
+  border-bottom: 1px solid var(--edge, var(--line));
+  background: color-mix(in srgb, currentColor 3%, var(--surface, #fff));
+}
+.plan-compare-table th.plan-compare-metric {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 28%;
+  text-align: left;
+  font-weight: 600;
+  padding-left: 10px;
+  padding-right: 6px;
+  background: var(--surface, #fff);
+}
+.plan-compare-table thead th.plan-compare-metric {
+  z-index: 2;
+  padding: 8px 6px 8px 10px;
+  background: color-mix(in srgb, currentColor 3%, var(--surface, #fff));
+}
+.plan-compare-table thead th.plan-compare-col.selected {
+  background: color-mix(in srgb, var(--account-accent, var(--blue)) 13%, var(--surface, #fff));
+  border-bottom: 2px solid var(--account-accent, var(--blue));
+}
+.plan-compare-table tbody td.plan-compare-cell {
+  position: relative;
+  text-align: right;
+  padding-right: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease;
+}
+.plan-compare-table tbody tr[data-compare-row="visualSpec"] td.plan-compare-cell {
+  white-space: normal;
+}
+.plan-compare-table tbody tr:nth-child(even) td.plan-compare-cell:not(.selected) {
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
+}
+.plan-compare-table tbody td.plan-compare-cell.selected {
+  background: color-mix(in srgb, var(--account-accent, var(--blue)) 8%, transparent);
+}
+.plan-compare-table tbody td.plan-compare-cell.muted {
+  color: var(--soft, var(--muted));
+}
+.plan-compare-table button.plan-compare-col-btn,
+#account-controls .plan-compare-table button.plan-compare-col-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.plan-compare-table button.plan-compare-col-btn:disabled,
+#account-controls .plan-compare-table button.plan-compare-col-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.plan-compare-col-name {
+  white-space: nowrap;
+}
+.plan-compare-col.selected .plan-compare-col-name {
+  color: var(--account-accent, var(--blue));
+}
+.plan-compare-active-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--account-accent, var(--blue));
+  background: color-mix(in srgb, var(--account-accent, var(--blue)) 14%, transparent);
+  white-space: nowrap;
+}
 .plan-dialog .plan-gain {
-  color:var(--account-accent,var(--blue));
-  font-weight:750;
+  color: var(--account-accent, var(--blue));
+  font-weight: 750;
+}
+.plan-dialog .plan-gain-arrow {
+  margin-right: 1px;
 }
 .plan-dialog .plan-gain-label {
-  position:absolute;
-  width:1px;
-  height:1px;
-  overflow:hidden;
-  clip-path:inset(50%);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.board-plan dialog.plan-chooser-dialog .plan-dialog-actions,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-dialog-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.board-plan dialog.plan-chooser-dialog .plan-dialog-actions > button,
+#account-controls .board-plan dialog.plan-chooser-dialog .plan-dialog-actions > button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 0;
+}
+@media (max-width: 719px) {
+  .board-plan dialog.plan-dialog.plan-chooser-dialog,
+  #account-controls .board-plan dialog.plan-dialog.plan-chooser-dialog {
+    padding: 14px 10px;
+  }
+  .board-plan dialog.plan-chooser-dialog .plan-option-grid,
+  #account-controls .board-plan dialog.plan-chooser-dialog .plan-option-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .board-plan dialog.plan-chooser-dialog .plan-option,
+  #account-controls .board-plan dialog.plan-chooser-dialog .plan-option {
+    padding: 8px 9px;
+    gap: 4px;
+  }
+  .board-plan dialog.plan-chooser-dialog .plan-option-amount,
+  #account-controls .board-plan dialog.plan-chooser-dialog .plan-option-amount {
+    font-size: 14px;
+  }
+  .board-plan dialog.plan-chooser-dialog .plan-legal-link,
+  #account-controls .board-plan dialog.plan-chooser-dialog .plan-legal-link {
+    white-space: normal;
+  }
+  .plan-compare-table {
+    font-size: 11px;
+    min-width: 320px;
+  }
+  .plan-compare-table th,
+  .plan-compare-table td {
+    padding: 6px 2px;
+  }
+  .plan-compare-table th.plan-compare-metric {
+    width: 28%;
+    font-size: 10.5px;
+    padding-left: 7px;
+    padding-right: 3px;
+  }
+  .plan-compare-table thead th.plan-compare-metric {
+    padding: 6px 3px 6px 7px;
+  }
+  .plan-compare-table tbody td.plan-compare-cell {
+    padding-right: 5px;
+  }
+  .plan-compare-table button.plan-compare-col-btn,
+  #account-controls .plan-compare-table button.plan-compare-col-btn {
+    font-size: 11px;
+    padding: 4px 1px;
+  }
 }
