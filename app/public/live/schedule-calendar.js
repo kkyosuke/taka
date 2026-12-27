@@ -165,7 +165,7 @@
   let calendarData = null;
   let fetchError = false;
   let loading = false;
-  let fetchSeq = 0;
+  let monthRead = null;
   let hostEl = null;
   let toggleEl = null;
 
@@ -179,6 +179,7 @@
   }
 
   function saveView(next) {
+    if (next !== viewMode) window.takaBoard?.resetPullRefresh({ animate: true });
     viewMode = next === "calendar" ? "calendar" : "list";
     try {
       localStorage.setItem(VIEW_STORAGE_KEY, viewMode);
@@ -187,30 +188,55 @@
     }
   }
 
-  async function ensureMonthLoaded(monthStr, force = false) {
+  function ensureMonthLoaded(monthStr, { force = false, manual = false } = {}) {
     if (typeof liveBoard === "undefined") return;
-    if (!force && loadedMonth === monthStr && calendarData) return;
-    const seq = ++fetchSeq;
+    if (!force && !manual && loadedMonth === monthStr && calendarData) return;
+    // A pull can join the current read. A save must always fetch fresh data.
+    if (manual && monthRead?.month === monthStr) {
+      monthRead.manual = true;
+      return monthRead.result;
+    }
+    const read = { month: monthStr, manual };
+    monthRead = read;
+    read.result = fetchMonth(read);
+    return read.result;
+  }
+
+  async function fetchMonth(read) {
+    const previous = read.month === loadedMonth ? calendarData : null;
     loading = true;
     fetchError = false;
-    renderCalendar();
+    if (previous) hostEl?.setAttribute("aria-busy", "true");
+    else renderCalendar();
     try {
-      const res = await liveBoard.api("schedules/calendar?month=" + encodeURIComponent(monthStr));
-      if (seq !== fetchSeq) return;
-      loadedMonth = monthStr;
+      const res = await liveBoard.api("schedules/calendar?month=" + encodeURIComponent(read.month));
+      if (read !== monthRead) return;
+      loadedMonth = read.month;
       calendarData = res;
       fetchError = false;
       if (res?.today && !selectedDate) selectedDate = res.today;
+      return true;
     } catch {
-      if (seq === fetchSeq) {
+      if (read !== monthRead) return;
+      // The pull indicator provides retry without replacing the visible month.
+      if (!previous || !read.manual) {
         loadedMonth = "";
         calendarData = null;
+        fetchError = true;
       }
-      if (seq === fetchSeq) fetchError = true;
+      return false;
     } finally {
-      if (seq === fetchSeq) {
+      if (read === monthRead) {
+        monthRead = null;
         loading = false;
-        renderCalendar();
+        if (previous && calendarData === previous) {
+          hostEl?.removeAttribute("aria-busy");
+        } else {
+          const scroller = ".sched-cal-week-overview, .sched-cal-timeline";
+          const top = previous && hostEl?.querySelector(scroller)?.scrollTop;
+          renderCalendar();
+          if (top) hostEl.querySelector(scroller)?.scrollTo(0, top);
+        }
       }
     }
   }
@@ -233,8 +259,14 @@
 
   function selectDate(nextDate) {
     if (!parseYmd(nextDate)) return;
-    selectedDate = nextDate;
     const nextMonth = nextDate.slice(0, 7);
+    if (nextMonth !== selectedDate.slice(0, 7)) {
+      window.takaBoard?.resetPullRefresh({ animate: true });
+      // Going back to the cached month starts no new read to supersede the old one.
+      monthRead = null;
+      loading = false;
+    }
+    selectedDate = nextDate;
     if (nextMonth !== loadedMonth) {
       void ensureMonthLoaded(nextMonth);
     } else {
@@ -676,7 +708,7 @@
       retry.type = "button";
       retry.className = "sched-cal-retry";
       retry.textContent = "再読み込み";
-      retry.onclick = () => void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+      retry.onclick = () => void ensureMonthLoaded(selectedDate.slice(0, 7), { force: true });
       errBox.append(msg, retry);
       stage.append(errBox);
       restoreFocus();
@@ -950,7 +982,7 @@
   function enterSchedules() {
     activeOnSchedules = true;
     mount({ load: false });
-    if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+    if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), { force: true });
   }
   function onRoute(page) {
     if (page === "schedules") {
@@ -975,8 +1007,8 @@
     statusLabel,
     mount,
     onRoute,
-    refresh: () => {
-      if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+    refresh: ({ manual = false } = {}) => {
+      if (viewMode === "calendar") return ensureMonthLoaded(selectedDate.slice(0, 7), { force: true, manual });
     },
     setZoom: applyZoom,
   };

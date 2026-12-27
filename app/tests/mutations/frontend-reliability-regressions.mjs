@@ -55,10 +55,14 @@ export default {
     ],
 
     // 3. schedule-calendar.js: reset loadedMonth on failure, fallback plan hash
+    ["scheduleCalendar", "manual && monthRead?.month === monthStr", "false"],
+    ["scheduleCalendar", "if (!previous || !read.manual)", "if (true)"],
+    ["scheduleCalendar", "if (read !== monthRead) return;", "if (read !== monthRead) return true;"],
+    ["scheduleCalendar", "monthRead = null;\n      loading = false;", "loading = false;"],
     [
       "scheduleCalendar",
-      "      if (seq === fetchSeq) {\n        loadedMonth = \"\";\n        calendarData = null;\n      }",
-      "      if (seq === fetchSeq) {\n        calendarData = null;\n      }",
+      "loadedMonth = \"\";\n        calendarData = null;",
+      "calendarData = null;",
     ],
     [
       "scheduleCalendar",

@@ -890,7 +890,7 @@ window.addEventListener("resize", () => {
 });
 const boardTabSwipe = liveBoard && installBoardTabSwipe({
   activePage: () => currentPage,
-  resetPull: () => liveBoard.resetPullRefresh(),
+  resetPull: () => liveBoard.resetPullRefresh({ animate: true }),
   prepare(destination) {
     if (destination === "create") liveBoard.renderCreate({ preview: true });
     if (destination === "schedules") window.takaScheduleCalendar?.mount?.({ load: false });
