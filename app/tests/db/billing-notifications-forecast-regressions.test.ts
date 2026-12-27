@@ -21,8 +21,8 @@ import { TaskError } from "../../src/server/tasks/validation.ts";
 // Synthetic keys constructed dynamically so static secret scanners never false-positive.
 const TEST_SECRET_KEY = ["sk", "test", "0".repeat(24)].join("_");
 const TEST_WEBHOOK_SECRET = ["whsec", "test", "1".repeat(24)].join("_");
+const TEST_STANDARD_PRICE = "price_standard_monthly_test";
 const TEST_PRO_PRICE = "price_pro_monthly_test";
-const TEST_PREMIUM_PRICE = "price_premium_monthly_test";
 const TEST_APEX_PRICE = "price_apex_monthly_test";
 const TEST_PORTAL_CONFIG = "bpc_test_123";
 
@@ -31,8 +31,8 @@ function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
     TAKA_STAGE: "dev",
     STRIPE_SECRET_KEY: TEST_SECRET_KEY,
     STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+    STRIPE_PRICE_STANDARD_MONTHLY: TEST_STANDARD_PRICE,
     STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
-    STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
     STRIPE_PRICE_APEX_MONTHLY: TEST_APEX_PRICE,
     STRIPE_INTRO_COUPON_ID: "coupon_test_30",
     STRIPE_PORTAL_CONFIGURATION_ID: TEST_PORTAL_CONFIG,
@@ -369,7 +369,7 @@ test("reconcileBillingSubscriptions は直近更新の past_due/incomplete/期�
 test("cancelBoardSubscriptionForUser は billing mode が unavailable のときに DB だけ解約せず 503 で失敗する", async (t) => {
   const { sqlite, db } = setupDb(t);
   sqlite.exec(`
-    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES ('b1', 'pro', 'pro', 'pro', 1000);
+    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, plan_code, updated_at) VALUES ('b1', 'pro', 'premium', 'premium', 'pro', 1000);
     INSERT INTO board_billing(board_id, stripe_customer_id, stripe_subscription_id, stripe_price_id, subscription_status, cancel_at_period_end, last_event_created, updated_at)
     VALUES ('b1', 'cus_u1', 'sub_u1', '${TEST_PRO_PRICE}', 'active', 0, 100, 1000);
   `);

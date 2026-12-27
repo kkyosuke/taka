@@ -51,13 +51,13 @@ test("特定商取引法に基づく表記の必須12項目が揃い、販売価
   assert.match(
     priceText,
     new RegExp(
-      `Proプラン：¥${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（初回6か月 30% OFF／通常 ¥${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+      `Standardプラン：¥${planCatalog.standard.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（初回6か月 30% OFF／通常 ¥${planCatalog.standard.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
   assert.match(
     priceText,
     new RegExp(
-      `Premiumプラン：¥${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（初回6か月 30% OFF／通常 ¥${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
+      `Proプラン：¥${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}／月（税込）（初回6か月 30% OFF／通常 ¥${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月）`,
     ),
   );
   assert.match(

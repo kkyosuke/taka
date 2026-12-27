@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
-import { ownerPlanQuery } from "../../src/server/plans/service.ts";
+import { ownerPlanQuery, planIdFromRow } from "../../src/server/plans/service.ts";
 import { resolvePlanId } from "../../src/shared/plans.ts";
 import {
   AURORA_CHANCE,
@@ -77,9 +77,10 @@ function withFakeDocument<T>(fn: () => T): T {
 
 test("resolvePlanId は正当なプランだけを許可し未知の値は free にフォールバックする", () => {
   assert.equal(resolvePlanId("free"), "free");
+  assert.equal(resolvePlanId("standard"), "standard");
   assert.equal(resolvePlanId("pro"), "pro");
-  assert.equal(resolvePlanId("premium"), "premium");
   assert.equal(resolvePlanId("apex"), "apex");
+  assert.equal(resolvePlanId("premium"), "free");
   assert.equal(resolvePlanId("enterprise"), "free");
   assert.equal(resolvePlanId(null), "free");
   assert.equal(resolvePlanId(undefined), "free");
@@ -101,39 +102,39 @@ test("ownerPlanQuery は所有者ごとのプランをインデックス経由�
     INSERT INTO user(id,name,email,emailVerified) VALUES
       ('u-none','None','none@example.test',1),
       ('u-free','Free','free@example.test',1),
+      ('u-standard','Standard','standard@example.test',1),
       ('u-pro','Pro','pro@example.test',1),
-      ('u-premium','Premium','premium@example.test',1),
       ('u-apex','Apex','apex@example.test',1);
   `);
   migrateDomain(sqlite);
   sqlite.exec(`
     INSERT INTO board(id, owner_id, created_at) VALUES
       ('b-free', 'u-free', 0),
+      ('b-standard', 'u-standard', 0),
       ('b-pro', 'u-pro', 0),
-      ('b-premium', 'u-premium', 0),
       ('b-apex', 'u-apex', 0);
-    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at) VALUES
-      ('b-pro', 'pro', NULL, NULL, 100),
-      ('b-premium', 'pro', 'premium', NULL, 200),
-      ('b-apex', 'pro', 'premium', 'apex', 300);
+    INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, plan_code, updated_at) VALUES
+      ('b-standard', 'pro', NULL, NULL, NULL, 100),
+      ('b-pro', 'pro', 'premium', NULL, NULL, 200),
+      ('b-apex', 'pro', 'premium', 'apex', 'apex', 300);
   `);
   const db = localDatabase(sqlite);
 
   const noBoardRows = await ownerPlanQuery(db, "u-none");
   assert.equal(noBoardRows.length, 0);
-  assert.equal(resolvePlanId(noBoardRows[0]?.planTier ?? noBoardRows[0]?.tier ?? noBoardRows[0]?.planId), "free");
+  assert.equal(planIdFromRow(noBoardRows[0]), "free");
 
   const [freeRow] = await ownerPlanQuery(db, "u-free");
-  assert.equal(resolvePlanId(freeRow?.planTier ?? freeRow?.tier ?? freeRow?.planId), "free");
+  assert.equal(planIdFromRow(freeRow), "free");
+
+  const [standardRow] = await ownerPlanQuery(db, "u-standard");
+  assert.equal(planIdFromRow(standardRow), "standard");
 
   const [proRow] = await ownerPlanQuery(db, "u-pro");
-  assert.equal(resolvePlanId(proRow?.planTier ?? proRow?.tier ?? proRow?.planId), "pro");
-
-  const [premiumRow] = await ownerPlanQuery(db, "u-premium");
-  assert.equal(resolvePlanId(premiumRow?.planTier ?? premiumRow?.tier ?? premiumRow?.planId), "premium");
+  assert.equal(planIdFromRow(proRow), "pro");
 
   const [apexRow] = await ownerPlanQuery(db, "u-apex");
-  assert.equal(resolvePlanId(apexRow?.planTier ?? apexRow?.tier ?? apexRow?.planId), "apex");
+  assert.equal(planIdFromRow(apexRow), "apex");
 
   // Verify the generated SQL uses indexed lookups and performs no full table scan.
   const query = ownerPlanQuery(db, "u-apex").toSQL();
@@ -155,25 +156,25 @@ test("完了祝いはプラン別に段階的に豪華になり、無料と飛�
     assert.equal(freeBurst.children.filter((c) => c.className.includes("ring")).length, 0);
     assert.equal(freeBird.animations[0].options.duration, 740);
 
-    // Pro spin adds 2 shimmer rings + 32 pieces (including stars).
+    // Standard spin adds 2 shimmer rings + 32 pieces (including stars).
+    const standardBird = makeFakeElement("svg");
+    const standardBurst = makeFakeElement("div");
+    const standardAnims = spin(standardBird as unknown as SVGSVGElement, standardBurst as unknown as HTMLElement, "standard");
+    assert.equal(standardAnims.length, 35);
+    assert.equal(standardBurst.children.filter((c) => c.className === "celebrate-ring").length, 2);
+    assert.ok(standardBurst.children.filter((c) => c.className === "star").length >= 10);
+    assert.equal(standardBird.animations[0].options.duration, 840);
+
+    // Pro spin adds 3 aurora rings + 42 pieces (aurora-star & feather) + 720deg double spin.
     const proBird = makeFakeElement("svg");
     const proBurst = makeFakeElement("div");
     const proAnims = spin(proBird as unknown as SVGSVGElement, proBurst as unknown as HTMLElement, "pro");
-    assert.equal(proAnims.length, 35);
-    assert.equal(proBurst.children.filter((c) => c.className === "celebrate-ring").length, 2);
-    assert.ok(proBurst.children.filter((c) => c.className === "star").length >= 10);
-    assert.equal(proBird.animations[0].options.duration, 840);
-
-    // Premium spin adds 3 aurora rings + 42 pieces (aurora-star & feather) + 720deg double spin.
-    const premBird = makeFakeElement("svg");
-    const premBurst = makeFakeElement("div");
-    const premAnims = spin(premBird as unknown as SVGSVGElement, premBurst as unknown as HTMLElement, "premium");
-    assert.equal(premAnims.length, 46);
-    assert.equal(premBurst.children.filter((c) => c.className === "celebrate-aurora-ring").length, 3);
-    assert.equal(premBurst.children.filter((c) => c.className === "aurora-star").length, 14);
-    assert.equal(premBurst.children.filter((c) => c.className === "feather").length, 14);
-    assert.ok(premBird.animations[0].keyframes.some((f) => String(f.transform).includes("720deg")));
-    assert.equal(premBird.animations[0].options.duration, 1120);
+    assert.equal(proAnims.length, 46);
+    assert.equal(proBurst.children.filter((c) => c.className === "celebrate-aurora-ring").length, 3);
+    assert.equal(proBurst.children.filter((c) => c.className === "aurora-star").length, 14);
+    assert.equal(proBurst.children.filter((c) => c.className === "feather").length, 14);
+    assert.ok(proBird.animations[0].keyframes.some((f) => String(f.transform).includes("720deg")));
+    assert.equal(proBird.animations[0].options.duration, 1120);
 
     // Apex spin adds 4 apex rings + 54 pieces (14 apex-star, 14 aurora-star, 13 apex-feather, 13 confetti) + 1080deg triple spin.
     const apexBird = makeFakeElement("svg");
@@ -195,15 +196,15 @@ test("完了祝いはプラン別に段階的に豪華になり、無料と飛�
     assert.equal(nagiFreeBurst.children.filter((c) => c.className === "bubble").length, 24);
     assert.equal(freeWings[0].animations[0].options.composite, "add");
 
-    const premWings = [makeFakeElement("use"), makeFakeElement("use")];
-    const nagiPremBird = makeFakeElement("svg", premWings);
-    const nagiPremBurst = makeFakeElement("div");
-    spreadWings(nagiPremBird as unknown as SVGSVGElement, nagiPremBurst as unknown as HTMLElement, "premium");
-    assert.equal(nagiPremBurst.children.filter((c) => c.className === "celebrate-aurora-ring").length, 3);
-    assert.equal(nagiPremBurst.children.filter((c) => c.className === "aurora-star").length, 14);
-    assert.equal(nagiPremBurst.children.filter((c) => c.className === "bubble").length, 14);
-    assert.equal(premWings[0].animations[0].options.composite, "add");
-    assert.equal(nagiPremBird.animations[0].options.duration, 1680);
+    const proWings = [makeFakeElement("use"), makeFakeElement("use")];
+    const nagiProBird = makeFakeElement("svg", proWings);
+    const nagiProBurst = makeFakeElement("div");
+    spreadWings(nagiProBird as unknown as SVGSVGElement, nagiProBurst as unknown as HTMLElement, "pro");
+    assert.equal(nagiProBurst.children.filter((c) => c.className === "celebrate-aurora-ring").length, 3);
+    assert.equal(nagiProBurst.children.filter((c) => c.className === "aurora-star").length, 14);
+    assert.equal(nagiProBurst.children.filter((c) => c.className === "bubble").length, 14);
+    assert.equal(proWings[0].animations[0].options.composite, "add");
+    assert.equal(nagiProBird.animations[0].options.duration, 1680);
 
     const apexWings = [makeFakeElement("use"), makeFakeElement("use")];
     const nagiApexBird = makeFakeElement("svg", apexWings);
@@ -238,40 +239,40 @@ test("タップ反応はプラン別に演出が変わり、個別transformプ�
     assert.equal(freeImg.animations[0].id, "todo-companion-hop");
     assert.ok(freeImg.animations[0].keyframes.every((k) => k.transform === undefined));
 
-    // Pro: tilt hop + 8 stars (wave) or 8 bubbles (sway).
+    // Standard: tilt hop + 8 stars (wave) or 8 bubbles (sway).
+    const standardImg = makeFakeElement("span");
+    const standardLayer = makeFakeElement("div");
+    const standardRes = reactTap(standardImg as unknown as Element, standardLayer as unknown as HTMLElement, "wave", "standard");
+    assert.equal(standardRes.animations.length, 9);
+    assert.equal(standardRes.duration, 780);
+    assert.equal(standardLayer.children.filter((c) => c.className === "star").length, 8);
+    assert.ok(standardImg.animations[0].keyframes.every((k) => k.transform === undefined));
+
+    const standardNagiLayer = makeFakeElement("div");
+    reactTap(makeFakeElement("span") as unknown as Element, standardNagiLayer as unknown as HTMLElement, "sway", "standard");
+    assert.equal(standardNagiLayer.children.filter((c) => c.className === "bubble").length, 8);
+
+    // Pro: 360deg spin-hop + 1 aurora ring + 14 sparkles.
     const proImg = makeFakeElement("span");
     const proLayer = makeFakeElement("div");
     const proRes = reactTap(proImg as unknown as Element, proLayer as unknown as HTMLElement, "wave", "pro");
-    assert.equal(proRes.animations.length, 9);
-    assert.equal(proRes.duration, 780);
-    assert.equal(proLayer.children.filter((c) => c.className === "star").length, 8);
+    assert.equal(proRes.animations.length, 16);
+    assert.equal(proRes.duration, 960);
+    assert.equal(proLayer.children.filter((c) => c.className === "react-aurora-ring").length, 1);
+    assert.equal(proLayer.children.filter((c) => c.className === "aurora-star").length, 7);
+    assert.equal(proLayer.children.filter((c) => c.className === "star").length, 7);
+    assert.ok(proImg.animations[0].keyframes.some((k) => k.rotate === "360deg"));
     assert.ok(proImg.animations[0].keyframes.every((k) => k.transform === undefined));
-
-    const proNagiLayer = makeFakeElement("div");
-    reactTap(makeFakeElement("span") as unknown as Element, proNagiLayer as unknown as HTMLElement, "sway", "pro");
-    assert.equal(proNagiLayer.children.filter((c) => c.className === "bubble").length, 8);
-
-    // Premium: 360deg spin-hop + 1 aurora ring + 14 sparkles.
-    const premImg = makeFakeElement("span");
-    const premLayer = makeFakeElement("div");
-    const premRes = reactTap(premImg as unknown as Element, premLayer as unknown as HTMLElement, "wave", "premium");
-    assert.equal(premRes.animations.length, 16);
-    assert.equal(premRes.duration, 960);
-    assert.equal(premLayer.children.filter((c) => c.className === "react-aurora-ring").length, 1);
-    assert.equal(premLayer.children.filter((c) => c.className === "aurora-star").length, 7);
-    assert.equal(premLayer.children.filter((c) => c.className === "star").length, 7);
-    assert.ok(premImg.animations[0].keyframes.some((k) => k.rotate === "360deg"));
-    assert.ok(premImg.animations[0].keyframes.every((k) => k.transform === undefined));
     // Regression: rotate must not stop at an intermediate 180deg keyframe with ease-out/ease-in-out
     // which causes angular velocity to drop to 0 while upside down.
-    const premFrames = premImg.animations[0].keyframes;
-    const rotateFrames = premFrames.filter((k) => k.rotate !== undefined);
+    const proFrames = proImg.animations[0].keyframes;
+    const rotateFrames = proFrames.filter((k) => k.rotate !== undefined);
     assert.deepEqual(
       rotateFrames.map((k) => k.rotate),
       ["0deg", "0deg", "360deg", "360deg", "360deg"],
     );
-    const apexFrame = premFrames.find((k) => k.translate === "0 -30px");
-    assert.ok(apexFrame, "Premium hop should reach -30px apex");
+    const apexFrame = proFrames.find((k) => k.translate === "0 -30px");
+    assert.ok(apexFrame, "Pro hop should reach -30px apex");
     assert.equal(apexFrame.rotate, undefined);
     assert.equal(apexFrame.easing, "ease-in");
 

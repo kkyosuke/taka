@@ -42,13 +42,14 @@ export const url = origin;
 const billing = cfg.stripe
   ? provisionStripe(cfg.stage, origin, cfg.stripe.secretKey)
   : undefined;
+export const stripeStandardPriceId = billing?.standardMonthlyPriceId;
 export const stripeProPriceId = billing?.proMonthlyPriceId;
-export const stripePremiumPriceId = billing?.premiumMonthlyPriceId;
 export const stripeApexPriceId = billing?.apexMonthlyPriceId;
-export const stripeLegacyProPriceId = billing?.legacyProMonthlyPriceId;
-export const stripeLegacyPremiumPriceId = billing?.legacyPremiumMonthlyPriceId;
+export const stripeLegacyStandardPriceIds = billing?.legacyStandardMonthlyPriceIds;
+export const stripeLegacyProPriceIds = billing?.legacyProMonthlyPriceIds;
+export const stripeLegacyApexPriceIds = billing?.legacyApexMonthlyPriceIds;
 export const stripeReleaseCouponId = billing?.releaseCouponId;
-export const stripeLegacyReleaseCouponId = billing?.legacyReleaseCouponId;
+export const stripeLegacyReleaseCouponIds = billing?.legacyReleaseCouponIds;
 export const stripePortalConfigurationId = billing?.portalConfigurationId;
 
 // Removing the key disables the binding without deleting the stack's gateway.
@@ -243,17 +244,18 @@ const live = deploy(
         ? [
             secret("STRIPE_SECRET_KEY", cfg.stripe.secretKey),
             secret("STRIPE_WEBHOOK_SECRET", billing.webhookSecret),
+            { type: "plain_text", name: "STRIPE_PRICE_STANDARD_MONTHLY", text: billing.standardMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PRICE_PRO_MONTHLY", text: billing.proMonthlyPriceId },
-            { type: "plain_text", name: "STRIPE_PRICE_PREMIUM_MONTHLY", text: billing.premiumMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PRICE_APEX_MONTHLY", text: billing.apexMonthlyPriceId },
+            { type: "plain_text", name: "STRIPE_PREVIOUS_PRICE_STANDARD_MONTHLY", text: billing.previousStandardMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PREVIOUS_PRICE_PRO_MONTHLY", text: billing.previousProMonthlyPriceId },
-            { type: "plain_text", name: "STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY", text: billing.previousPremiumMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PREVIOUS_PRICE_APEX_MONTHLY", text: billing.previousApexMonthlyPriceId },
             { type: "plain_text", name: "STRIPE_PREVIOUS_RELEASE_COUPON_ID", text: billing.previousReleaseCouponId },
-            { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PRO_MONTHLY", text: billing.legacyProMonthlyPriceId },
-            { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY", text: billing.legacyPremiumMonthlyPriceId },
+            { type: "plain_text", name: "STRIPE_LEGACY_PRICE_STANDARD_MONTHLY", text: billing.legacyStandardMonthlyPriceIds },
+            { type: "plain_text", name: "STRIPE_LEGACY_PRICE_PRO_MONTHLY", text: billing.legacyProMonthlyPriceIds },
+            { type: "plain_text", name: "STRIPE_LEGACY_PRICE_APEX_MONTHLY", text: billing.legacyApexMonthlyPriceIds },
             { type: "plain_text", name: "STRIPE_INTRO_COUPON_ID", text: billing.releaseCouponId },
-            { type: "plain_text", name: "STRIPE_LEGACY_RELEASE_COUPON_ID", text: billing.legacyReleaseCouponId },
+            { type: "plain_text", name: "STRIPE_LEGACY_RELEASE_COUPON_ID", text: billing.legacyReleaseCouponIds },
             { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
           ]
         : []),

@@ -1,5 +1,6 @@
 export default {
   files: {
+    "standardLegalV8": "drizzle/0087_pricing_revision_standard_legal.sql",
     "termsV7": "drizzle/0078_intro_terms.sql",
     "pricingTermsV6": "drizzle/0076_plan_pricing_revision.sql",
     "apexLegalV5": "drizzle/0074_apex_legal_revision.sql",
@@ -8,6 +9,11 @@ export default {
     "legal": "src/server/legal.ts",
   },
   cases: [
+    ["domainMigrate", "    [\"0087_pricing_revision_standard_legal\", read(\"0087_pricing_revision_standard_legal.sql\")],\n", ""],
+    ["standardLegalV8", "Standard：月額500円（税込）", "Standard：月額999円（税込）"],
+    ["standardLegalV8", "Standard：月額350円（税込）", "Standard：月額500円（税込）"],
+    ["standardLegalV8", "自動学習対象プランをProまたはApexプラン", "自動学習対象プランをPremiumまたはApexプラン"],
+    ["standardLegalV8", "利用者がProまたはApexプラン", "利用者がPremiumまたはApexプラン"],
     ["termsV7", "契約した日から6か月間", "契約した日から7か月間"],
     ["termsV7", "必要な同意手続きを経て、", ""],
     ["termsV7", "割引終了の30日前", "割引終了の3日前"],

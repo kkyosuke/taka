@@ -28,7 +28,7 @@ export default {
     ["mobileSkyJs", "sky-balloon-glow-${++visitorSeq}", "sky-balloon-glow"],
     ["mobileSkyCss", "stroke: none;\n    stroke-width: 0;\n    overflow: visible;", "stroke: none;\n    stroke-width: 2;\n    overflow: visible;"],
     ["mobileSkyCss", "#mobile-sky[data-light=\"night\"] :is(.sky-plane-beacon, .sky-balloon-glow, .sky-balloon-beacon) {\n    display: inline;\n  }", "#mobile-sky[data-light=\"night\"] :is(.sky-plane-beacon) {\n    display: inline;\n  }"],
-    ["companionEffects", "if (tier === \"pro\") {\n    for (const delay of [0, 140]) {", "if (false) {\n    for (const delay of [0, 140]) {"],
+    ["companionEffects", "if (tier === \"standard\") {\n    for (const delay of [0, 140]) {", "if (false) {\n    for (const delay of [0, 140]) {"],
     ["companionEffects", "for (const delay of [0, 150, 310]) {", "for (const delay of [0]) {"],
     ["companionEffects", "animations.push(spawnRing(burst, \"react-aurora-ring\", 0, 640, 2.4));", ""],
     ["companionEffects", "{ translate: \"0 -30px\", scale: \"1.07\", offset: .48, easing: \"ease-in\" },", "{ translate: \"0 -30px\", rotate: \"180deg\", scale: \"1.07\", offset: .48, easing: \"ease-in-out\" },"],

@@ -82,6 +82,11 @@ export default {
       "",
     ],
     [
+      "planSchema",
+      "check(\n      \"board_plan_code\",\n      sql`${t.planCode} IS NULL OR ${t.planCode} IN ('free', 'standard', 'pro', 'apex')`,\n    ),",
+      "",
+    ],
+    [
       "instructionsSchema",
       "check(\"instruction_extra_hooks\", sql`${t.extraHooks} IS NULL OR json_type(${t.extraHooks}) = 'object'`),",
       "",

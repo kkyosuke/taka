@@ -2142,7 +2142,7 @@ test("D1 0058 は既存の指示を on_claim に引き継ぎ、Hook の制約・
   );
 });
 
-test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制約と3プラン変更を検証する", async () => {
+test("D1 0054・0055・0073・0086 は既存ボードと 0054 の Pro 行を引き継ぎ、制約と4プラン変更を検証する", async () => {
   const binding = await mf.getD1Database("PLAN_UPGRADE");
   await migrate(binding, 0, 54);
   const exec = (statement: string) => binding.prepare(statement).run();
@@ -2155,8 +2155,9 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   await migrate(binding, 55, Infinity);
   const store = createAppDatabase(binding);
   const owner = { boardId: "b", userId: "u" };
+  // 0054 の旧 plan_id='pro'（plan_code NULL）は 0086 以降 Standard へ引き継がれる
   const legacyPro = await boardPlanOverview(store, "legacy-pro");
-  assert.equal(legacyPro.plan.id, "pro");
+  assert.equal(legacyPro.plan.id, "standard");
   const beforeUpgrade = await boardPlanOverview(store, "b");
   assert.equal(beforeUpgrade.plan.id, "free");
   assert.equal(beforeUpgrade.usage.activeAgents, 4);
@@ -2166,38 +2167,44 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-13',1,1)"));
   await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-04',-1,1)"));
 
-  const upgraded = await updateBoardPlan(store, owner, { planId: "pro" });
-  assert.equal(upgraded.plan.id, "pro");
+  const upgraded = await updateBoardPlan(store, owner, { planId: "standard" });
+  assert.equal(upgraded.plan.id, "standard");
+  const storedStandard = await binding
+    .prepare("SELECT plan_id, tier, plan_tier, plan_code FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string; plan_code: string }>();
+  assert.deepEqual(storedStandard, { plan_id: "pro", tier: "pro", plan_tier: "pro", plan_code: "standard" });
   const fifth = await manage(store, owner, ["agents"], "POST", { name: "5体目" });
   assert.ok("id" in fifth);
-  await assert.rejects(manage(store, owner, ["agents"], "POST", { name: "6体目" }), { status: 429 });
-
-  const premium = await updateBoardPlan(store, owner, { planId: "premium" });
-  assert.equal(premium.plan.id, "premium");
-  const stored = await binding
-    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
-    .first<{ plan_id: string; tier: string; plan_tier: string }>();
-  assert.deepEqual(stored, { plan_id: "pro", tier: "premium", plan_tier: "premium" });
   const sixth = await manage(store, owner, ["agents"], "POST", { name: "6体目" });
   assert.ok("id" in sixth);
 
-  // 0073 adds nullable plan_tier with CHECK constraint and Apex support while preserving legacy columns.
+  const pro = await updateBoardPlan(store, owner, { planId: "pro" });
+  assert.equal(pro.plan.id, "pro");
+  const stored = await binding
+    .prepare("SELECT plan_id, tier, plan_tier, plan_code FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string; plan_code: string }>();
+  assert.deepEqual(stored, { plan_id: "pro", tier: "premium", plan_tier: "premium", plan_code: "pro" });
+
+  // 0073 plan_tier & 0086 plan_code CHECK constraints reject invalid values while preserving legacy columns.
   await assert.rejects(
     exec("UPDATE board_plan SET plan_tier='enterprise' WHERE board_id='b'"),
+  );
+  await assert.rejects(
+    exec("UPDATE board_plan SET plan_code='premium' WHERE board_id='b'"),
   );
   const apex = await updateBoardPlan(store, owner, { planId: "apex" });
   assert.equal(apex.plan.id, "apex");
   const storedApex = await binding
-    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
-    .first<{ plan_id: string; tier: string; plan_tier: string }>();
-  assert.deepEqual(storedApex, { plan_id: "pro", tier: "premium", plan_tier: "apex" });
+    .prepare("SELECT plan_id, tier, plan_tier, plan_code FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string; plan_code: string }>();
+  assert.deepEqual(storedApex, { plan_id: "pro", tier: "premium", plan_tier: "apex", plan_code: "apex" });
 
   const downgraded = await updateBoardPlan(store, owner, { planId: "free" });
   assert.equal(downgraded.plan.id, "free");
   const storedFree = await binding
-    .prepare("SELECT plan_id, tier, plan_tier FROM board_plan WHERE board_id='b'")
-    .first<{ plan_id: string; tier: string; plan_tier: string }>();
-  assert.deepEqual(storedFree, { plan_id: "free", tier: "free", plan_tier: "free" });
+    .prepare("SELECT plan_id, tier, plan_tier, plan_code FROM board_plan WHERE board_id='b'")
+    .first<{ plan_id: string; tier: string; plan_tier: string; plan_code: string }>();
+  assert.deepEqual(storedFree, { plan_id: "free", tier: "free", plan_tier: "free", plan_code: "free" });
 });
 
 test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
@@ -2232,8 +2239,8 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
     TAKA_STAGE: "prd",
     STRIPE_SECRET_KEY: secretKey,
     STRIPE_WEBHOOK_SECRET: webhookSecret,
+    STRIPE_PRICE_STANDARD_MONTHLY: "price_d1_standard",
     STRIPE_PRICE_PRO_MONTHLY: "price_d1_pro",
-    STRIPE_PRICE_PREMIUM_MONTHLY: "price_d1_premium",
     STRIPE_PRICE_APEX_MONTHLY: "price_d1_apex",
     STRIPE_INTRO_COUPON_ID: "coupon_d1_30",
   };

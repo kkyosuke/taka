@@ -6,7 +6,7 @@ export default {
     "sitemap": "src/app/sitemap.ts",
   },
   cases: [
-    ["siteHtml", '<dd class="plan-gain">5 体</dd>', '<dd>5 体</dd>'],
+    ["siteHtml", '<dd class="plan-gain">25 体</dd>', '<dd>25 体</dd>'],
     ["siteHtml", "7か月目から通常料金で自動更新", "ずっと割引"],
     ["siteHtml", "割引終了の30日前にメール", "通知なし"],
     ["seo", "siteOrigin = \"https://taka.kyosuke.dev\"", "siteOrigin = \"http://taka.kyosuke.dev\""],
@@ -23,7 +23,7 @@ export default {
     ["siteHtml", "../../app/public/recordings/onboarding-demo.mp4", "../../app/public/recordings/missing.mp4"],
     ["siteHtml", "claude plugin install taka@taka", "claude plugin install wrong"],
     ["siteHtml", "<strong>¥4,200</strong>", "<strong>¥1,000</strong>"],
-    ["siteHtml", "<s>¥600／月</s>", "<s>¥999／月</s>"],
+    ["siteHtml", "<s>¥500／月</s>", "<s>¥999／月</s>"],
     ["siteHtml", "<s>¥2,000／月</s>", "<s>¥9,999／月</s>"],
     ["siteHtml", "id=\"plugins\"", "id=\"missing-plugins\""],
     ["siteHtml", "id=\"refund-policy\"", "id=\"missing-refund\""],
@@ -36,8 +36,8 @@ export default {
     ["siteHtml", "プロジェクト単位の共有とメンバー AI 連携に対応しました", ""],
     ["siteHtml", "<s>¥6,000／月</s>", "<s>¥9,999／月</s>"],
     ["siteHtml", "data-plan-card=\"apex\"", "data-plan-card=\"missing\""],
-    ["siteHtml", "120 分／月", "10 分／月"],
-    ["siteHtml", "1 回あたり無料・Pro 最大 3 分／Premium 最大 5 分／Apex 最大 10 分", ""],
+    ["siteHtml", "45 分／月", "10 分／月"],
+    ["siteHtml", "1 回あたり無料・Standard 最大 3 分／Pro 最大 5 分／Apex 最大 10 分", ""],
     ["siteHtml", "最上位「Apex」プラン追加", ""],
   ],
 };

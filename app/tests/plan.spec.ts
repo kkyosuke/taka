@@ -12,7 +12,7 @@ import { capture } from "./workflow";
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.214" } });
 
 test(
-  "プラン API は未認証・別オリジン・AI キー・別ボード・不正入力を拒否し、無料・Pro・Premium の変更を保存する",
+  "プラン API は未認証・別オリジン・AI キー・別ボード・不正入力を拒否し、無料・Standard・Pro・Apex の変更を保存する",
   { tag: "@api" },
   async ({ request, playwright, baseURL }) => {
     expect((await request.get("/api/account/plan")).status()).toBe(401);
@@ -20,7 +20,7 @@ test(
       (
         await request.patch("/api/account/plan", {
           headers: { origin: baseURL! },
-          data: { planId: "pro" },
+          data: { planId: "standard" },
         })
       ).status(),
     ).toBe(401);
@@ -48,12 +48,12 @@ test(
         (
           await request.patch("/api/account/plan", {
             headers: { origin: "https://evil.example.test" },
-            data: { planId: "pro" },
+            data: { planId: "standard" },
           })
         ).status(),
       ).toBe(403);
 
-      // Invalid planId and unknown fields return 400.
+      // Invalid planId (including removed "premium") and unknown fields return 400.
       expect(
         (
           await request.patch("/api/account/plan", {
@@ -66,7 +66,15 @@ test(
         (
           await request.patch("/api/account/plan", {
             headers: { origin: baseURL! },
-            data: { planId: "pro", unknown: true },
+            data: { planId: "premium" },
+          })
+        ).status(),
+      ).toBe(400);
+      expect(
+        (
+          await request.patch("/api/account/plan", {
+            headers: { origin: baseURL! },
+            data: { planId: "standard", unknown: true },
           })
         ).status(),
       ).toBe(400);
@@ -87,7 +95,7 @@ test(
               origin: baseURL!,
               authorization: `Bearer ${token}`,
             },
-            data: { planId: "pro" },
+            data: { planId: "standard" },
           })
         ).status(),
       ).toBe(403);
@@ -98,43 +106,43 @@ test(
         (
           await request.patch("/api/account/plan", {
             headers: { origin: baseURL! },
-            data: { planId: "pro", boardId: otherBoard },
+            data: { planId: "standard", boardId: otherBoard },
           })
         ).status(),
       ).toBe(403);
 
-      // Owner upgrades Free -> Pro -> Premium -> Apex and verifies other user stays on Free.
-      const upgraded = await request.patch("/api/account/plan", {
+      // Owner upgrades Free -> Standard -> Pro -> Apex and verifies other user stays on Free.
+      const standardRes = await request.patch("/api/account/plan", {
+        headers: { origin: baseURL! },
+        data: { planId: "standard" },
+      });
+      expect(standardRes.status()).toBe(200);
+      const standardBody = await standardRes.json();
+      expect(standardBody.plan.id).toBe("standard");
+      expect(standardBody.plan.activeAgentLimit).toBe(25);
+      expect(standardBody.plan.monthlyScheduledTasksLimit).toBeNull();
+      expect(standardBody.plan.monthlyAiCallsLimit).toBe(30);
+      expect(standardBody.plan.monthlyLiveSecondsLimit).toBe(180);
+      expect(standardBody.plan.liveSessionMaxSeconds).toBe(180);
+      expect(standardBody.plan.sharedProjectsLimit).toBeNull();
+      expect(standardBody.plan.projectMembersLimit).toBe(50);
+      expect(standardBody.plan.attachmentStorageLimitBytes).toBe(5 * 1024 * 1024 * 1024);
+
+      const proRes = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
         data: { planId: "pro" },
       });
-      expect(upgraded.status()).toBe(200);
-      const proBody = await upgraded.json();
+      expect(proRes.status()).toBe(200);
+      const proBody = await proRes.json();
       expect(proBody.plan.id).toBe("pro");
-      expect(proBody.plan.activeAgentLimit).toBe(5);
-      expect(proBody.plan.monthlyScheduledTasksLimit).toBe(30);
-      expect(proBody.plan.monthlyAiCallsLimit).toBe(300);
+      expect(proBody.plan.activeAgentLimit).toBe(25);
+      expect(proBody.plan.monthlyScheduledTasksLimit).toBeNull();
+      expect(proBody.plan.monthlyAiCallsLimit).toBe(150);
       expect(proBody.plan.monthlyLiveSecondsLimit).toBe(900);
-      expect(proBody.plan.liveSessionMaxSeconds).toBe(180);
-      expect(proBody.plan.sharedProjectsLimit).toBe(5);
-      expect(proBody.plan.projectMembersLimit).toBe(5);
-      expect(proBody.plan.attachmentStorageLimitBytes).toBe(1 * 1024 * 1024 * 1024);
-
-      const premiumRes = await request.patch("/api/account/plan", {
-        headers: { origin: baseURL! },
-        data: { planId: "premium" },
-      });
-      expect(premiumRes.status()).toBe(200);
-      const premiumBody = await premiumRes.json();
-      expect(premiumBody.plan.id).toBe("premium");
-      expect(premiumBody.plan.activeAgentLimit).toBe(10);
-      expect(premiumBody.plan.monthlyScheduledTasksLimit).toBeNull();
-      expect(premiumBody.plan.monthlyAiCallsLimit).toBe(1000);
-      expect(premiumBody.plan.monthlyLiveSecondsLimit).toBe(2700);
-      expect(premiumBody.plan.liveSessionMaxSeconds).toBe(300);
-      expect(premiumBody.plan.sharedProjectsLimit).toBe(15);
-      expect(premiumBody.plan.projectMembersLimit).toBe(15);
-      expect(premiumBody.plan.attachmentStorageLimitBytes).toBe(5 * 1024 * 1024 * 1024);
+      expect(proBody.plan.liveSessionMaxSeconds).toBe(300);
+      expect(proBody.plan.sharedProjectsLimit).toBeNull();
+      expect(proBody.plan.projectMembersLimit).toBe(50);
+      expect(proBody.plan.attachmentStorageLimitBytes).toBe(10 * 1024 * 1024 * 1024);
 
       const apexRes = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
@@ -145,8 +153,8 @@ test(
       expect(apexBody.plan.id).toBe("apex");
       expect(apexBody.plan.activeAgentLimit).toBe(25);
       expect(apexBody.plan.monthlyScheduledTasksLimit).toBeNull();
-      expect(apexBody.plan.monthlyAiCallsLimit).toBe(3000);
-      expect(apexBody.plan.monthlyLiveSecondsLimit).toBe(7200);
+      expect(apexBody.plan.monthlyAiCallsLimit).toBe(450);
+      expect(apexBody.plan.monthlyLiveSecondsLimit).toBe(2700);
       expect(apexBody.plan.liveSessionMaxSeconds).toBe(600);
       expect(apexBody.plan.sharedProjectsLimit).toBeNull();
       expect(apexBody.plan.projectMembersLimit).toBe(50);
@@ -167,7 +175,7 @@ test(
   },
 );
 
-test("未ログイン時は表示せず、アカウントアイコンの「プラン」で6項目の実カウント・上限残り・Pro/Premium/Apexアップグレードを確認できる（PC）", async ({
+test("未ログイン時は表示せず、アカウントアイコンの「プラン」で6項目の実カウント・上限残り・Standard/Pro/Apexアップグレードを確認できる（PC）", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -263,8 +271,8 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText(`${planAfterSchedule.usage.monthlyScheduledTasks} 件 / 10 件`)).toBeVisible();
   await expect(content.getByText(`${uploaded.size} バイト / 50 MB`)).toBeVisible();
   await expect(content.getByText("無料プランの上限に達した項目があります")).toBeVisible();
-  const upgradeToPro = content.getByRole("button", { name: "Pro プランにアップグレード" });
-  await expect(upgradeToPro).toBeVisible();
+  const upgradeToStandard = content.getByRole("button", { name: "Standard プランにアップグレード" });
+  await expect(upgradeToStandard).toBeVisible();
   await capture(page, "plan-limit-1280");
 
   // Delete attachment and confirm live storage counter drops back to 0.
@@ -275,66 +283,55 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const planAfterDelete = await (await page.request.get("/api/account/plan")).json();
   expect(planAfterDelete.usage.attachmentStorageBytes).toBe(0);
 
-  // Upgrade Free -> Pro via the modal chooser directly from #usage; no PATCH fires until confirmed.
+  // Upgrade Free -> Standard via the modal chooser directly from #usage; no PATCH fires until confirmed.
   const dialog = content.getByRole("dialog", { name: "プランを選択" });
   let writes = 0;
   page.on("request", (req) => {
     if (req.method() === "PATCH" && req.url().endsWith("/api/account/plan")) writes++;
   });
-  await upgradeToPro.click();
-  await expect(dialog.getByRole("radio", { name: /^Pro/ })).toBeChecked();
+  await upgradeToStandard.click();
+  await expect(dialog.getByRole("radio", { name: /^Standard/ })).toBeChecked();
   await capture(page, "chooser-1280");
   await dialog.getByRole("button", { name: "キャンセル" }).click();
-  await expect(upgradeToPro).toBeFocused();
-  await upgradeToPro.click();
+  await expect(upgradeToStandard).toBeFocused();
+  await upgradeToStandard.click();
   expect(writes).toBe(0);
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
   expect(writes).toBe(1);
   const statusNotice = content.getByRole("status");
-  await expect(statusNotice).toContainText("「Pro」プランに変更しました。");
+  await expect(statusNotice).toContainText("「Standard」プランに変更しました。");
   await expect(statusNotice).toBeInViewport();
-  await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
-  await expect(content.getByText("2 体 / 5 体")).toBeVisible();
-  await expect(content.getByText("上限まであと 3 体")).toBeVisible();
-  await expect(content.getByText("上限まであと 300 回")).toBeVisible();
-  await expect(content.getByText("上限まで残り 1 GB")).toBeVisible();
+  await expect(content.getByText("現在のプラン：Standard", { exact: true })).toBeVisible();
+  await expect(content.getByText("2 体 / 25 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 23 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 30 回")).toBeVisible();
+  await expect(content.getByText("上限まで残り 5 GB")).toBeVisible();
+  await expect(content.getByText("上限なし").first()).toBeVisible();
   await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
-  await capture(page, "plan-pro-1280");
+  await capture(page, "plan-standard-1280");
 
-  // Fill Pro's 5-agent limit (6th rejected with 429) -> Premium upgrade prompt opens chooser with Premium selected.
+  // Standard unlocks 25 AI agents immediately (register 4 more -> 6 agents total), then upgrade Standard -> Pro -> Apex.
   await registerAgent(page, "Gemini CLI");
   await registerAgent(page, "Review Bot");
   await registerAgent(page, "Docs Bot");
-  const sixthOnPro = await page.request.post("/api/tasks/agents", {
-    headers: { origin },
-    data: { name: "6体目" },
-  });
-  expect(sixthOnPro.status()).toBe(429);
-
-  await page.reload();
-  await expect(content.getByText("5 体 / 5 体")).toBeVisible();
-  await expect(content.getByText("Proプランの上限に達した項目があります")).toBeVisible();
-  const upgradeToPremium = content.getByRole("button", { name: "Premium プランにアップグレード" });
-  await expect(upgradeToPremium).toBeVisible();
-  await upgradeToPremium.click();
-  await expect(dialog.getByRole("radio", { name: /^Premium/ })).toBeChecked();
-  await dialog.getByRole("button", { name: "プランを変更" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText("「Premium」プランに変更しました。");
-  await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
-  await expect(content.getByText("5 体 / 10 体")).toBeVisible();
-  await expect(content.getByText("上限まであと 5 体")).toBeVisible();
-  await expect(content.getByText("上限なし")).toBeVisible();
-  await capture(page, "plan-premium-1280");
-
-  // Register 6th agent on Premium, then switch to #plan, upgrade to Apex, and downgrade Apex -> Free while over limit.
   await registerAgent(page, "QA Bot");
+
   await content.getByRole("link", { name: "プラン・お支払いを見る" }).click();
   await expect(page).toHaveURL(/#plan$/);
   await expect(
     content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
   ).toBeVisible();
+  await content.getByRole("button", { name: "プランを選択" }).click();
+  await dialog.getByRole("radio", { name: /^Pro/ }).check();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
+  await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
+  await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
+  await expect(content.getByText("¥1,400／月（税込）")).toBeVisible();
+  await capture(page, "plan-pro-1280");
+
   await content.getByRole("button", { name: "プランを選択" }).click();
   await dialog.getByRole("radio", { name: /^Apex/ }).check();
   await dialog.getByRole("button", { name: "プランを変更" }).click();
@@ -345,6 +342,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText("¥4,200／月（税込）")).toBeVisible();
   await capture(page, "plan-apex-1280");
 
+  // Downgrade Apex -> Free while over limit (6 agents > Free 2 limit).
   await content.getByRole("button", { name: "プランを選択" }).click();
   await dialog.getByRole("radio", { name: /^無料/ }).check();
   await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();
@@ -406,7 +404,7 @@ test("スマホ（390px・320px）でもアカウントアイコンの「使用�
   const content = page.locator("#settings-content");
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   await expect(content.getByText("上限到達（残り 0 体）")).toBeVisible();
-  await expect(content.getByRole("button", { name: "Pro プランにアップグレード" })).toBeVisible();
+  await expect(content.getByRole("button", { name: "Standard プランにアップグレード" })).toBeVisible();
   await expect(page.locator(".settings-traveler")).toHaveCount(0);
   await capture(page, "plan-mobile-limit-390");
 
@@ -431,25 +429,25 @@ test("スマホ（390px・320px）でもアカウントアイコンの「使用�
 
   const entry = content.getByRole("button",{name:"プランを選択"});
   await entry.click();
-  const proRadio = content.getByRole("radio", { name: /^Pro/ });
-  await proRadio.check();
+  const standardRadio = content.getByRole("radio", { name: /^Standard/ });
+  await standardRadio.check();
   await capture(page,"chooser-390");
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
   expect(failedOnce).toBe(false);
   await entry.click();
-  await expect(proRadio).not.toBeChecked();
-  await proRadio.check();
+  await expect(standardRadio).not.toBeChecked();
+  await standardRadio.check();
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(content.getByRole("alert")).toContainText("一時的なエラーです。");
-  await expect(proRadio).toBeChecked();
+  await expect(standardRadio).toBeChecked();
 
   // Retry succeeds.
   await content.getByRole("button", { name: "プランを変更" }).click();
-  await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
-  await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
+  await expect(content.getByRole("status")).toContainText("「Standard」プランに変更しました。");
+  await expect(content.getByText("現在のプラン：Standard", { exact: true })).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
-  await capture(page, "plan-mobile-pro-390");
+  await capture(page, "plan-mobile-standard-390");
 
   // Narrow 320px viewport has no horizontal overflow and preserves 44px+ controls.
   await page.setViewportSize({ width: 320, height: 640 });

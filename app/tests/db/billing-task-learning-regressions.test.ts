@@ -31,8 +31,8 @@ import { TaskError } from "../../src/server/tasks/validation.ts";
 // Synthetic keys constructed dynamically so static secret scanners never false-positive.
 const TEST_SECRET_KEY = ["sk", "test", "9".repeat(24)].join("_");
 const TEST_WEBHOOK_SECRET = ["whsec", "test", "8".repeat(24)].join("_");
+const TEST_STANDARD_PRICE = "price_standard_monthly_test";
 const TEST_PRO_PRICE = "price_pro_monthly_test";
-const TEST_PREMIUM_PRICE = "price_premium_monthly_test";
 const TEST_APEX_PRICE = "price_apex_monthly_test";
 const TEST_PORTAL_CONFIG = "bpc_test_123";
 
@@ -43,8 +43,8 @@ function stripeEnv(overrides: Partial<BillingEnv> = {}): BillingEnv {
     TAKA_STAGE: "dev",
     STRIPE_SECRET_KEY: TEST_SECRET_KEY,
     STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+    STRIPE_PRICE_STANDARD_MONTHLY: TEST_STANDARD_PRICE,
     STRIPE_PRICE_PRO_MONTHLY: TEST_PRO_PRICE,
-    STRIPE_PRICE_PREMIUM_MONTHLY: TEST_PREMIUM_PRICE,
     STRIPE_PRICE_APEX_MONTHLY: TEST_APEX_PRICE,
     STRIPE_INTRO_COUPON_ID: "coupon_test_30",
     STRIPE_PORTAL_CONFIGURATION_ID: TEST_PORTAL_CONFIG,
@@ -84,16 +84,17 @@ function setupDb(t: TestContext) {
   return { sqlite, db: localDatabase(sqlite) };
 }
 
-function setPlan(sqlite: DatabaseSync, boardId: string, planId: "free" | "pro" | "premium" | "apex", now: Date) {
+function setPlan(sqlite: DatabaseSync, boardId: string, planId: "free" | "standard" | "pro" | "apex", now: Date) {
   const legacyPlanId = planId === "free" ? "free" : "pro";
-  const legacyTier = planId === "apex" ? "premium" : planId;
+  const legacyTier = planId === "free" ? "free" : planId === "standard" ? "pro" : "premium";
+  const legacyPlanTier = planId === "standard" ? "pro" : planId === "pro" ? "premium" : planId;
   sqlite
     .prepare(
-      `INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(board_id) DO UPDATE SET plan_id=excluded.plan_id, tier=excluded.tier, plan_tier=excluded.plan_tier, updated_at=excluded.updated_at`,
+      `INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, plan_code, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(board_id) DO UPDATE SET plan_id=excluded.plan_id, tier=excluded.tier, plan_tier=excluded.plan_tier, plan_code=excluded.plan_code, updated_at=excluded.updated_at`,
     )
-    .run(boardId, legacyPlanId, legacyTier, planId, now.getTime());
+    .run(boardId, legacyPlanId, legacyTier, legacyPlanTier, planId, now.getTime());
 }
 
 function fakeGeminiEnv(
@@ -262,7 +263,7 @@ test("processStripeWebhook は同一秒の incomplete/incomplete_expired で act
     assert.equal(plan.id, "pro", `${staleStatus} must not downgrade pro plan to free`);
   }
 
-  // Case 2b: Concurrent duplicate eventId race — another worker inserts eventId & updates board to premium
+  // Case 2b: Concurrent duplicate eventId race — another worker inserts eventId & updates board to apex
   // right after the pre-check SELECT and before db.batch runs.
   const dupEventId = "evt_concurrent_dup_1";
   const dupPayload = JSON.stringify({
@@ -289,7 +290,7 @@ test("processStripeWebhook は同一秒の incomplete/incomplete_expired で act
         return (...args: Parameters<typeof target.batch>) => {
           if (!raced) {
             raced = true;
-            // Simulate winning worker already recording dupEventId and a concurrent same-second upgrade to premium.
+            // Simulate winning worker already recording dupEventId and a concurrent same-second upgrade to apex.
             sqlite.prepare(
               "INSERT INTO stripe_webhook_event(event_id, event_type, received_at) VALUES (?, 'customer.subscription.deleted', ?)",
             ).run(dupEventId, now.getTime());
@@ -297,9 +298,9 @@ test("processStripeWebhook は同一秒の incomplete/incomplete_expired で act
               `UPDATE board_billing
                  SET stripe_price_id = ?, subscription_status = 'active', last_event_created = ?
                WHERE board_id = 'b1'`,
-            ).run(TEST_PREMIUM_PRICE, baseSec + 10);
+            ).run(TEST_APEX_PRICE, baseSec + 10);
             sqlite.prepare(
-              "UPDATE board_plan SET plan_id = 'pro', tier = 'premium', plan_tier = 'premium' WHERE board_id = 'b1'",
+              "UPDATE board_plan SET plan_id = 'pro', tier = 'premium', plan_tier = 'apex', plan_code = 'apex' WHERE board_id = 'b1'",
             ).run();
           }
           return target.batch(...args);
@@ -331,8 +332,8 @@ test("processStripeWebhook は同一秒の incomplete/incomplete_expired で act
     .prepare("SELECT subscription_status, stripe_price_id FROM board_billing WHERE board_id = 'b1'")
     .get() as { subscription_status: string; stripe_price_id: string };
   assert.equal(afterBilling.subscription_status, "active");
-  assert.equal(afterBilling.stripe_price_id, TEST_PREMIUM_PRICE);
-  assert.equal((await getBoardPlan(db, "b1")).id, "premium");
+  assert.equal(afterBilling.stripe_price_id, TEST_APEX_PRICE);
+  assert.equal((await getBoardPlan(db, "b1")).id, "apex");
 });
 
 test("reconcileBoardWithStripe は同期中の Webhook 先行更新を上書きせず、退会済みユーザーの複数アクティブ契約をすべて解約する", async (t) => {
@@ -363,9 +364,9 @@ test("reconcileBoardWithStripe は同期中の Webhook 先行更新を上書き�
          WHERE board_id = 'b1'`,
       ).run(TEST_PRO_PRICE, t2.getTime());
       sqlite.prepare(
-        `INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, updated_at)
-         VALUES ('b1', 'pro', 'pro', 'pro', ?)
-         ON CONFLICT(board_id) DO UPDATE SET plan_id='pro', tier='pro', plan_tier='pro', updated_at=excluded.updated_at`,
+        `INSERT INTO board_plan(board_id, plan_id, tier, plan_tier, plan_code, updated_at)
+         VALUES ('b1', 'pro', 'premium', 'premium', 'pro', ?)
+         ON CONFLICT(board_id) DO UPDATE SET plan_id='pro', tier='premium', plan_tier='premium', plan_code='pro', updated_at=excluded.updated_at`,
       ).run(t2.getTime());
       return Response.json({
         data: [
@@ -429,7 +430,7 @@ test("reconcileBoardWithStripe は同期中の Webhook 先行更新を上書き�
             customer: "cus_withdrawn_2",
             status: "trialing",
             cancel_at_period_end: false,
-            items: { data: [{ price: { id: TEST_PREMIUM_PRICE }, current_period_end: 1780000000 }] },
+            items: { data: [{ price: { id: TEST_APEX_PRICE }, current_period_end: 1780000000 }] },
           },
         ],
       });
@@ -717,7 +718,7 @@ test("自動学習 auto モードは instruction_revision と auto_applied 提�
   const ai = { boardId: "b1", agentId: "a1" };
   const now = new Date("2026-06-01T00:00:00Z");
 
-  setPlan(sqlite, "b1", "premium", now);
+  setPlan(sqlite, "b1", "pro", now);
   await setInstructionLearningSetting(db, owner, { boardId: "b1", mode: "auto" }, now);
   const proj = await saveProject(db, owner, { name: "自動学習テストPJ", color: "#2563eb" });
 
