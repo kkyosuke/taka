@@ -16,6 +16,6 @@ export default {
     ["health", "now - row.seen >= limit", "now - row.seen > limit"],
     ["monitor", "action === \"diagnose\" && actor.role !== \"admin\"", "false"],
     ["diagnostic", "response.status === 429", "false"],
-    ["alerts", "if (!includeList) return { at:now, jobs, incidents:[] as Incident[] };", "if (false) return { at:now, jobs, incidents:[] as Incident[] };"],
+    ["alerts", "const listQuery = includeList", "const listQuery = true"],
   ],
 };

@@ -123,8 +123,7 @@ export async function checkAlerts(db:TaskDatabase,now=Date.now(),includeList=tru
     if (entry.kind === "alert" && row?.opened === now) console.warn("TAKA_ALERT", entry.operation, entry.problem);
     else if (entry.kind === "recovery" && row) console.info("TAKA_RECOVERY", entry.operation);
   }
-  if (!includeList) return { at:now, jobs, incidents:[] as Incident[] };
-  const list = (batchResults[offset + transitions.length] as Incident[]) ?? [];
+  const list = listQuery ? ((batchResults[offset + transitions.length] as Incident[]) ?? []) : [];
   return { at:now, jobs, incidents:list.filter(i=>i.operation!=="monitor") };
 }
 
