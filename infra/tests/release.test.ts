@@ -823,7 +823,8 @@ test("dev は公開画面の Cloudflare Access 保護とアプリ・MCP の通�
       const devHeaders = stage === "dev" && mode !== "missing-noindex"
         ? { "X-Robots-Tag": "noindex, nofollow" }
         : {};
-      if (stage === "dev" && devProtected.has(path)) {
+      const blockedInvite = mode === "invite-protected" && path.startsWith("/invite/");
+      if (stage === "dev" && (devProtected.has(path) || blockedInvite)) {
         if (mode === "unprotected") return new Response("leaked", { status: 200 });
         if (mode === "wrong-redirect")
           return new Response(null, { status: 302, headers: { Location: "https://evil.example/cdn-cgi/access/login/taka" } });
@@ -924,6 +925,9 @@ test("dev は公開画面の Cloudflare Access 保護とアプリ・MCP の通�
     assert.equal(failed.status, 1, mode);
     assert.match(failed.stderr, /Cloudflare Access login redirect/);
   }
+  const blockedInvite = run("dev", "invite-protected");
+  assert.equal(blockedInvite.status, 1);
+  assert.match(blockedInvite.stderr, /\/invite\/inv_[\w-]+ expected 200 with X-Robots-Tag: noindex, nofollow, got 302/);
   const missingNoindex = run("dev", "missing-noindex");
   assert.equal(missingNoindex.status, 1);
   assert.match(missingNoindex.stderr, /X-Robots-Tag: noindex, nofollow/);

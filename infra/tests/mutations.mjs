@@ -90,6 +90,8 @@ const moduleCases = [
     ['rateLimitingLimit: 120', 'rateLimitingLimit: 30'],
     ['const offset = stack === "dev" ? 100 : 0;', 'const offset = 0;'],
     ['if (stage === "dev") {', 'if (false) {'],
+    ['"/invite/*",', ''],
+    ['"/invite/*"', '"/invite*"'],
     ['mail.test(address) && domain.test(address.split("@")[1])', 'mail.test(address)'],
     ["[A-Za-z0-9._~-]{16,512}", "[A-Za-z0-9._~-]{15,512}"],
     ['required("AI_GATEWAY_TOKEN", /^[A-Za-z0-9._~-]{16,512}$/)', 'required("AI_GATEWAY_TOKEN", /^[A-Za-z0-9._~-]{15,512}$/)'],

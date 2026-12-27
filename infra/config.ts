@@ -16,6 +16,7 @@ export const devAccessPublicPaths = [
   "/consent",
   "/login",
   "/register",
+  "/invite/*",
   "/oauth/*",
   "/api/*",
   "/mcp",
