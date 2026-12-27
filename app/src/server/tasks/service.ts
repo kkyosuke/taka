@@ -38,7 +38,7 @@ import { snooze } from "../db/schema/snooze.ts";
 import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
 import { task, taskState, taskEvent, taskCandidate, type HayateDecision } from "../db/schema/task.ts";
 import { scheduleRevision } from "../db/schema/schedule.ts";
-import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
+import { attachmentCleanup, revisionImage, taskAttachment } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
 import type { AttachmentBucket } from "../attachments/storage.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
@@ -50,8 +50,8 @@ import {
   type ProjectMemberRole,
 } from "../../shared/sharing.ts";
 import { projectTodoVisible } from "../notifications/preferences.ts";
-import { resolveLiveVoicePolicy } from "../plans/policy.ts";
-import { boardPlanLiveUsageQuery, planIdFromRow } from "../plans/service.ts";
+import { allowsAttachmentStorageChange, resolveBoardPlan, resolveLiveVoicePolicy } from "../plans/policy.ts";
+import { boardPlanLimitSql, boardPlanLiveUsageQuery, boardPlanQuery, planIdFromRow } from "../plans/service.ts";
 import { HOUR, jstDate, dayStart, resolveStepStartAt } from "../schedules/clock.ts";
 import {
   sameStepDelegations,
@@ -2019,6 +2019,516 @@ function movedProjectAssigneeUpdate(targetBoardId: string, nextProjectId: string
   };
 }
 
+type OwnTaskMigrationParams = Readonly<{
+  mode: "request" | "agent";
+  actor: Actor;
+  taskId: string;
+  targetBoardId: string;
+  targetProjectId: string;
+  targetMemberUserId: string;
+  requestVersion?: number;
+  agentTaskVersion?: number;
+  targetProxyAgentId?: string;
+  input: Input;
+  attrs: Partial<typeof task.$inferInsert>;
+  hasWorkflowInput: boolean;
+  tags?: Awaited<ReturnType<typeof prepareTaskTags>>;
+}>;
+
+// Atomically moves an unstarted standalone task from the actor's own board into an
+// editable shared project on another board while preserving task ID, re-allocating
+// board-local task numbers, converting/clearing assignees, checking owner storage
+// limits for attachments, and guarding against concurrent edits or revocation.
+async function migrateOwnTaskToSharedProject(
+  db: TaskDatabase,
+  params: OwnTaskMigrationParams,
+) {
+  const {
+    mode,
+    actor,
+    taskId,
+    targetBoardId,
+    targetProjectId,
+    targetMemberUserId,
+    requestVersion,
+    agentTaskVersion,
+    targetProxyAgentId,
+    input,
+    attrs,
+    hasWorkflowInput,
+    tags,
+  } = params;
+  const sourceBoardId = actor.boardId;
+
+  const [[rawTask], attachments, [blockers], [targetPlanRow], [targetUsageRow]] = await db.batch([
+    db
+      .select()
+      .from(task)
+      .where(and(eq(task.id, taskId), eq(task.boardId, sourceBoardId)))
+      .limit(1),
+    db
+      .select()
+      .from(taskAttachment)
+      .where(and(eq(taskAttachment.boardId, sourceBoardId), eq(taskAttachment.taskId, taskId)))
+      .orderBy(asc(taskAttachment.id)),
+    db
+      .select({
+        hasEvent: sql<number>`EXISTS (SELECT 1 FROM task_event WHERE task_id = ${taskId})`.as("has_event"),
+        hasChild: sql<number>`EXISTS (SELECT 1 FROM task c WHERE c.parent_id = ${taskId})`.as("has_child"),
+        hasDependentTask: sql<number>`EXISTS (SELECT 1 FROM task d WHERE d.board_id = ${sourceBoardId} AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids) dep WHERE dep.value = ${taskId}))`.as("has_dep_task"),
+        hasDependentSchedule: sql<number>`EXISTS (SELECT 1 FROM schedule_revision sr WHERE sr.board_id = ${sourceBoardId} AND sr.workflow IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(sr.workflow, '$.depends_on') dep WHERE dep.value = ${taskId}))`.as("has_dep_schedule"),
+        hasDuplicateMember: sql<number>`EXISTS (SELECT 1 FROM task m WHERE m.duplicate_of = ${taskId})`.as("has_dup_member"),
+        hasRetryChild: sql<number>`EXISTS (SELECT 1 FROM task r WHERE r.retry_of = ${taskId})`.as("has_retry_child"),
+        hasFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.created_task_id = ${taskId} OR f.source_id = ${taskId})`.as("has_followup"),
+      })
+      .from(board)
+      .where(eq(board.id, sourceBoardId))
+      .limit(1),
+    boardPlanQuery(db, targetBoardId),
+    db
+      .select({ used: sql<number>`coalesce(sum(${taskAttachment.size}), 0)`.as("used") })
+      .from(taskAttachment)
+      .where(eq(taskAttachment.boardId, targetBoardId)),
+  ]);
+
+  if (!rawTask) missing();
+  if (rawTask.scheduleId !== null || rawTask.flowStep !== null) forbidden();
+  if (mode === "request") {
+    if (!rawTask.requestUpdatedAt || rawTask.createdBy !== null || !rawTask.requestId) forbidden();
+    if (rawTask.ownerCompletedAt) {
+      throw new TaskError(409, "すでに完了しているため、編集できません。");
+    }
+    if (rawTask.cancelledAt) {
+      throw new TaskError(409, "すでに中止されているため、編集できません。");
+    }
+    if (blockers?.hasEvent) {
+      throw new TaskError(409, "AI がすでに着手したため、編集できません。");
+    }
+    if (rawTask.requestUpdatedAt.getTime() !== requestVersion) {
+      throw new TaskError(409, "ほかの画面で依頼が更新されました。最新の内容を確認してください。");
+    }
+  } else {
+    if (rawTask.createdBy !== actor.agentId || rawTask.requestId !== null) forbidden();
+    if (rawTask.quickRequest) {
+      throw new TaskError(
+        403,
+        "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。",
+      );
+    }
+    if (rawTask.cancelledAt || rawTask.ownerCompletedAt || blockers?.hasEvent) {
+      throw new TaskError(409, "着手済みまたは終了済みのタスクは共有プロジェクトへ移動できません。");
+    }
+  }
+
+  if (blockers?.hasChild) {
+    throw new TaskError(409, "サブタスクがあるため、共有プロジェクトへ移動できません。");
+  }
+  if (blockers?.hasDependentTask) {
+    throw new TaskError(409, "他のタスクの先行タスクになっているため、共有プロジェクトへ移動できません。");
+  }
+  if (blockers?.hasDependentSchedule) {
+    throw new TaskError(409, "定期予定の先行タスクになっているため、共有プロジェクトへ移動できません。");
+  }
+  if (rawTask.duplicateOf !== null || blockers?.hasDuplicateMember) {
+    throw new TaskError(
+      409,
+      "同じ作業のまとめに含まれているため、共有プロジェクトへ移動できません。まとめを解除してから移動してください。",
+    );
+  }
+  if (rawTask.retryOf !== null || blockers?.hasRetryChild) {
+    throw new TaskError(409, "再実行の履歴と紐付いているため、共有プロジェクトへ移動できません。");
+  }
+  if (blockers?.hasFollowup) {
+    throw new TaskError(409, "提案から作成されたタスクのため、共有プロジェクトへ移動できません。");
+  }
+
+  if (!("parentId" in attrs) && rawTask.parentId !== null) {
+    bad("親タスクを解除してから共有プロジェクトへ移動してください。");
+  }
+  if (!("dependencyIds" in attrs) && rawTask.dependencyIds.length > 0) {
+    bad("先行タスクを解除してから共有プロジェクトへ移動してください。");
+  }
+  const nextParentId = "parentId" in attrs ? (attrs.parentId ?? null) : null;
+  const nextDependencyIds = "dependencyIds" in attrs ? (attrs.dependencyIds ?? []) : [];
+  if (nextParentId !== null && rawTask.assignedToOwner) {
+    bad(
+      mode === "request"
+        ? "自分担当のタスクに親タスクは指定できません。"
+        : "自分担当のタスクはサブタスクにできません。",
+    );
+  }
+
+  let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
+  let nextWorkflow: TaskWorkflow | null = rawTask.workflow;
+  if (hasWorkflowInput) {
+    if (rawTask.quickRequest && input.workflow !== null) {
+      bad("ざっくり依頼には子タスクの実行順を設定できません。");
+    }
+    if (input.workflow !== null) {
+      if (rawTask.assignedToOwner) {
+        bad("人担当のタスクには子タスクの実行順を設定できません。");
+      }
+      if (nextParentId) {
+        bad("サブタスクには子タスクの実行順を設定できません。");
+      }
+    }
+    workflowWrite = await resolveTaskWorkflowWrite(
+      db,
+      targetBoardId,
+      input.workflow,
+      mode === "agent" ? { agentId: targetProxyAgentId } : {},
+    );
+    nextWorkflow = workflowWrite.workflow;
+  } else if (rawTask.workflow !== null) {
+    if (nextParentId !== null) {
+      bad("子タスクの実行順が設定されているタスクはサブタスクにできません。");
+    }
+    if (rawTask.workflow.step_agent_ids?.some((stepAgentId) => stepAgentId !== null)) {
+      bad("子タスクの担当 AI を共有プロジェクトの AI に変更してから移動してください。");
+    }
+  }
+
+  const totalAttachmentBytes = attachments.reduce((sum, att) => sum + att.size, 0);
+  const storageLimitSql = boardPlanLimitSql(targetBoardId, "attachmentStorageLimitBytes");
+  if (attachments.length > 0) {
+    const targetPlan = resolveBoardPlan(planIdFromRow(targetPlanRow));
+    if (!allowsAttachmentStorageChange(targetPlan, Number(targetUsageRow?.used ?? 0), totalAttachmentBytes)) {
+      throw new TaskError(
+        413,
+        "共有プロジェクト所有者のボードの添付ファイル保存容量を超えます。不要な添付を削除してから移動してください。",
+      );
+    }
+  }
+
+  let nextAssignedToOwner = false;
+  let nextAssignedUserId: string | null = null;
+  let nextAssignedAgentId: string | null = null;
+  let nextAssignmentVersion = rawTask.assignmentVersion;
+  let assigneeGuardSql: SQL | undefined;
+  if (rawTask.assignedToOwner) {
+    const candidateUserId = rawTask.assignedUserId ?? targetMemberUserId;
+    const resolvedHuman = await resolveAssignableUser(
+      db,
+      targetBoardId,
+      targetProjectId,
+      candidateUserId,
+    );
+    if (resolvedHuman) {
+      const ownerSentinel = await ensureOwnerAgent(db, targetBoardId);
+      nextAssignedToOwner = true;
+      nextAssignedUserId = resolvedHuman.isBoardOwner ? null : resolvedHuman.userId;
+      nextAssignedAgentId = ownerSentinel;
+      if (nextAssignedUserId) {
+        assigneeGuardSql = assignableMemberExistsSql(
+          nextAssignedUserId,
+          targetBoardId,
+          targetProjectId,
+        );
+      }
+    } else {
+      nextAssignmentVersion += 1;
+    }
+  } else if (rawTask.assignedAgentId) {
+    const resolvedAgent = await resolveAssignableProjectAgent(
+      db,
+      targetBoardId,
+      targetProjectId,
+      rawTask.assignedAgentId,
+    );
+    if (resolvedAgent) {
+      nextAssignedAgentId = resolvedAgent.agentId;
+      assigneeGuardSql = resolvedAgent.guardSql;
+      if (resolvedAgent.agentId !== rawTask.assignedAgentId) {
+        nextAssignmentVersion += 1;
+      }
+    } else {
+      nextAssignmentVersion += 1;
+    }
+  }
+
+  const now = new Date();
+  const nextRequestUpdatedAt =
+    mode === "request"
+      ? new Date(Math.max(now.getTime(), requestVersion! + 1, rawTask.createdAt.getTime()))
+      : null;
+  const nextRequestId = mode === "request" ? randomUUID() : null;
+  const nextCreatedBy = mode === "agent" ? targetProxyAgentId! : null;
+  const nextRequestedByUserId = mode === "request" ? actor.userId! : null;
+  const nextAssignedAt = nextAssignedAgentId
+    ? (rawTask.assignedAgentId === nextAssignedAgentId ? rawTask.assignedAt : now)
+    : null;
+  const nextIntakeRoutingReason =
+    nextAssignedAgentId === rawTask.assignedAgentId ? rawTask.intakeRoutingReason : null;
+  const nextTitle = attrs.title ?? rawTask.title;
+  const nextDescription = attrs.description ?? rawTask.description;
+  const nextStructuredBrief =
+    "structuredBrief" in attrs ? (attrs.structuredBrief ?? null) : rawTask.structuredBrief;
+  const nextPriority = attrs.priority ?? rawTask.priority;
+  const nextDueOn = "dueOn" in attrs ? (attrs.dueOn ?? null) : rawTask.dueOn;
+  const nextQuickProjectLocked =
+    mode === "request" && rawTask.quickRequest ? true : rawTask.quickProjectLocked;
+
+  const accessGuard =
+    mode === "request"
+      ? projectAccessExistsSql(actor.userId!, targetBoardId, targetProjectId, "edit")
+      : proxyAgentActiveSql(
+          targetProxyAgentId!,
+          targetBoardId,
+          targetProjectId,
+          targetMemberUserId,
+          actor.agentId!,
+          "edit",
+        );
+
+  const parentTargetGuard = nextParentId
+    ? sql`EXISTS (
+        SELECT 1 FROM task p
+        JOIN task_state s ON s.task_id = p.id
+        WHERE p.id = ${nextParentId}
+          AND p.board_id = ${targetBoardId}
+          AND p.project_id = ${targetProjectId}
+          AND p.assigned_to_owner = 0
+          AND p.owner_completed_at IS NULL
+          AND p.cancelled_at IS NULL
+          AND s.status NOT IN ('completed', 'cancelled')
+      )`
+    : undefined;
+
+  const depTargetGuard = nextDependencyIds.length
+    ? sql`(SELECT count(*) FROM task dep
+        WHERE dep.board_id = ${targetBoardId}
+          AND dep.project_id = ${targetProjectId}
+          AND dep.assigned_to_owner = 0
+          AND dep.id IN (SELECT value FROM json_each(${JSON.stringify(nextDependencyIds)}))) = ${nextDependencyIds.length}`
+    : undefined;
+
+  const attachmentSnapshots = attachments.map((att) => ({
+    id: att.id,
+    size: att.size,
+    objectKey: att.objectKey,
+    preview: att.preview,
+  }));
+  const attachmentGuard =
+    attachments.length === 0
+      ? sql`NOT EXISTS (SELECT 1 FROM task_attachment a WHERE a.task_id = ${taskId})`
+      : and(
+          sql`(SELECT count(*) FROM task_attachment a WHERE a.task_id = ${taskId}) = ${attachments.length}`,
+          sql`(SELECT count(*) FROM task_attachment a
+            JOIN json_each(${JSON.stringify(attachmentSnapshots)}) snap
+              ON a.id = json_extract(snap.value, '$.id')
+             AND a.size = json_extract(snap.value, '$.size')
+             AND a.object_key IS json_extract(snap.value, '$.objectKey')
+             AND a.preview IS json_extract(snap.value, '$.preview')
+            WHERE a.board_id = ${sourceBoardId}
+              AND a.task_id = ${taskId}) = ${attachments.length}`,
+          sql`(${storageLimitSql} IS NULL OR (SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${targetBoardId}) + ${totalAttachmentBytes} <= ${storageLimitSql})`,
+        );
+
+  const deleteSource = db
+    .delete(task)
+    .where(
+      and(
+        eq(task.id, taskId),
+        eq(task.boardId, sourceBoardId),
+        mode === "request"
+          ? and(
+              eq(task.requestUpdatedAt, new Date(requestVersion!)),
+              isNull(task.createdBy),
+              isNotNull(task.requestId),
+            )
+          : and(
+              eq(task.createdBy, actor.agentId!),
+              isNull(task.requestId),
+              eq(task.quickRequest, false),
+              sql`(SELECT version FROM task_state WHERE task_id = ${taskId}) = ${agentTaskVersion!}`,
+            ),
+        isNull(task.cancelledAt),
+        isNull(task.ownerCompletedAt),
+        isNull(task.scheduleId),
+        isNull(task.flowStep),
+        isNull(task.duplicateOf),
+        isNull(task.retryOf),
+        sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM work_change WHERE task_id = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM work_proposal WHERE task_id = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task c WHERE c.parent_id = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task m WHERE m.duplicate_of = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task r WHERE r.retry_of = ${taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task d WHERE d.board_id = ${sourceBoardId} AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids) dep WHERE dep.value = ${taskId}))`,
+        sql`NOT EXISTS (SELECT 1 FROM schedule_revision sr WHERE sr.board_id = ${sourceBoardId} AND sr.workflow IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(sr.workflow, '$.depends_on') dep WHERE dep.value = ${taskId}))`,
+        sql`NOT EXISTS (SELECT 1 FROM followup_proposal f WHERE f.created_task_id = ${taskId} OR f.source_id = ${taskId})`,
+        accessGuard,
+        assigneeGuardSql,
+        workflowWrite?.delegationGuard,
+        workflowWrite?.stepGuard,
+        parentTargetGuard,
+        depTargetGuard,
+        attachmentGuard,
+        tags?.guard,
+      ),
+    )
+    .returning({ id: task.id });
+
+  const insertTarget = db
+    .insert(task)
+    .select(
+      db
+        .select({
+          id: sql<string>`${taskId}`.as("id"),
+          boardId: sql<string>`${targetBoardId}`.as("board_id"),
+          projectId: sql<string | null>`${targetProjectId}`.as("project_id"),
+          priority: sql<typeof nextPriority>`${nextPriority}`.as("priority"),
+          dueOn: sql<string | null>`${nextDueOn}`.as("due_on"),
+          flowStep: sql<number | null>`NULL`.as("flow_step"),
+          parentId: sql<string | null>`${nextParentId}`.as("parent_id"),
+          dependencyIds: sql<string[]>`${JSON.stringify(nextDependencyIds)}`.as("dependency_ids"),
+          cancelledAt: sql<Date | null>`NULL`.as("cancelled_at"),
+          retryOf: sql<string | null>`NULL`.as("retry_of"),
+          title: sql<string>`${nextTitle}`.as("title"),
+          description: sql<string>`${nextDescription}`.as("description"),
+          structuredBrief: sql<StructuredBrief | null>`${nextStructuredBrief ? JSON.stringify(nextStructuredBrief) : null}`.as("structured_brief"),
+          createdAt: sql<Date>`${rawTask.createdAt.getTime()}`.as("created_at"),
+          createdBy: sql<string | null>`${nextCreatedBy}`.as("created_by"),
+          assignedAgentId: sql<string | null>`${nextAssignedAgentId}`.as("assigned_agent_id"),
+          assignedToOwner: sql<boolean>`${nextAssignedToOwner ? 1 : 0}`.as("assigned_to_owner"),
+          ownerCompletedAt: sql<Date | null>`NULL`.as("owner_completed_at"),
+          ownerCompletionNote: sql<string | null>`NULL`.as("owner_completion_note"),
+          assignedAt: sql<Date | null>`${nextAssignedAt ? nextAssignedAt.getTime() : null}`.as("assigned_at"),
+          assignmentVersion: sql<number>`${nextAssignmentVersion}`.as("assignment_version"),
+          duplicateOf: sql<string | null>`NULL`.as("duplicate_of"),
+          duplicateVersion: sql<number>`${rawTask.duplicateVersion}`.as("duplicate_version"),
+          requestId: sql<string | null>`${nextRequestId}`.as("request_id"),
+          intake: sql<boolean>`${rawTask.intake ? 1 : 0}`.as("intake"),
+          intakeRoutingReason: sql<string | null>`${nextIntakeRoutingReason}`.as("intake_routing_reason"),
+          hayateUntil: sql<Date | null>`NULL`.as("hayate_until"),
+          hayateDecision: sql<HayateDecision | null>`${rawTask.hayateDecision ? JSON.stringify(rawTask.hayateDecision) : null}`.as("hayate_decision"),
+          quickRequest: sql<boolean>`${rawTask.quickRequest ? 1 : 0}`.as("quick_request"),
+          quickProjectLocked: sql<boolean>`${nextQuickProjectLocked ? 1 : 0}`.as("quick_project_locked"),
+          quickProjectReason: sql<string | null>`NULL`.as("quick_project_reason"),
+          requestUpdatedAt: sql<Date | null>`${nextRequestUpdatedAt ? nextRequestUpdatedAt.getTime() : null}`.as("request_updated_at"),
+          scheduleId: sql<string | null>`NULL`.as("schedule_id"),
+          revisionAt: sql<Date | null>`NULL`.as("revision_at"),
+          scheduledAt: sql<Date | null>`NULL`.as("scheduled_at"),
+          stepStartAt: sql<Date | null>`NULL`.as("step_start_at"),
+          requestedByUserId: sql<string | null>`${nextRequestedByUserId}`.as("requested_by_user_id"),
+          assignedUserId: sql<string | null>`${nextAssignedUserId}`.as("assigned_user_id"),
+          workflow: sql<TaskWorkflow | null>`${nextWorkflow ? JSON.stringify(nextWorkflow) : null}`.as("workflow"),
+          tagRevision: sql<string | null>`${tags ? tags.revision : null}`.as("tag_revision"),
+        })
+        .from(board)
+        .where(and(eq(board.id, targetBoardId), sql`changes() = 1`)),
+    )
+    .returning({ id: task.id });
+
+  const objectKeys = attachments
+    .map((att) => att.objectKey)
+    .filter((key): key is string => Boolean(key));
+  const targetTaskExists = sql`EXISTS (SELECT 1 FROM task WHERE id = ${taskId} AND board_id = ${targetBoardId})`;
+  const stageAttachments = objectKeys.length
+    ? [
+        db
+          .update(attachmentCleanup)
+          .set({ staged: true })
+          .where(and(inJsonArray(attachmentCleanup.key, objectKeys), targetTaskExists)),
+      ]
+    : [];
+  const restoreAttachments = attachments.map((att) =>
+    db.insert(taskAttachment).select(
+      db
+        .select({
+          id: sql<string>`${att.id}`.as("id"),
+          boardId: sql<string>`${targetBoardId}`.as("board_id"),
+          taskId: sql<string>`${taskId}`.as("task_id"),
+          shared: sql<boolean>`${att.shared ? 1 : 0}`.as("shared"),
+          deleteOnly: sql<boolean>`${att.deleteOnly ? 1 : 0}`.as("delete_only"),
+          submittedBy: sql<string | null>`${att.submittedBy}`.as("submitted_by"),
+          submittedAt: sql<Date | null>`${att.submittedAt ? att.submittedAt.getTime() : null}`.as("submitted_at"),
+          name: sql<string>`${att.name}`.as("name"),
+          media: sql<typeof att.media>`${att.media}`.as("media"),
+          size: sql<number>`${att.size}`.as("size"),
+          preview: sql<string | null>`${att.preview}`.as("preview"),
+          objectKey: sql<string | null>`${att.objectKey}`.as("object_key"),
+          sha256: sql<string | null>`${att.sha256}`.as("sha256"),
+          annotations: sql`${att.annotations ? JSON.stringify(att.annotations) : null}`.as("annotations"),
+          migrateAfter: sql<number>`${att.migrateAfter}`.as("migrate_after"),
+        })
+        .from(board)
+        .where(and(eq(board.id, targetBoardId), targetTaskExists)),
+    ),
+  );
+  const tagWrites = tags ? [...tags.links(taskId)] : [];
+
+  const batchResults = await db.batch([
+    deleteSource,
+    insertTarget,
+    ...stageAttachments,
+    ...restoreAttachments,
+    ...tagWrites,
+  ] as [typeof deleteSource, typeof insertTarget, ...typeof stageAttachments]);
+  const deleted = (batchResults[0] as { id: string }[])[0];
+  const inserted = (batchResults[1] as { id: string }[])[0];
+  if (deleted && inserted) return detail(db, actor, taskId);
+
+  if (mode === "request") {
+    const fresh = await resolveProjectAccess(db, actor, targetProjectId);
+    if (!fresh) missing();
+    if (!canEditProjectTasks(fresh.role)) forbidden();
+  } else {
+    const fresh = await resolveAgentProjectAccess(db, actor, targetProjectId);
+    if (!fresh) missing();
+    if (!canEditProjectTasks(fresh.role)) forbidden();
+    const [activeProxy] = await db
+      .select({ id: agent.id })
+      .from(agent)
+      .where(and(eq(agent.id, targetProxyAgentId!), eq(agent.boardId, targetBoardId), accessGuard))
+      .limit(1);
+    if (!activeProxy) forbidden();
+  }
+  if (tags && !(await tags.isValid())) conflict();
+  if (workflowWrite?.delegationGuard && mode === "agent") {
+    if (!(await stepPermission(db, targetBoardId, targetProxyAgentId!)).length) forbidden();
+  }
+  if (workflowWrite?.stepAgentIds.length) {
+    const active = await db
+      .select({ id: agent.id })
+      .from(agent)
+      .where(and(activeAgentsOnBoard(targetBoardId), inArray(agent.id, workflowWrite.stepAgentIds)));
+    if (active.length !== workflowWrite.stepAgentIds.length) {
+      bad("子タスクの担当には同じボードの有効なAIを指定してください。");
+    }
+  }
+  if (attachments.length > 0) {
+    const [[freshPlanRow], [freshUsageRow]] = await db.batch([
+      boardPlanQuery(db, targetBoardId),
+      db
+        .select({ used: sql<number>`coalesce(sum(${taskAttachment.size}), 0)`.as("used") })
+        .from(taskAttachment)
+        .where(eq(taskAttachment.boardId, targetBoardId)),
+    ]);
+    const freshPlan = resolveBoardPlan(planIdFromRow(freshPlanRow));
+    if (!allowsAttachmentStorageChange(freshPlan, Number(freshUsageRow?.used ?? 0), totalAttachmentBytes)) {
+      throw new TaskError(
+        413,
+        "共有プロジェクト所有者のボードの添付ファイル保存容量を超えます。不要な添付を削除してから移動してください。",
+      );
+    }
+  }
+  if (mode === "request") {
+    const current = await loadAccessibleTask(db, actor, taskId);
+    if (!current) missing();
+    if (!current.requestUpdatedAt) forbidden();
+    throw new TaskError(
+      409,
+      current.ownerCompletedAt
+        ? "すでに完了しているため、編集できません。"
+        : current.agentId
+          ? "AI がすでに着手したため、編集できません。"
+          : "ほかの画面で依頼が更新されました。最新の内容を確認してください。",
+    );
+  }
+  conflict();
+}
+
 const planFields = ["priority", "dueOn", "parentId", "dependencyIds"];
 
 export async function writeTask(
@@ -2137,6 +2647,52 @@ export async function writeTask(
   if (!current) missing();
   if (sharedAccess && "projectId" in input && input.projectId !== sharedAccess.projectId)
     forbidden();
+  if (!sharedAccess && typeof input.projectId === "string" && input.projectId.trim()) {
+    const migrationProject = await resolveAgentProjectAccess(db, actor, input.projectId.trim());
+    if (!migrationProject) missing();
+    if (migrationProject.shared) {
+      if (!canEditProjectTasks(migrationProject.role)) forbidden();
+      const targetActor: Actor = {
+        boardId: migrationProject.boardId,
+        agentId: migrationProject.effectiveAgentId,
+      };
+      const attrs = await taskFields(db, targetActor, input, true, migrationProject.projectId);
+      const hasWorkflowInput = input.workflow !== undefined;
+      if (current.paused) conflict();
+      if ((current.agentId ?? current.createdBy) !== actor.agentId) forbidden();
+      if (current.intake && ("title" in attrs || "description" in attrs)) forbidden();
+      if (current.quickRequest) {
+        throw new TaskError(
+          403,
+          "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。",
+        );
+      }
+      if (current.status !== "pending") {
+        throw new TaskError(409, "着手済みまたは終了済みのタスクは共有プロジェクトへ移動できません。");
+      }
+      const ensured = await ensureProxyAgent(
+        db,
+        migrationProject.boardId,
+        migrationProject.projectId,
+        actor.agentId,
+        migrationProject.memberUserId,
+      );
+      if (!ensured) forbidden();
+      return migrateOwnTaskToSharedProject(db, {
+        mode: "agent",
+        actor,
+        taskId: id,
+        targetBoardId: migrationProject.boardId,
+        targetProjectId: migrationProject.projectId,
+        targetMemberUserId: migrationProject.memberUserId,
+        agentTaskVersion: current.version,
+        targetProxyAgentId: ensured,
+        input,
+        attrs,
+        hasWorkflowInput,
+      });
+    }
+  }
   const targetBoardId = sharedAccess ? sharedAccess.boardId : actor.boardId;
   const effectiveAgentId = sharedAccess ? sharedAccess.effectiveAgentId : actor.agentId;
   const effectiveActor: Actor = sharedAccess
@@ -3371,6 +3927,48 @@ export async function saveRequest(
       shared = true;
       if ("keepUnclassified" in input) forbidden();
       if ("projectId" in input && input.projectId !== sharedProjectId) forbidden();
+    } else if (typeof input.projectId === "string" && input.projectId.trim()) {
+      const migrationProject = await resolveProjectAccess(db, actor, input.projectId.trim());
+      if (!migrationProject) missing();
+      if (migrationProject.boardId !== boardId) {
+        if (!canEditProjectTasks(migrationProject.role)) forbidden();
+        if ("keepUnclassified" in input) bad();
+        const version = input.requestVersion;
+        if (
+          typeof version !== "number" ||
+          !Number.isSafeInteger(version) ||
+          version < 0 ||
+          version >= 8640000000000000
+        ) {
+          bad();
+        }
+        const targetActor: Actor = { boardId: migrationProject.boardId, userId: actor.userId };
+        const attrs = await taskFields(db, targetActor, input, true, migrationProject.projectId);
+        if ("tagRevision" in input && !("tagIds" in input)) bad();
+        const tags =
+          "tagIds" in input
+            ? await prepareTaskTags(
+                db,
+                actor.userId,
+                migrationProject.boardId,
+                migrationProject.projectId,
+                input,
+              )
+            : undefined;
+        return migrateOwnTaskToSharedProject(db, {
+          mode: "request",
+          actor,
+          taskId: id,
+          targetBoardId: migrationProject.boardId,
+          targetProjectId: migrationProject.projectId,
+          targetMemberUserId: actor.userId,
+          requestVersion: version,
+          input,
+          attrs,
+          hasWorkflowInput: input.workflow !== undefined,
+          tags,
+        });
+      }
     }
   }
   const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId } : actor;

@@ -863,7 +863,18 @@ export async function saveSchedule(
           isNull(project.archivedAt),
         ),
       );
-    if (!found) missing();
+    if (!found) {
+      if (edit && !effectiveSharedScope && actor.agentId) {
+        const sharedTarget = await resolveAgentProjectAccess(db, actor, input.project_id);
+        if (sharedTarget?.shared) {
+          throw new TaskError(
+            403,
+            "既存の定期予定は共有プロジェクトへ移動できません。共有プロジェクトを指定して新しく作成してください。",
+          );
+        }
+      }
+      missing();
+    }
   }
   if ("description" in input)
     bad("定期予定の本文は description ではなく brief で指定してください。");
@@ -1472,6 +1483,15 @@ export async function manageSchedule(
     const effectiveProjectId =
       input.project_id === undefined ? (prior.projectId ?? null) : input.project_id;
     if (sharedProjectScope && effectiveProjectId !== sharedProjectScope.projectId) forbidden();
+    if (!sharedProjectScope && input.project_id) {
+      const targetProjectAccess = await resolveProjectAccess(db, actor, input.project_id);
+      if (targetProjectAccess && targetProjectAccess.boardId !== actor.boardId) {
+        throw new TaskError(
+          403,
+          "既存の定期予定は共有プロジェクトへ移動できません。共有プロジェクトを指定して新しく作成してください。",
+        );
+      }
+    }
     let target: AssigneeOverride;
     if (toHuman) {
       target = await resolveHumanTarget(targetBoardId, effectiveProjectId, requestedUserId);

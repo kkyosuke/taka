@@ -167,6 +167,10 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     : parentRow?.raw?.sharedProject
       ? parentRow.raw.projectId
       : null;
+  const selectableProjects =
+    !task && parentRow && !parentRow.raw?.sharedProject
+      ? projects.filter((p) => !p.shared)
+      : projects;
   if (lockedSharedProjectId) {
     const locked = projects.find((p) => p.id === lockedSharedProjectId);
     projectId.replaceChildren(
@@ -174,14 +178,14 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     );
     projectId.value = lockedSharedProjectId;
   } else {
-    for (const project of projects)
+    for (const project of selectableProjects)
       projectId.add(new Option(project.name, project.id));
     const selected = task ? task.projectId : draft?.detailed?.projectId ?? $("#project-filter").value;
-    if (task?.projectId && !projects.some((p) => p.id === selected))
+    if (task?.projectId && !selectableProjects.some((p) => p.id === selected))
       projectId.add(
         new Option(task.projectName + "（アーカイブ済み）", selected),
       );
-    if (selected && selected !== "none" && projects.some((p) => p.id === selected)) {
+    if (selected && selected !== "none" && selectableProjects.some((p) => p.id === selected)) {
       projectId.value = selected;
     } else if (task?.projectId && selected) {
       projectId.value = selected;
