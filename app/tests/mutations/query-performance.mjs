@@ -26,7 +26,7 @@ export default {
     ["identity", "if (!isAccepted(consentRows)) return { accepted: false };", "if (false) return { accepted: false };"],
     ["identity", "if (!identity) unauthorized();", "if (false) unauthorized();"],
     ["hayateContexts", "listTasksQuery(db, actor, new URLSearchParams(), ref.taskId, true, false, now)", "listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now)"],
-    ["schedules", "if (found.length !== prerequisites.length)", "if (found.length === 0)"],
+    ["schedules", "if (found.length !== prerequisites.length) prerequisiteError();\n    prerequisiteGuard = sql`(SELECT count(*) FROM (${eligiblePrerequisites})) = ${prerequisites.length}`;", "if (found.length === 0) prerequisiteError();\n    prerequisiteGuard = sql`(SELECT count(*) FROM (${eligiblePrerequisites})) > 0`;"],
     ["intake", "if (checked.some((rows) => !rows.length)) missing();", "if (checked.every((rows) => !rows.length)) missing();"],
     ["attachments", "if (cursor !== null && !validAttachmentId.test(cursor)) {\n    const readable = await resolveReadableAttachmentActor(db, actor, taskId);\n    if (!readable) missing();\n    await verifyTask(db, readable.targetActor, taskId, undefined, readable.guard);\n    bad();\n  }", "if (cursor !== null && !validAttachmentId.test(cursor)) bad();"],
     ["monitor", "if (account.role) return { id, name: account.name || \"運営者\", role: account.role };", ""],
