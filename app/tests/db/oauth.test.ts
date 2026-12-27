@@ -444,6 +444,73 @@ const museAgent = "https://agent.meta.ai/api/hatch/oauth/callback";
 const museMain = "https://muse.ai/api/hatch/oauth/callback";
 const musePlatform = "https://platform.muse.ai/oauth/credential-test/callback";
 
+const geminiPrefix = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-";
+const geminiId = "0123456789abcdef01234567";
+
+test("Gemini Web は同じ接続 ID の戻り先を最大 6 件登録し、認可には登録済み URL と state を求める", () => {
+  const urls = ["", "-sandbox", "-test"].flatMap((suffix) =>
+    ["r", "a"].map((path) =>
+      `https://oauth-redirect${suffix}.googleusercontent.com/${path}/user_bound_custom-mcp-${geminiId}`,
+    ),
+  );
+  const client = register({
+    client_name: "Google",
+    redirect_uris: urls,
+    token_endpoint_auth_method: "client_secret_post",
+  });
+  assert.ok(client);
+  assert.deepEqual(client.redirect_uris, urls);
+  assert.ok(client.client_secret);
+  const { params } = request();
+  params.set("client_id", client.client_id);
+  params.set("redirect_uri", urls[0]);
+  assert.equal(authorization(params), null);
+  params.set("state", "x".repeat(2049));
+  assert.equal(authorization(params), null);
+  params.set("state", "gemini-state");
+  for (const uri of urls) {
+    params.set("redirect_uri", uri);
+    assert.equal(authorization(params)?.redirectUri, uri);
+  }
+  const single = register({ redirect_uris: [urls[0]] });
+  assert.ok(single);
+  params.set("client_id", single.client_id);
+  for (const other of [urls[1], urls[2], urls[0] + "b", redirect, chatGPT]) {
+    params.set("redirect_uri", other);
+    assert.equal(authorization(params), null, other);
+  }
+  assert.equal(registerClient({ redirect_uris: [...urls, urls[0]] }).reason, "redirect_count");
+});
+
+test("Gemini Web は Google の共用ホスト上の別アプリ、URL の改変、接続 ID やプロバイダーの混在を拒否する", () => {
+  const uri = geminiPrefix + geminiId;
+  for (const id of ["a", "1234567890-taka_example_org", "B".repeat(128)]) {
+    assert.ok(register({ redirect_uris: [geminiPrefix + id] }));
+  }
+  for (const bad of [
+    geminiPrefix,
+    geminiPrefix + "a".repeat(129),
+    uri.replace("https:", "http:"),
+    uri.replace("oauth-redirect", "oauth-redirect-dev"),
+    uri.replace(".com", ".com.evil.test"),
+    uri.replace(".com", ".com:443"),
+    uri.replace(".com", ".com@evil.test"),
+    uri.replace("/r/", "/other/"),
+    uri.replace("/r/", "/unused/../r/"),
+    uri.replace("user_bound_custom-mcp-", ""),
+    uri + "/",
+    uri + "%2Fother",
+    uri + "?next=other",
+    uri + "#fragment",
+    uri + "\n",
+  ]) {
+    assert.equal(registerClient({ redirect_uris: [uri, bad] }).reason, "redirect_uri", bad);
+  }
+  for (const other of [uri, uri + "b", redirect, legacyCursor, chatGPT, grokWeb, museMain]) {
+    assert.equal(registerClient({ redirect_uris: [other, uri] }).reason, "redirect_combination", other);
+  }
+});
+
 test("Grok Bot / Cursor と Grok Web の戻り先を許可し、旧 cursor:// のみ除外して他プロバイダーとは分離する", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
   const post = (body: Record<string, unknown>) =>

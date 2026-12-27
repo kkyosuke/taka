@@ -131,11 +131,16 @@ const museHostedRedirects = new Set([
   "https://muse.ai/api/hatch/oauth/callback",
   "https://platform.muse.ai/oauth/credential-test/callback",
 ]);
-type HostedRedirectKind = "openai" | "grok" | "muse";
+// Google's relay is shared with other apps. Match the raw Gemini callback only.
+function geminiConnectorId(value: string) {
+  return /^https:\/\/oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com\/[ra]\/user_bound_custom-mcp-([A-Za-z0-9_-]{1,128})$/.exec(value)?.[1];
+}
+type HostedRedirectKind = "openai" | "grok" | "muse" | "gemini";
 function hostedRedirectKind(value: string): HostedRedirectKind | null {
   if (openaiRedirect(value)) return "openai";
   if (grokHostedRedirects.has(value)) return "grok";
   if (museHostedRedirects.has(value)) return "muse";
+  if (geminiConnectorId(value)) return "gemini";
   return null;
 }
 function hostedRedirect(value: string) {
@@ -218,6 +223,15 @@ export function register(input: Record<string, unknown>) {
   if (hostedKinds.size > 1) return rejected("redirect_combination");
   if (hostedKinds.has("openai")) {
     if (hasLegacyCursor || urls.length !== 1)
+      return rejected("redirect_combination");
+  } else if (hostedKinds.has("gemini")) {
+    // Gemini registers up to six variants of the same connector in one request.
+    if (
+      hasLegacyCursor ||
+      loopbackCount > 0 ||
+      new Set(urls).size !== urls.length ||
+      new Set(urls.map(geminiConnectorId)).size !== 1
+    )
       return rejected("redirect_combination");
   } else if (hostedKinds.has("muse")) {
     if (hasLegacyCursor || loopbackCount > 0)
