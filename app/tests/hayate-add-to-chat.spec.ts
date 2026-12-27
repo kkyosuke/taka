@@ -35,6 +35,28 @@ for (const width of [390, 320, 1280]) {
     const size = await add(1).boundingBox();
     expect(size!.width).toBeGreaterThanOrEqual(44);
     expect(size!.height).toBeGreaterThanOrEqual(44);
+    const checkInside = async () => {
+      const geometry = await icon.evaluate(svg => {
+        const button = svg.closest("button")!;
+        const link = button.previousElementSibling!;
+        const row = button.parentElement!.getBoundingClientRect();
+        const card = link.getBoundingClientRect(), hit = button.getBoundingClientRect();
+        const at = (x:number,y:number) => document.elementFromPoint(x,y);
+        return {
+          width:card.width, rightGap:row.right-card.right, leftGap:card.left-row.left,
+          inset:card.right-hit.right, hit:[hit.width,hit.height],
+          inside:hit.top >= card.top && hit.bottom <= card.bottom && hit.left >= card.left,
+          clear:[...link.children].every(el => el.getBoundingClientRect().right <= hit.left),
+          buttonHit:button.contains(at(hit.left+3,hit.top+hit.height/2)),
+          detailHit:link.contains(at(hit.left-4,hit.top+hit.height/2)),
+        };
+      });
+      expect(geometry).toMatchObject({rightGap:0,leftGap:0,inside:true,clear:true,buttonHit:true,detailHit:true});
+      expect(geometry.inset).toBeGreaterThanOrEqual(4);
+      expect(geometry.inset).toBeLessThanOrEqual(12);
+      return geometry;
+    };
+    const before = await checkInside();
     if (width <= 800) {
       const card = chat.locator("a.hayate-result").filter({ hasText:"展示会の会場を確認" });
       const session = await page.context().newCDPSession(page);
@@ -48,7 +70,9 @@ for (const width of [390, 320, 1280]) {
         }
         if (dx === 90 && finish === "touchCancel") {
           await expect(card).toHaveAttribute("data-flick","add");
-          if (width === 320) await expect(card).toHaveCSS("translate","none");
+          const row = card.locator("..");
+          if (width === 320) await expect(row).toHaveCSS("translate","none");
+          else await expect(row).toHaveCSS("translate","4px");
           await capture(page,"flick-" + width);
         }
         if (multi) await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[point,{x:70,y,id:1}]});
@@ -87,7 +111,8 @@ for (const width of [390, 320, 1280]) {
       await page.waitForTimeout(450);
       await session.detach();
     }
-    await add(1).tap();
+    if (width === 1280) await add(1).click();
+    else await add(1).tap();
     await expect(chips).toHaveCount(1);
     await expect(chips).toContainText("展示会の会場を確認");
     await expect(chips).toContainText("相談中");
@@ -99,6 +124,8 @@ for (const width of [390, 320, 1280]) {
     const after = await remove(1).boundingBox();
     expect(after!.width).toBe(size!.width);
     expect(after!.height).toBe(size!.height);
+    expect(await checkInside()).toEqual(before);
+    console.log("card geometry",width,JSON.stringify(before));
     await expect.poll(() => chips.evaluate(el => !el.classList.contains("is-entering"))).toBe(true);
     await capture(page, "added-" + width);
     await add(2).press("Enter");
@@ -117,7 +144,9 @@ for (const width of [390, 320, 1280]) {
     await expect(field).toHaveValue("日程について相談したい");
     expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll(".hayate-pick-row, .hayate-pick")].every(row => row.scrollWidth <= row.clientWidth))).toBe(true);
     expect(sent).toHaveLength(1);
-    await chat.locator("a.hayate-result").filter({ hasText:"展示会の会場を確認" }).tap();
+    const detail = chat.locator("a.hayate-result").filter({ hasText:"展示会の会場を確認" });
+    if (width === 1280) await detail.click();
+    else await detail.tap();
     await expect(chat.locator(".hayate-workspace[open]")).toBeVisible();
     await page.unrouteAll({behavior:"wait"});
   });

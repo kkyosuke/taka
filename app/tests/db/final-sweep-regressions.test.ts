@@ -566,6 +566,8 @@ test("morning.js は朝の報告に未配線の .hayate-pick ボタンを出力�
   assert.match(chatHtml, /aria-label="タスク #7 をチャットに追加" title="チャットに追加" aria-pressed="false">\s*<svg aria-hidden="true"/);
   assert.match(chatHtml, /class="pick-add"/);
   assert.match(chatHtml, /class="pick-check"/);
+  assert.match(chatHtml, /<\/a>\s*<button type="button" class="hayate-pick"/);
+  assert.doesNotMatch(chatHtml, /›/, "the action replaces the old detail chevron");
 
   const morningHtml = morningText({});
   assert.match(morningHtml, /href="#tasks\/t1"/, "morningText must still render task link");

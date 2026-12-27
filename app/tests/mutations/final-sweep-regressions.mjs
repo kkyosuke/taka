@@ -91,6 +91,7 @@ export default {
     ],
 
     ["chat", 'title="チャットに追加" aria-pressed="false">', 'title="チャットに追加" aria-pressed="false">選択'],
+    ["chat", '    </a>\n    <button type="button" class="hayate-pick"', '    <span>›</span></a>\n    <button type="button" class="hayate-pick"'],
     ["chat", 'class="pick-check"', 'class="pick-add"'],
     ["chat", "(selected ? -dx : dx) >= 84", "dx >= 84"],
     ["chat", "(selected ? -dx : dx) >= 84", "(selected ? -dx : dx) > 84"],

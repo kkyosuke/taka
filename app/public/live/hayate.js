@@ -103,7 +103,7 @@ function hayateLinks(items) {
     <small>#${t.number} · ${escapeHtml(hayateTaskStatus(t))}</small>
     <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(timing)}</small>
-    <span aria-hidden="true">›</span></a>
+    </a>
     <button type="button" class="hayate-pick" aria-label="タスク #${t.number} をチャットに追加" title="チャットに追加" aria-pressed="false">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path class="pick-add" d="M5 12h14M12 5v14"/>
