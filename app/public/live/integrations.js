@@ -94,9 +94,10 @@ function mountIntegrations(host, pending) {
   detailFeedback.setAttribute("role", "status");
   const detailCard = add(detailView, "div", "", "integration-details");
 
+  host._integrationsCleanup?.();
   const onKeyDown = (event) => {
-    if (!host.isConnected) {
-      document.removeEventListener("keydown", onKeyDown);
+    if (host.isConnected === false) {
+      cleanup();
       return;
     }
     if (
@@ -111,6 +112,8 @@ function mountIntegrations(host, pending) {
       closeDetail({ focusTarget: "row" });
     }
   };
+  const cleanup = () => document.removeEventListener?.("keydown", onKeyDown);
+  host._integrationsCleanup = cleanup;
   document.addEventListener("keydown", onKeyDown);
 
   function picker() {

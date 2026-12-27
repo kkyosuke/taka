@@ -1225,6 +1225,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (!match) return false;
     if (!dialog.open || !board || board !== liveBoard.boardId() || document.querySelector(".hayate-task-detail")) return true;
     const home = location.href;
+    let openedHash = hash;
     let nextPage;
     const top = section.scrollTop;
     const detail = $("#w02");
@@ -1233,16 +1234,25 @@ function openHayate(orb = null, consultation = null, options = null) {
     modal.setAttribute("aria-label", "タスク詳細");
     const events = new AbortController();
     const { signal } = events;
-    function restore() {
+    function restore(event) {
       if (signal.aborted) return;
       events.abort();
+      const fromPopstate = event?.type === "popstate";
       detail.hidden = true;
       detail.replaceChildren();
       modal.before(detail);
       modal.close();
       modal.remove();
+      if (!fromPopstate && !nextPage && location.href !== home) {
+        window.history.replaceState(window.history.state, "", home);
+      }
       if (!dialog.open || board !== liveBoard.boardId() || location.href !== home) return;
-      returningToChat = home;
+      if (fromPopstate && location.href === home && location.hash !== openedHash) {
+        returningToChat = home;
+        setTimeout(() => {
+          if (returningToChat === home) returningToChat = undefined;
+        }, 0);
+      }
       if (nextPage) navigateFromContext(nextPage);
       const target = source?.isConnected ? source : dialog.querySelector('header button[aria-label="閉じる"]');
       target?.focus({ preventScroll: true });
@@ -1264,7 +1274,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
     modal.openTaskDetail = id => {
       if (signal.aborted || !dialog.open || board !== liveBoard.boardId()) return;
-      window.history.replaceState(window.history.state, "", link({ id }, "tasks"));
+      openedHash = link({ id }, "tasks");
+      window.history.replaceState(window.history.state, "", openedHash);
       modal.scrollTop = 0;
       void render(id);
     };
@@ -1812,7 +1823,10 @@ function openHayate(orb = null, consultation = null, options = null) {
           link.href = "#plan";
           link.className = "hayate-plan-link";
           link.textContent = "プランを確認する";
-          link.onclick = () => dialog.close();
+          link.onclick = event => {
+            event.preventDefault();
+            navigateFromContext("#plan");
+          };
           answer.append(" ", link);
         }
         if (error?.receipt) {
@@ -2018,6 +2032,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     onStateChange(next) {
       if (liveTrigger) liveTrigger.setAttribute("aria-pressed", String(next !== "idle"));
     },
+    onNavigate: navigateFromContext,
   }) ?? null;
   if (liveTrigger) {
     liveTrigger.onclick = () => {

@@ -243,6 +243,9 @@
     document.body.append(dialog);
     activeDialog = dialog;
     dialog.querySelector("[data-desk-exit]").onclick = () => closeDeskMonitor(true);
+    dialog.addEventListener("cancel", () => {
+      dismissedInSession = true;
+    });
     dialog.onclose = () => {
       if (clockTimer != null) {
         clearInterval(clockTimer);

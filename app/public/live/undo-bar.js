@@ -129,6 +129,13 @@
   let activeBar = null;
 
   function removeBar() {
+    if (activeBar?.matches?.(":popover-open")) {
+      try {
+        activeBar.hidePopover?.();
+      } catch {
+        /* Ignore popover hide failures during teardown. */
+      }
+    }
     activeBar?.remove();
     activeBar = null;
   }
@@ -150,7 +157,12 @@
       duration,
       onDismiss: (reason) => {
         if (bar && bar === activeBar) removeBar();
-        else bar?.remove();
+        else {
+          if (bar?.matches?.(":popover-open")) {
+            try { bar.hidePopover?.(); } catch { /* ignore */ }
+          }
+          bar?.remove();
+        }
         try {
           options.onDismiss?.(reason);
         } catch {
@@ -211,8 +223,55 @@
       if (e.pointerType !== "touch" && !bar.contains(document.activeElement)) setPaused(false);
     });
 
-    document.body.append(bar);
+    const mountHost = () => {
+      const activeDialog = document.activeElement?.closest?.("dialog[open]");
+      if (activeDialog) return activeDialog;
+      let dialogs = [];
+      try {
+        dialogs = Array.from(document.querySelectorAll?.("dialog:modal") ?? []);
+      } catch {
+        /* Fallback when :modal selector is unsupported. */
+      }
+      if (!dialogs.length) {
+        dialogs = Array.from(document.querySelectorAll?.("dialog[open]") ?? []);
+      }
+      if (dialogs.length > 1 && typeof document.elementFromPoint === "function") {
+        for (let i = dialogs.length - 1; i >= 0; i--) {
+          const d = dialogs[i];
+          const rect = d.getBoundingClientRect?.();
+          if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          if (hit && d.contains(hit)) return d;
+        }
+      }
+      return dialogs.length ? dialogs[dialogs.length - 1] : document.body;
+    };
+    if (typeof bar.showPopover === "function") {
+      bar.setAttribute("popover", "manual");
+    }
+    const mountIn = (targetHost) => {
+      targetHost.append(bar);
+      if (typeof bar.showPopover === "function") {
+        try {
+          bar.showPopover();
+        } catch {
+          /* Fallback to fixed positioning if showPopover is blocked. */
+        }
+      }
+      if (targetHost !== document.body && typeof targetHost.addEventListener === "function") {
+        targetHost.addEventListener(
+          "close",
+          () => {
+            if (activeBar !== bar) return;
+            const nextHost = mountHost();
+            if (nextHost !== targetHost) mountIn(nextHost);
+          },
+          { once: true },
+        );
+      }
+    };
     activeBar = bar;
+    mountIn(mountHost());
     return handle;
   }
 

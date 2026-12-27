@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { seedDisplay, setDarkMode } from "./contrast";
+import { stubHayate } from "./hayate-provider";
+import { openHayate, proposeQuick } from "./hayate-quick";
 import { capture, setup } from "./workflow";
 
 test.use({
@@ -124,3 +126,48 @@ test("PC でも「あとで確認」の移動を下部 Undo スナックバー�
   await expect(bar).toHaveCount(0);
   await expect(page.locator("#cards")).toContainText("PC スヌーズ取り消し確認");
 });
+
+test("ハヤテのタスク詳細モーダル上でも Undo スナックバーが最前面に表示されタップで取り消せる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedDisplay(page, { theme: "light" });
+  await setup(page, "undo-hayate-modal");
+  await stubHayate(page);
+  const cancelCalls: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/cancel")) cancelCalls.push(req.url());
+  });
+
+  await page.goto("/app#todo");
+  const chat = await openHayate(page, false);
+  await proposeQuick(chat, "展示会場の案内資料を準備したい");
+  await chat.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  const card = chat.getByRole("link", { name: /作成したタスクを見る/ });
+  await expect(card).toBeVisible();
+  await card.click();
+
+  const modal = page.locator("dialog.hayate-task-detail:modal");
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole("button", { name: "中止する" })).toBeVisible();
+  await modal.getByRole("button", { name: "中止する" }).click();
+
+  const bar = page.locator(".undo-snackbar");
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText("タスクを中止します…");
+  const undoBtn = bar.getByRole("button", { name: "元に戻す" });
+  const hitUndoButton = await undoBtn.evaluate((btn) => {
+    const rect = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return btn === hit || btn.contains(hit);
+  });
+  expect(hitUndoButton).toBe(true);
+  await capture(page, "undo-above-hayate-detail-390");
+
+  await undoBtn.click();
+  await expect(bar).toHaveCount(0);
+  expect(cancelCalls).toHaveLength(0);
+  await expect(modal.getByRole("button", { name: "中止する" })).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+});
+
