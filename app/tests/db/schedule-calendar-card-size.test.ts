@@ -73,6 +73,9 @@ test("週表示の週間サマリーと日タイムラインは統一カード�
   assert.match(overviewCss[1], /overscroll-behavior:\s*contain;/);
   assert.match(overviewCss[1], /touch-action:\s*pan-y;/);
 
+  const rowCss = css.match(/\.sched-cal-tl-row\s*\{([^}]*)\}/);
+  assert.ok(rowCss);
+  assert.match(rowCss[1], /flex:\s*none;/, "複数の予定がある時間帯を圧縮しない");
   const timelineCss = css.match(/\.sched-cal-timeline\s*\{([^}]*)\}/);
   assert.ok(timelineCss, ".sched-cal-timeline CSS が存在する");
   assert.match(timelineCss[1], /flex:\s*1 1 auto;/);

@@ -6683,7 +6683,9 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   gap: 2px;
   padding-right: 2px;
 }
+/* Keep all events inside their hour in the fixed-height calendar. */
 .sched-cal-tl-row {
+  flex: none;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   align-items: center;
@@ -6832,7 +6834,7 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
     & .sched-cal-event__badge,
     & .sched-calendar .project-label { background: #1f3761; color: #bfdbfe; }
     & .sched-cal-hourly-pill { background: rgba(96, 165, 250, 0.16); border-color: rgba(147, 197, 253, 0.32); color: #bfdbfe; }
-    & .sched-cal-tl-line { background: #29426a; }
+    & .sched-cal-tl-row:not([data-now]) .sched-cal-tl-line { background: #29426a; }
     & .sched-cal-retry { background: #1f3761; border-color: #3b5e94; color: #dbeafe; }
   }
 }

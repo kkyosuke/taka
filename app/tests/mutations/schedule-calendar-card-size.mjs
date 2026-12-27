@@ -4,6 +4,7 @@ export default {
     "scheduleCalendarJs": "public/live/schedule-calendar.js",
   },
   cases: [
+    ["boardCss", ".sched-cal-tl-row {\n  flex: none;", ".sched-cal-tl-row {\n  flex: 0 1 auto;"],
     [
       "boardCss",
       "  --sched-cal-card-height: 404px;",
