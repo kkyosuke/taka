@@ -2382,6 +2382,7 @@ window.takaBoard = (() => {
   return {
     api,
     agentIndex: id => agentIndexById.get(id) ?? 0,
+    agentLabel: id => agentDisplayLabel(id),
     agentName: id => {
       const label = agentDisplayLabel(id);
       return label ? escapeHtml(label) : "";

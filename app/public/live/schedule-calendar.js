@@ -157,6 +157,8 @@
 
   let viewMode = "list";
   let zoom = "month";
+  let lastWheelDir = 0;
+  let wheelLockUntil = 0;
   let selectedDate = todayJst();
   let collapseHourly = true;
   let loadedMonth = "";
@@ -791,8 +793,6 @@
     let lastScale = 1;
     let wheelAccum = 0;
     let wheelTimer = null;
-    let lastWheelDir = 0;
-    let wheelLockUntil = 0;
     const pill = stage.querySelector(".sched-cal-pinch-pill");
     const zoomLabels = { month: "月表示", week: "週表示", day: "日タイムライン" };
 

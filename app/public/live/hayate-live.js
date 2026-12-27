@@ -161,6 +161,7 @@ function createHayateLiveController({
   onTurn,
   onFallbackPtt,
   onStateChange,
+  onNavigate,
 }) {
   const form = dialog.querySelector("form");
   const stage = document.createElement("aside");
@@ -407,7 +408,13 @@ function createHayateLiveController({
       stage.querySelector("[data-live-start]").onclick = () => void start();
       stage.querySelector("[data-live-cancel]").onclick = () => stop();
       const confirmPlanLink = stage.querySelector(".hayate-live-plan-link");
-      if (confirmPlanLink) confirmPlanLink.onclick = () => dialog.close();
+      if (confirmPlanLink) {
+        confirmPlanLink.onclick = event => {
+          if (!onNavigate) { dialog.close(); return; }
+          event.preventDefault();
+          onNavigate("#plan");
+        };
+      }
       const pttBtn = stage.querySelector("[data-live-ptt]");
       if (pttBtn) {
         pttBtn.onclick = () => {
@@ -436,7 +443,13 @@ function createHayateLiveController({
       stage.querySelector("[data-live-retry]").onclick = () => void start();
       stage.querySelector("[data-live-cancel]").onclick = () => stop();
       const planLink = stage.querySelector(".hayate-live-plan-link");
-      if (planLink) planLink.onclick = () => dialog.close();
+      if (planLink) {
+        planLink.onclick = event => {
+          if (!onNavigate) { dialog.close(); return; }
+          event.preventDefault();
+          onNavigate("#plan");
+        };
+      }
       const pttBtn = stage.querySelector("[data-live-ptt]");
       if (pttBtn) {
         pttBtn.onclick = () => {
@@ -515,6 +528,7 @@ function createHayateLiveController({
         setState(muted ? "muted" : "listening");
       }
       render();
+      stage.querySelector("[data-live-mute]")?.focus({ preventScroll: true });
     };
     stage.querySelector("[data-live-end]").onclick = () => stop();
   }

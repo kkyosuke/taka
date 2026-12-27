@@ -135,3 +135,54 @@ test("ラジオ／ブリーフィングモードで読み上げ・速度変更�
     body: "その案で進めてください",
   });
 });
+
+test("ラジオモードの成果確認（review）は音声入力前から承認・修正依頼ボタンを表示し、送信後の完了通知を次項目でも保持する", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { api } = await setup(page, "radio-review-decision");
+  const { id: followId } = await api("", { title: "次週の定例日程確認" }, 201);
+  await api("/" + followId + "/claim", { assignedOnly: false });
+  await api("/" + followId + "/questions", {
+    version: 1,
+    questionType: "text",
+    message: "水曜午前の開催でよろしいでしょうか？",
+  });
+  const { id: reviewId } = await api("", { title: "月次資料の公開前レビュー", priority: "high" }, 201);
+  await api("/" + reviewId + "/claim", { assignedOnly: false });
+  await api("/" + reviewId + "/questions", {
+    version: 1,
+    questionType: "review",
+    message: "添付した月次資料を公開して問題ないかご確認ください。",
+  });
+
+  await seedDisplay(page, { theme: "light" });
+  await page.goto("/app#todo");
+  await page.locator("#page-todo .radio-briefing-trigger:visible").first().click();
+
+  const dialog = page.locator("dialog.radio-briefing-dialog[open]");
+  await expect(dialog).toBeVisible();
+  await dialog.locator("[data-radio-next]").click();
+  await expect(dialog).toContainText("2 / 3");
+  await expect(dialog).toContainText("月次資料の公開前レビュー");
+
+  const decisionBox = dialog.locator(".radio-briefing__decision");
+  const draftBox = dialog.locator(".radio-briefing__draft");
+  await expect(decisionBox).toBeVisible();
+  await expect(draftBox).toBeHidden();
+  await expect(decisionBox.getByRole("button", { name: "承認" })).toBeVisible();
+  await expect(decisionBox.getByRole("button", { name: "修正依頼" })).toBeVisible();
+  await capture(page, "radio-decision-mobile-390");
+
+  await decisionBox.getByRole("button", { name: "承認" }).click();
+  await expect(draftBox).toBeVisible();
+  await dialog.locator("[data-radio-send]").click();
+
+  await expect(dialog).toContainText("3 / 3");
+  await expect(dialog.locator(".radio-briefing__reply-status")).toHaveText("返信を送信しました。");
+  expect((await api("/" + reviewId)).events.at(-1)).toMatchObject({
+    kind: "reply",
+    reviewDecision: "approve",
+  });
+});
+

@@ -140,8 +140,8 @@
           <button type="button" data-radio-dictate class="radio-briefing__mic">声で返信を吹き込む</button>
           <span class="radio-briefing__reply-status" role="status" aria-live="polite"></span>
         </div>
+        <div class="radio-briefing__decision" hidden role="group" aria-label="判断を選択"></div>
         <div class="radio-briefing__draft" hidden>
-          <div class="radio-briefing__decision" hidden role="group" aria-label="判断を選択"></div>
           <label>認識された返信（送信前に確認・編集できます）
             <textarea rows="2" maxlength="5000"></textarea>
           </label>
@@ -230,6 +230,7 @@
         btn.textContent = label;
         btn.onclick = () => {
           selectedDecision = val;
+          draftBox.hidden = false;
           for (const b of decisionBox.querySelectorAll("button")) {
             b.setAttribute("aria-pressed", String(b.dataset.decisionValue === val));
           }
@@ -238,7 +239,7 @@
       }
     }
 
-    function renderSegment() {
+    function renderSegment(statusMessage = "") {
       const seg = segments[index] || segments[0];
       counterEl.textContent = `${index + 1} / ${segments.length}`;
       speakerEl.textContent = seg.speaker;
@@ -251,7 +252,7 @@
       renderDecisionChoices(seg);
       draftBox.hidden = !pendingReplyText;
       draftInput.value = pendingReplyText;
-      statusEl.textContent = "";
+      statusEl.textContent = statusMessage;
     }
 
     function speakCurrent() {
@@ -404,14 +405,12 @@
         pendingReplyText = "";
         if (!dialog.open) return;
         draftBox.hidden = true;
-        statusEl.textContent = "返信を送信しました。";
         window.takaPulse?.("sent");
         if (index < segments.length - 1) {
           index++;
-          renderSegment();
+          renderSegment("返信を送信しました。");
         } else {
-          renderSegment();
-          statusEl.textContent = "すべての項目を確認しました。";
+          renderSegment("すべての項目を確認しました。");
         }
       } catch (err) {
         if (!dialog.open) return;
@@ -428,8 +427,17 @@
       }
     };
 
+    const onPageLeave = () => {
+      stopSpeech();
+      stopDictation();
+    };
+    window.addEventListener?.("pagehide", onPageLeave);
+    window.addEventListener?.("hashchange", onPageLeave);
+
     dialog.querySelector(".radio-briefing__close").onclick = () => dialog.close();
     dialog.onclose = () => {
+      window.removeEventListener?.("pagehide", onPageLeave);
+      window.removeEventListener?.("hashchange", onPageLeave);
       stopSpeech();
       stopDictation();
       dialog.remove();

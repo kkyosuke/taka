@@ -725,7 +725,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
                 ? "一時停止"
                 : "作業を再開";
             const summary = ev.kind === "handoff"
-              ? `${liveBoard.agentName?.(ev.fromId) || "旧担当"} → ${liveBoard.agentName?.(ev.agentId) || "新担当"} に引き継ぎ`
+              ? `${liveBoard.agentLabel?.(ev.fromId) || "旧担当"} → ${liveBoard.agentLabel?.(ev.agentId) || "新担当"} に引き継ぎ`
               : ev.kind === "pause"
                 ? "TAKAへの報告を一時停止しました。"
                 : "一時停止を解除しました。";

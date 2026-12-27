@@ -152,6 +152,7 @@
     return { read, enqueue, remove, clear, flush };
   }
 
+  const LAST_BOARD_KEY = "taka.outbox.lastBoardId.v1";
   let flushing = false;
   let bannerEl = null;
 
@@ -161,10 +162,34 @@
     return null;
   }
 
+  function resolveBoardId(storage) {
+    const liveId = boardRef()?.boardId?.() || "";
+    if (liveId) {
+      try {
+        storage?.setItem?.(LAST_BOARD_KEY, liveId);
+      } catch {
+        /* ignore storage write failures */
+      }
+      return liveId;
+    }
+    try {
+      const remembered = storage?.getItem?.(LAST_BOARD_KEY);
+      if (remembered) return remembered;
+      if (storage && typeof storage.length === "number" && typeof storage.key === "function") {
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k && k.startsWith(STORAGE_PREFIX)) return k.slice(STORAGE_PREFIX.length) || "default";
+        }
+      }
+    } catch {
+      /* ignore storage read failures */
+    }
+    return "default";
+  }
+
   function currentStore() {
-    const boardId = boardRef()?.boardId?.() || "";
     const storage = typeof localStorage !== "undefined" ? localStorage : null;
-    return createOutboxStore(storage, boardId || "default");
+    return createOutboxStore(storage, resolveBoardId(storage));
   }
 
   function renderBanner() {
@@ -254,6 +279,7 @@
         if (k && k.startsWith(STORAGE_PREFIX)) keys.push(k);
       }
       for (const k of keys) storage.removeItem(k);
+      storage.removeItem(LAST_BOARD_KEY);
     } catch {
       /* ignore storage cleanup failures */
     }
