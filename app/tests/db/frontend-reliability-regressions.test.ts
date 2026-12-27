@@ -579,7 +579,7 @@ test("schedule-calendar は未編集予定で #schedules/plan/:id へ遷移し�
   const cal = windowObj.takaScheduleCalendar as {
     _testOpen: (item: Record<string, unknown>) => void;
     _testSelect: (date: string) => void;
-    _testEnsure: (month: string, force?: boolean) => Promise<void>;
+    _testEnsure: (month: string, options?: { force?: boolean; manual?: boolean }) => Promise<boolean | undefined>;
   };
 
   // 1. fallback hash uses #schedules/plan/:encodedId
@@ -587,15 +587,46 @@ test("schedule-calendar は未編集予定で #schedules/plan/:id へ遷移し�
   assert.equal(locationObj.hash, "#schedules/plan/sched%2F1");
 
   // 2. Load 2026-08, then fail loading 2026-09, then select 2026-08 -> must re-fetch 2026-08 (not stay stuck on null!)
-  await cal._testEnsure("2026-08", true);
+  await cal._testEnsure("2026-08", { force: true });
   failNext = true;
-  await cal._testEnsure("2026-09", true);
+  await cal._testEnsure("2026-09", { force: true });
   failNext = false;
   const beforeReSelect = fetchCount;
   cal._testSelect("2026-08-15");
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(fetchCount, beforeReSelect + 1, "returning to previous month after a fetch failure must re-fetch");
   assert.match(apiCalls.at(-1)!, /month=2026-08/);
+
+  // A manual pull waits for the current month read. A later save supersedes it.
+  const beforePull = fetchCount;
+  const pending = cal._testEnsure("2026-08", { force: true });
+  const joined = cal._testEnsure("2026-08", { manual: true });
+  assert.equal(fetchCount, beforePull + 1);
+  assert.equal(await pending, true);
+  assert.equal(await joined, true);
+  const stale = cal._testEnsure("2026-08", { manual: true });
+  const afterSave = cal._testEnsure("2026-08", { force: true });
+  assert.equal(await stale, undefined);
+  assert.equal(await afterSave, true);
+
+  // Retain the visible month on a failed pull, but allow an explicit retry.
+  failNext = true;
+  assert.equal(await cal._testEnsure("2026-08", { manual: true }), false);
+  const beforeRetry = fetchCount;
+  await cal._testEnsure("2026-08");
+  assert.equal(fetchCount, beforeRetry);
+  failNext = false;
+  assert.equal(await cal._testEnsure("2026-08", { manual: true }), true);
+  assert.equal(fetchCount, beforeRetry + 1);
+
+  // Returning to the already visible month must invalidate the pending month.
+  cal._testSelect("2026-09-01");
+  const inSeptember = cal._testEnsure("2026-09", { manual: true });
+  cal._testSelect("2026-08-15");
+  assert.equal(await inSeptember, undefined);
+  const afterReturn = fetchCount;
+  await cal._testEnsure("2026-08");
+  assert.equal(fetchCount, afterReturn);
 });
 
 test("hayate-views hayateCalendar は liveBoard.overview() が null でも例外を投げずに描画する", async () => {

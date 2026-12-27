@@ -1,3 +1,19 @@
+// Tab previews and pull-to-refresh share the same undecided diagonal region.
+function boardSwipeAxis(dx, dy, resuming = false) {
+  const x = Math.abs(dx), y = Math.abs(dy);
+  if (y >= 6 && y >= x * 1.2) return "vertical";
+  if (x >= (resuming ? 2 : 4) && x > y * 1.25) return "horizontal";
+  return "";
+}
+
+// Under a short list the touch target can be the main gutter or the viewport.
+function onBoardSurface(target, page, y, header) {
+  if (page.contains(target)) return true;
+  if (target !== page.parentElement && target !== document.body && target !== document.documentElement)
+    return false;
+  return y >= header.getBoundingClientRect().bottom && y < header.querySelector("nav").getBoundingClientRect().top;
+}
+
 function crossesBoardTab(dx, dy, width, direction) {
   return direction * dx >= Math.min(100, width * .25) && Math.abs(dx) > Math.abs(dy) * 1.25;
 }
@@ -106,15 +122,11 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     if (x < 28 || x > width - 28) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target === main || target === document.body || target === document.documentElement) {
-      if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
-    } else if (!main.contains(target)) return;
-
     // A tap belongs to the control. Only a competing horizontal interaction
     // takes precedence over tab dragging, including during a second stroke.
     const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
-    if (!page || (main.contains(target) && target !== main &&
-        (!page.contains(target) || ownsHorizontalDrag(target, page)))) return;
+    if (!page || !onBoardSurface(target, page, y, header) ||
+        (page.contains(target) && ownsHorizontalDrag(target, page))) return;
     if (gesture) {
       // Pick up the last painted frame. No navigation, remount or rounding here.
       if (gesture.frame == null || gesture.committing) return;
@@ -209,9 +221,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     if (state.origin !== location.hash) return reset();
     const dx = event.clientX - state.x;
     if (!state.dragging) {
-      const absX = Math.abs(dx), absY = Math.abs(event.clientY - state.y);
-      if (absY >= 6 && absY >= absX * 1.2) return release(state, 0);
-      if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
+      const axis = boardSwipeAxis(dx, event.clientY - state.y, !!state.previews);
+      if (axis === "vertical") return release(state, 0);
+      if (!axis) return;
       if (!available()) return reset();
       state.dragging = true;
       attachFlingGuard();

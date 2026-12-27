@@ -24,13 +24,15 @@
     translate: -50% 0;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     max-inline-size: calc(100vw - 22px);
     inline-size: max-content;
-    min-block-size: 36px;
+    min-inline-size: 11em;
+    min-block-size: 42px;
     padding: 0 11px;
     border: 1px solid var(--edge, var(--line));
-    border-radius: 20px;
+    border-radius: 24px;
     background: var(--surface, white);
     color: var(--bright, var(--ink));
     box-shadow: 0 3px 12px #162a4d24;
@@ -42,6 +44,8 @@
     inline-size: 15px;
     text-align: center;
     color: var(--accent, var(--blue));
+    font-size: 18px;
+    line-height: 1;
     font-style: normal;
   }
   #board-pull-refresh i::before { content: "↓"; }
@@ -63,11 +67,22 @@
     cursor: pointer;
   }
   @media (prefers-reduced-motion: no-preference) {
+    #board-pull-refresh[data-state=success] {
+      animation: pull-complete 180ms ease-in 1020ms forwards;
+    }
+    @keyframes pull-complete {
+      to { opacity: 0; scale: .92; }
+    }
     #board-pull-refresh[data-state=pulling] {
       transform-origin: center top;
-      scale: var(--pull-progress, 1);
+      scale: calc(.72 + .28 * var(--pull-progress, 1));
       opacity: var(--pull-progress, 1);
     }
+    #board-pull-refresh:is([data-state=pulling], [data-state=armed]) i {
+      transition: rotate 160ms ease-out;
+    }
+    #board-pull-refresh[data-state=armed] i { rotate: 180deg; }
+    #board-pull-refresh[data-state=armed] i::before { content: "↓"; }
   }
 }
 

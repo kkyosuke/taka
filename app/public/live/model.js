@@ -190,7 +190,8 @@ window.takaBoard = (() => {
       method,
       cache: "no-store",
       // Allow a stalled read to finish before the next 15-second poll.
-      signal: path === "board" && method === "GET" ? AbortSignal.timeout(12000) : undefined,
+      signal: method === "GET" && (path === "board" || path.startsWith("schedules/calendar?"))
+        ? AbortSignal.timeout(12000) : undefined,
       headers: { "Content-Type": "application/json" },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
@@ -2452,7 +2453,7 @@ window.takaBoard = (() => {
     initialRead: () => activeBoardRead?.result,
     syncAfterSave,
     syncAfterAgentDeletion,
-    resetPullRefresh: () => pullRefresh?.reset(),
+    resetPullRefresh: options => pullRefresh?.reset(options),
     isReady: () => !!data,
     overview: () => data && !boardRefreshFailed ? data : null,
     searchConversation,

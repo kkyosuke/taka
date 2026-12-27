@@ -8,6 +8,20 @@ function pullDistance(dy, start = 0) {
   return limit - (limit - start) * Math.exp(-Math.max(0, dy) / limit);
 }
 
+const pullThreshold = 64;
+
+// Once the pull owns the gesture, sideways drift must not drop the content
+// or start a different action. Moving back up still disarms the refresh.
+function pullPhase(dx, dy, locked) {
+  if (!locked) {
+    const axis = boardSwipeAxis(dx, dy);
+    if (!axis) return "";
+    if (axis === "horizontal") return "cancel";
+  }
+  if (dy <= 0) return "cancel";
+  return dy >= pullThreshold ? "armed" : "pulling";
+}
+
 function installBoardPullRefresh(refreshBoard) {
   const main = document.querySelector("main");
   const header = document.querySelector("body > header");
@@ -28,32 +42,39 @@ function installBoardPullRefresh(refreshBoard) {
     success: "更新しました",
     error: "更新できませんでした",
   };
-  const threshold = 64;
-  // Schedule summaries are full-card links. Allow a pull from the card,
-  // while preserving taps, nested scrolling and other interactive controls.
-  const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider]";
-  let gesture, inFlight = false, hideTimer, generation = 0, rebound;
+  let gesture, inFlight, hideTimer, calendarFailed = false;
 
-  // An interrupted rebound can be picked up at its current position.
-  const offset = () => parseFloat(getComputedStyle(main).top) || 0;
+  // Only sample the rendered position when picking up an unfinished rebound.
+  let layer, rebound, distance = 0;
+  function offset() {
+    if (rebound?.playState !== "running") return distance;
+    const style = getComputedStyle(layer);
+    return style.transform === "none" ? parseFloat(style.top) || 0 : new DOMMatrixReadOnly(style.transform).m42;
+  }
 
-  // Relative positioning leaves the fixed Todo flight layer in viewport coordinates.
-  function shift(distance, immediate = false) {
+  function shift(to, immediate = false) {
+    if (!layer) return;
     if (reducedMotion.matches) {
       // Errors persist until retry. Reserve their space even with motion disabled.
-      distance = notice.dataset.state === "error" && distance ? distance : 0;
+      if (notice.dataset.state !== "error") to = 0;
+      immediate = true;
     }
-    const top = distance ? distance + "px" : "";
-    if (main.style.top === top) return;
-    const from = immediate || reducedMotion.matches ? distance : offset();
+    if (distance === to && !immediate) return;
+    const from = immediate ? to : offset();
     rebound?.cancel();
-    main.style.position = distance ? "relative" : "";
-    main.style.top = top;
-    if (from !== distance) {
-      rebound = main.animate([
-        { position: "relative", top: from + "px" },
-        { position: "relative", top: distance + "px" },
-      ], { duration: 420, easing: "cubic-bezier(.22, 1.6, .42, 1)" });
+    rebound = undefined;
+    distance = to;
+    // Only the pulled page moves. Its vertical transform composes with the
+    // tab's horizontal translate without moving the fixed neighboring page.
+    // Todo's fixed flight stage needs to stay in viewport coordinates.
+    const todo = layer.id === "page-todo";
+    const property = todo ? "top" : "transform";
+    const pose = y => todo ? y + "px" : `translate3d(0, ${y}px, 0)`;
+    layer.style[property] = to ? pose(to) : "";
+    if (from !== to) {
+      rebound = layer.animate({ [property]: [pose(from), pose(to)] }, {
+        duration: 350, easing: "cubic-bezier(.22, 1.38, .42, 1)",
+      });
     }
   }
 
@@ -62,7 +83,8 @@ function installBoardPullRefresh(refreshBoard) {
         document.body.classList.contains("todo-keyboard-open") ||
         document.querySelector("dialog[open]")) return null;
     if (!isPullRefreshPage(currentPage)) return null;
-    return document.getElementById("page-" + currentPage);
+    const board = document.getElementById("page-" + currentPage);
+    return board.hasAttribute("data-plan-detail") ? null : board;
   }
 
   function show(state) {
@@ -76,7 +98,8 @@ function installBoardPullRefresh(refreshBoard) {
       retry.hidden = true;
       return;
     }
-    notice.style.setProperty("--pull-header-bottom", header.getBoundingClientRect().bottom + "px");
+    if (notice.hidden)
+      notice.style.setProperty("--pull-header-bottom", header.getBoundingClientRect().bottom + "px");
     notice.hidden = false;
     if (notice.dataset.state !== state) {
       notice.dataset.state = state;
@@ -89,6 +112,7 @@ function installBoardPullRefresh(refreshBoard) {
   }
 
   function stopTracking() {
+    if (gesture?.frame) cancelAnimationFrame(gesture.frame);
     gesture = null;
     document.removeEventListener("touchmove", move, true);
   }
@@ -96,15 +120,24 @@ function installBoardPullRefresh(refreshBoard) {
     stopTracking();
     if (notice.dataset.state === "pulling" || notice.dataset.state === "armed") show();
   }
-  function reset() {
+  function reset({ animate = false } = {}) {
     stopTracking();
-    generation++;
-    shift(0, true);
-    rebound?.cancel();
+    // Detach this view's indicator. A new pull may join the same board read
+    // without waiting for an unrelated month's request to finish.
+    inFlight = null;
+    if (!animate) {
+      shift(0, true);
+      layer = undefined;
+    }
     show();
   }
 
-  function insideScroller(target, board) {
+  function ownsDrag(target, board) {
+    if (!board.contains(target)) return false;
+    if (target.closest("input, textarea, select, label, [contenteditable], [role=slider], [role=combobox], [role=listbox], [draggable=true], canvas")) return true;
+    // Keep the reply controls (including skip's hold/flick) independent.
+    if (currentPage === "todo" && target.closest("button, a, summary") &&
+        !target.closest("#todo-later[data-featured] :is(.later-note-title, .later-note-return)")) return true;
     for (let node = target; node && node !== board; node = node.parentElement) {
       if (node.scrollHeight > node.clientHeight &&
           /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY)) return true;
@@ -114,17 +147,16 @@ function installBoardPullRefresh(refreshBoard) {
   document.addEventListener("touchstart", event => {
     if (gesture) cancel();
     const board = surface();
+    const target = resolveSwipeTarget(event.target);
     if (!board || inFlight || event.touches.length !== 1 ||
-        !(event.target instanceof Element) || !board.contains(event.target) ||
+        !target || !onBoardSurface(target, board, event.touches[0].clientY, header) ||
+        document.documentElement.hasAttribute("data-tab-swipe") ||
+        main.querySelector(":is(select:open, [role=combobox][aria-expanded=true]), #cards .outgoing, #cards [data-send-swipe]") ||
         document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]") ||
-        insideScroller(event.target, board) || getSelection()?.isCollapsed === false) return;
-    const control = event.target.closest(controls);
-    if (control && !control.matches(
-      "#page-schedules:not([data-plan-detail]) a.plan-summary, #todo-later[data-featured] :is(.later-note-title, .later-note-return)"
-    )) return;
+        ownsDrag(target, board) || getSelection()?.isCollapsed === false) return;
     const { identifier, clientX, clientY } = event.touches[0];
     const startsAtEdge = scrollY <= 1;
-    gesture = { board, identifier, clientX, clientY, state: "",
+    gesture = { board, identifier, clientX, clientY, state: "", frame: 0,
       nativeScroll: !startsAtEdge,
       edge: startsAtEdge ? { clientX, clientY } : null,
     };
@@ -134,78 +166,78 @@ function installBoardPullRefresh(refreshBoard) {
     document.addEventListener("touchmove", move, { capture: true, passive: !startsAtEdge });
   }, { capture: true, passive: true });
 
+  function paint() {
+    const { state, dy, start } = gesture;
+    gesture.frame = 0;
+    if (notice.dataset.state !== state) show(state);
+    if (reducedMotion.matches) return;
+    shift(pullDistance(dy, start), true);
+    if (state === "pulling") notice.style.setProperty("--pull-progress", dy / pullThreshold);
+  }
+
   function move(event) {
     const touch = event.touches[0];
     if (!gesture || event.touches.length !== 1 || touch.identifier !== gesture.identifier ||
         surface() !== gesture.board) return cancel();
     if (scrollY > 1) {
-      const dx = Math.abs(touch.clientX - gesture.clientX);
-      if (dx > 7 && dx > Math.abs(touch.clientY - gesture.clientY)) return cancel();
-      if (gesture.state) show();
-      gesture.state = "";
-      gesture.start = undefined;
+      if (gesture.state || boardSwipeAxis(touch.clientX - gesture.clientX, touch.clientY - gesture.clientY) === "horizontal")
+        return cancel();
       gesture.edge = null;
       return;
     }
     // Reset the origin on first contact with the top. The movement used to
     // scroll the page must never count toward the refresh threshold.
     gesture.edge ??= { clientX: touch.clientX, clientY: touch.clientY };
-    const dx = Math.abs(touch.clientX - gesture.edge.clientX);
+    const dx = touch.clientX - gesture.edge.clientX;
     const dy = touch.clientY - gesture.edge.clientY;
-    if (dy < -4 || (dx > 7 && dx > Math.abs(dy))) return cancel();
-    if (!gesture.nativeScroll && event.cancelable && dy >= 4 && dy > dx * 1.2)
-      event.preventDefault();
-    if (dy < 8 || dy <= dx * 1.2) {
-      if (gesture.state) {
-        gesture.state = "";
-        gesture.start = undefined;
-        show();
-      }
-      return;
-    }
-    const state = dy >= threshold ? "armed" : "pulling";
-    if (!reducedMotion.matches) {
-      gesture.start ??= Math.max(0, offset());
-      shift(pullDistance(dy, gesture.start), true);
-      if (state === "pulling") notice.style.setProperty("--pull-progress", dy / threshold);
-    }
-    if (gesture.state !== state) {
-      gesture.state = state;
-      show(state);
-    }
+    const state = pullPhase(dx, dy, gesture.state);
+    if (state === "cancel") return cancel();
+    if (!state) return;
+    if (!gesture.nativeScroll && event.cancelable) event.preventDefault();
+    layer = gesture.board;
+    gesture.start ??= Math.max(0, offset());
+    gesture.state = state;
+    gesture.dy = dy;
+    if (!gesture.frame) gesture.frame = requestAnimationFrame(paint);
   }
 
   async function update(board) {
     if (!board || inFlight) return;
-    inFlight = true;
-    const ticket = ++generation;
+    const ticket = {};
+    inFlight = ticket;
     show("loading");
-    let result;
+    const calendar = board.dataset.scheduleView === "calendar";
+    let result, month;
     try {
-      result = await refreshBoard();
+      [result, month] = await Promise.all([
+        refreshBoard(),
+        calendar ? window.takaScheduleCalendar.refresh({ manual: true }) : true,
+      ]);
     } catch {
       result = false;
-    } finally {
-      inFlight = false;
     }
-    if (ticket !== generation) return;
-    if (surface() === board) show(result === true ? "success" : result === false ? "error" : undefined);
-    else show();
+    if (ticket !== inFlight) return;
+    inFlight = null;
+    calendarFailed = month === false;
+    if (surface() !== board || calendar !== (board.dataset.scheduleView === "calendar")) return show();
+    if (result === false || calendarFailed) show("error");
+    else show(result && month ? "success" : undefined);
   }
   document.addEventListener("touchend", event => {
     if (!gesture) return;
     const { board, state, identifier, edge } = gesture;
     const release = [...event.changedTouches].find(touch => touch.identifier === identifier);
     if (!release) return;
-    if (!edge) return cancel();
+    if (!edge || event.touches.length) return cancel();
+    // A short drag on a link, date or filter must not turn into a tap.
+    if (state && event.cancelable) event.preventDefault();
     const dy = release.clientY - edge.clientY;
-    const dx = Math.abs(release.clientX - edge.clientX);
-    if (state === "armed" && dy >= threshold && dy > dx * 1.2 &&
+    if (state === "armed" && dy >= pullThreshold &&
         surface() === board && scrollY <= 1) {
       stopTracking();
       void update(board);
     } else cancel();
-  }, { capture: true, passive: true });
+  }, { capture: true, passive: false });
   document.addEventListener("touchcancel", cancel, { passive: true, capture: true });
   retry.addEventListener("click", () => void update(surface()));
   phone.addEventListener("change", reset);
@@ -214,7 +246,8 @@ function installBoardPullRefresh(refreshBoard) {
   return {
     reset,
     recovered() {
-      if (notice.dataset.state === "error") show();
+      // A background board poll does not fetch the separate calendar data.
+      if (notice.dataset.state === "error" && !calendarFailed) show();
     },
   };
 }

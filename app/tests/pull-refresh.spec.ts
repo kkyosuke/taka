@@ -442,6 +442,180 @@ test("ボードの応答が止まってもタイムアウトし、再試行で�
   } finally { release(); }
 });
 
+test("定期の縦引きは途中の横ぶれで途切れず、指を戻すと解除し、横操作に引き継がない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page, "pull-schedule-drift-" + test.info().repeatEachIndex);
+  await page.goto("/app#schedules");
+  await expect(page.locator("#overview")).toContainText("件完了");
+  const top = await boardTop(page);
+  const bars = await fixedBounds(page);
+  const cdp = await page.context().newCDPSession(page);
+  const y = (await page.locator("#overview").boundingBox())!.y + 24;
+  const move = (dx: number, dy: number) => cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ x: 150 + dx, y: y + dy }],
+  });
+  let reads = 0;
+  await page.route(boardURL, route => { reads++; return route.continue(); });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 150, y }] });
+  try {
+    await move(2, 30);
+    await expect(indicator(page)).toHaveAttribute("data-state", "pulling");
+    await move(8, 70);
+    await expect(indicator(page)).toHaveAttribute("data-state", "armed");
+    const first = await boardTop(page);
+    await move(78, 84);
+    await expect.poll(() => boardTop(page), { timeout: 1000 }).toBeGreaterThan(first);
+    await expect(indicator(page)).toHaveAttribute("data-state", "armed");
+    await move(112, 40);
+    await expect(indicator(page)).toHaveAttribute("data-state", "pulling");
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    expect(await fixedBounds(page)).toEqual(bars);
+  } finally {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await expect.poll(() => boardTop(page)).toBe(top);
+  await expect(page).toHaveURL(/#schedules$/);
+  expect(reads).toBe(0);
+});
+
+test("定期の絞り込みと短いリスト下の余白から引けて、タップ・横移動もできる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page, "pull-schedule-controls-" + test.info().repeatEachIndex);
+  await page.goto("/app#schedules");
+  const filter = page.locator("#active button").filter({ hasText: "有効" });
+  await expect(filter).toContainText("0");
+  const point = async () => {
+    const box = (await filter.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const pull = await finger(page);
+  const top = await boardTop(page);
+  let reads = 0;
+  await page.route(boardURL, route => { reads++; return route.continue(); });
+  for (const [name, start] of [["filter", await point()], ["space", { x: 180, y: 530 }]] as const) {
+    await pull(start, 4, 108, async () => {
+      await expect(indicator(page)).toHaveAttribute("data-state", "armed", { timeout: 1500 });
+      expect(await boardTop(page)).toBeGreaterThan(top + 40);
+      await capture(page, "pull-schedule-" + name, "allow");
+    });
+    await expect(indicator(page)).toHaveAttribute("data-state", "success");
+    await expect(filter).toHaveAttribute("aria-pressed", "false");
+  }
+  // Begin the next stroke while the result is still holding the list down.
+  // Sample within the first pointermove, before the next animation frame.
+  const handoff = await page.evaluateHandle(() => {
+    const positions: number[] = [];
+    const sample = () => positions.push(document.getElementById("page-schedules")!.getBoundingClientRect().top);
+    window.addEventListener("pointermove", sample, { once: true, capture: true });
+    window.addEventListener("pointermove", sample, { once: true });
+    return positions;
+  });
+  await pull(await point(), -45, 7);
+  const [before, after] = await handoff.jsonValue();
+  expect(before).toBeGreaterThan(top + 30);
+  expect(after).toBeCloseTo(before, 0);
+  await expect.poll(() => boardTop(page)).toBe(top);
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await filter.tap();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await pull(await point(), -140, 22);
+  await expect(page).toHaveURL(/#notices$/);
+  expect(reads).toBe(2);
+});
+
+test("カレンダーの日付から引いて同じ月を再取得し、失敗・再試行と日別の内部スクロールを保つ", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page, "pull-calendar-" + test.info().repeatEachIndex);
+  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const months: string[] = [];
+  await page.route("**/schedules/calendar?*", route => {
+    months.push(new URL(route.request().url()).searchParams.get("month")!);
+    if (months.length === 2) return route.fulfill({ status: 503, json: {} });
+    const title = months.length === 1 ? "更新前の予定" : "更新後の予定";
+    return route.fulfill({ json: { today, days: { [today]: [{ title, time: "09:00" }] } } });
+  });
+  await page.goto("/app#schedules");
+  await page.locator('[data-sched-view="calendar"]').tap();
+  const agenda = page.locator(".sched-cal-agenda");
+  await expect(agenda).toContainText("更新前の予定");
+  const day = page.locator(".sched-cal-cell:not([aria-pressed=true])").nth(9);
+  const box = (await day.boundingBox())!;
+  const pull = await finger(page);
+  await pull({ x: box.x + box.width / 2, y: box.y + 20 }, 6, 110, async () => {
+    await expect(indicator(page)).toHaveAttribute("data-state", "armed", { timeout: 1500 });
+    await capture(page, "pull-calendar", "allow");
+  });
+  await expect(indicator(page)).toHaveAttribute("data-state", "error");
+  await expect(agenda).toContainText("更新前の予定");
+  await indicator(page).getByRole("button", { name: "再試行" }).tap();
+  await expect(indicator(page)).toHaveAttribute("data-state", "success");
+  await expect(agenda).toContainText("更新後の予定");
+  await expect(page.locator(".sched-cal-cell[aria-pressed=true]")).toHaveAttribute("data-date", today);
+  await expect(indicator(page)).toBeHidden();
+
+  // Adding a second finger cancels even an armed pull and hands off to pinch.
+  const cdp = await page.context().newCDPSession(page);
+  const stage = (await page.locator("[data-calendar-stage]").boundingBox())!;
+  const y = stage.y + 110;
+  const left = { id: 1, x: 125, y: y + 90 };
+  const right = { id: 2, x: 205, y: y + 90 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...left, y }] });
+  try {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [left] });
+    await expect(indicator(page)).toHaveAttribute("data-state", "armed");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [left, right] });
+    await expect(indicator(page)).toBeHidden();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [left, { ...right, x: 260 }] });
+  } finally {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "week");
+  await page.locator('[data-cal-zoom="day"]').tap();
+  const list = page.locator(".sched-cal-timeline");
+  await expect(list).toBeVisible();
+  expect(months).toEqual(Array(3).fill(today.slice(0, 7)));
+  await list.evaluate(el => { el.scrollTop = 108; });
+  expect(await list.evaluate(el => el.scrollTop)).toBe(108);
+  await pull({ x: 175, y: 147 }, 2, 110);
+  await expect(indicator(page)).toHaveAttribute("data-state", "success");
+  expect(await list.evaluate(el => el.scrollTop)).toBe(108);
+  await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "day");
+  await expect(indicator(page)).toBeHidden();
+
+  // A drag on the timeline scrolls it, even if the same stroke reaches its top.
+  const inner = (await list.boundingBox())!;
+  await pull({ x: 160, y: inner.y + 60 }, 1, 206);
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(indicator(page)).toBeHidden();
+  expect(months).toEqual(Array(4).fill(today.slice(0, 7)));
+});
+
+test("カレンダーの更新を待たずにリストへ切り替えて引き直せる", async ({ page }) => {
+  await setup(page, "pull-calendar-switch-" + test.info().repeatEachIndex);
+  await page.goto("/app#schedules");
+  await page.locator('[data-sched-view="calendar"]').tap();
+  await expect(page.locator(".sched-cal-cell").first()).toBeVisible();
+  const calendar = page.locator("#schedule-calendar");
+  const pull = await finger(page);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/schedules/calendar?*", async route => {
+    await hold;
+    await route.fulfill({ status: 503, json: {} });
+  }, { times: 1 });
+  try {
+    await pull({ x: 175, y: 147 }, 2, 110);
+    await expect(calendar).toHaveAttribute("aria-busy", "true");
+    await page.locator('[data-sched-view="list"]').tap();
+    await expect(indicator(page)).toBeHidden({ timeout: 1500 });
+    await pull({ x: 175, y: 147 }, 2, 110);
+    await expect(indicator(page)).toHaveAttribute("data-state", "success", { timeout: 2500 });
+  } finally { release(); }
+  await expect(calendar).not.toHaveAttribute("aria-busy");
+  await expect(indicator(page)).toBeHidden();
+  await expect(page.locator("#plans")).toBeVisible();
+});
+
 test("予定カード上で下に引いて更新し、有効の絞り込みとタップを保つ", async ({page}) => {
   const {agent, origin} = await setup(page,"pull-schedule-link");
   const add = async (title:string) => {
