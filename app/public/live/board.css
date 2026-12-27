@@ -5423,8 +5423,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     margin: 0 4px 4px 0;
   }
   body[data-handedness="left"] .request-composer footer,
-  body[data-handedness="left"] #task-filter-sheet footer,
-  body[data-handedness="left"] dialog[data-mobile-sheet] header {
+  body[data-handedness="left"] #task-filter-sheet footer {
     flex-direction: row-reverse;
   }
   body[data-handedness="left"] .undo-snackbar {
@@ -6976,4 +6975,53 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
     & .sched-cal-tl-row:not([data-now]) .sched-cal-tl-line { background: #29426a; }
     & .sched-cal-retry { background: #1f3761; border-color: #3b5e94; color: #dbeafe; }
   }
+}
+
+/* Keep exits outside the scrolling content, or pin their heading when
+   the dialog itself is the scroll container. */
+dialog .dismiss-row {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+dialog .dismiss-row > :is(h2,h3) { margin:0; overflow-wrap:anywhere; }
+dialog:is(.work-dialog,.share-target-sheet) > header,
+#request-editor > form > header,
+#edit-setting .s-top, #integration-picker .s-top,
+#agent-guide .guide-heading, #rule-history > .rules-top,
+dialog > :is(.dismiss-row,.hayate-top,.radio-briefing__head,.hayate-proposal-label),
+dialog:is(.duplicate-picker,.assignment-dialog) > form > .dismiss-row,
+dialog.install-guide > form {
+  position:sticky;
+  top:0;
+  z-index:3;
+  flex:none;
+  background-color:var(--surface,white);
+}
+dialog:is(.assignment-dialog,.duplicate-picker,.draft-discard,.hayate-duplicate) .dismiss-row {
+  margin-bottom:12px;
+}
+dialog.work-dialog > header { flex-wrap:nowrap; }
+dialog:is(.work-dialog,.share-target-sheet,#request-editor,#edit-setting,#integration-picker,
+          #agent-guide,#rule-history,.assignment-dialog,.duplicate-picker,.later-popup,
+          .radio-briefing-dialog,.hayate-task-confirm,.hayate-task-detail) {
+  scroll-padding-top:72px;
+}
+dialog.install-guide > form { margin-bottom:-44px; background:inherit; }
+dialog.desk-monitor-dialog > .dialog-dismiss {
+  position:absolute;
+  top:max(8px,env(safe-area-inset-top));
+  right:max(8px,env(safe-area-inset-right));
+  z-index:3;
+}
+dialog.hayate-task-detail > .dialog-dismiss {
+  position:sticky;
+  top:0;
+  z-index:4;
+}
+dialog :is(button[aria-label="閉じる"], .hayate-proposal-close, .hayate-ctx-picker-close) {
+  box-sizing:border-box;
+  min-width:44px;
+  min-height:44px;
+  flex-shrink:0;
 }

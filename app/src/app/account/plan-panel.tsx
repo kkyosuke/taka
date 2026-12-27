@@ -332,6 +332,21 @@ export function planMenuValue(plan: PlanSummaryData): string {
   return plan.name;
 }
 
+function PlanDialogHeader({ id, title, disabled, close }: {
+  id: string;
+  title: string;
+  disabled?: boolean;
+  close: () => void;
+}) {
+  return (
+    <div className="plan-dialog-head">
+      <h3 id={id} className="plan-dialog-title">{title}</h3>
+      <button type="button" className="dialog-dismiss" aria-label="閉じる"
+        disabled={disabled} onClick={close}>×</button>
+    </div>
+  );
+}
+
 export default function BoardPlanPanel({
   boardId,
   plan,
@@ -1600,9 +1615,10 @@ export default function BoardPlanPanel({
               }
             }}
           >
+            <PlanDialogHeader id="plan-choices-title" title="プランを選択"
+              disabled={saving || portalOpening} close={() => chooser.current?.close()} />
             <form className="plan-form" onSubmit={handleSubmit}>
-              <fieldset className="plan-choices">
-                <legend id="plan-choices-title">プランを選択</legend>
+              <fieldset className="plan-choices" aria-labelledby="plan-choices-title">
                 {offerNote && <p className="plan-note">{offerNote}</p>}
                 {availablePlans.map((option, index) => {
                   const active = option.id === currentPlan.id;
@@ -1711,10 +1727,9 @@ export default function BoardPlanPanel({
               }
             }}
           >
+            <PlanDialogHeader id="plan-cancel-title" title="有料プランを解約する"
+              disabled={saving} close={() => cancelDialog.current?.close()} />
             <div className="plan-form">
-              <h3 id="plan-cancel-title" className="plan-dialog-title">
-                有料プランを解約する
-              </h3>
               <p className="plan-note">
                 {periodEndLabel
                   ? `解約手続きを行っても、現在の契約期間終了日（${periodEndLabel}）までは引き続き ${currentPlan.name} プランをご利用いただけます。`
@@ -1776,13 +1791,12 @@ export default function BoardPlanPanel({
               }
             }}
           >
+            <PlanDialogHeader id="plan-invoice-title" title="請求書詳細"
+              close={() => invoiceDialog.current?.close()} />
             {activeInvoice && (
               <div className="plan-form">
                 <div className="plan-invoice-dialog-head">
                   <div>
-                    <h3 id="plan-invoice-title" className="plan-dialog-title">
-                      請求書詳細
-                    </h3>
                     <p className="plan-invoice-number">
                       {activeInvoice.number ?? activeInvoice.id}
                     </p>
@@ -1949,13 +1963,6 @@ export default function BoardPlanPanel({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  className="plan-cancel"
-                  onClick={() => invoiceDialog.current?.close()}
-                >
-                  閉じる
-                </button>
               </div>
             )}
           </dialog>

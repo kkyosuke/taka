@@ -214,7 +214,8 @@
     const dialog = document.createElement("dialog");
     dialog.className = "desk-monitor-dialog";
     dialog.setAttribute("aria-labelledby", "desk-monitor-heading");
-    dialog.innerHTML = `<div class="desk-monitor__grid">
+    dialog.innerHTML = `<button type="button" class="dialog-dismiss" data-desk-close aria-label="閉じる">×</button>
+    <div class="desk-monitor__grid">
       <section class="desk-monitor__left">
         <span class="desk-monitor__eyebrow">卓上・鷹の目モニター</span>
         <h2 id="desk-monitor-heading" class="sr-only">卓上・鷹の目モニターモード</h2>
@@ -242,7 +243,9 @@
 
     document.body.append(dialog);
     activeDialog = dialog;
-    dialog.querySelector("[data-desk-exit]").onclick = () => closeDeskMonitor(true);
+    for (const exit of dialog.querySelectorAll("[data-desk-exit], [data-desk-close]")) {
+      exit.onclick = () => closeDeskMonitor(true);
+    }
     dialog.addEventListener("cancel", () => {
       dismissedInSession = true;
     });

@@ -431,6 +431,7 @@ function openDuplicatePicker(task, save, opener) {
   input.oninput = selectCandidates;
   target.onchange = () => { submit.disabled = !target.value; };
   cancel.onclick = () => picker.close();
+  const dismiss = addDialogDismiss(picker, () => cancel.click(), picker.querySelector("h2"));
   picker.addEventListener("close", () => {
     picker.remove();
     if (opener.isConnected) opener.focus();
@@ -439,14 +440,14 @@ function openDuplicatePicker(task, save, opener) {
     event.preventDefault();
     if (!target.value || submit.disabled) return;
     alert.hidden = true;
-    submit.disabled = target.disabled = input.disabled = cancel.disabled = true;
+    submit.disabled = target.disabled = input.disabled = dismiss.disabled = cancel.disabled = true;
     try {
       await save(target.value);
       picker.close();
     } catch (error) {
       alert.textContent = error.message;
       alert.hidden = false;
-      submit.disabled = target.disabled = input.disabled = cancel.disabled = false;
+      submit.disabled = target.disabled = input.disabled = dismiss.disabled = cancel.disabled = false;
       (target.nextElementSibling?.querySelector("button") || input).focus();
     }
   };

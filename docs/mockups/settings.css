@@ -151,9 +151,11 @@ body:has(#settings-menu[open], #integration-picker[open], #edit-setting[open]) {
 #profile-email {
   font-size: 12px;
 }
-body[data-authenticated] .identity {
-  padding-right: 80px;
+body[data-authenticated] .identity > div {
+  margin-right: 44px;
 }
+#settings-menu { scroll-padding-top: 86px; }
+#profile-email { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 body[data-authenticated] .identity::before,
 body[data-authenticated] .identity::after {
   content: "";
@@ -162,16 +164,16 @@ body[data-authenticated] .identity::after {
   pointer-events: none;
 }
 body[data-authenticated] .identity::before {
-  inset: auto 0 0 auto;
-  width: 88px;
+  inset: auto 52px 0 auto;
+  width: 64px;
   height: 46px;
   background: var(--landscape-preview-still) center bottom / cover;
   mask-image: linear-gradient(to right, transparent, black 63%);
 }
 body[data-authenticated] .identity::after {
-  inset: auto 13px 11px auto;
-  width: 58px;
-  height: 64px;
+  inset: auto 57px 8px auto;
+  width: 44px;
+  height: 50px;
   background: var(--companion-front) center / contain no-repeat;
 }
 .identity .initials {
@@ -1109,3 +1111,28 @@ body:has(#page-settings:not([hidden])) {
 .project-upload .project-icon-clear svg { width:18px; height:18px; }
 #edit-setting form:has(.project-upload) > label { display:block; margin-top:14px; font-size:14px; }
 #edit-setting :is(select,textarea) { margin-top:5px; }
+
+#settings-menu .identity {
+  position:sticky;
+  top:0;
+  z-index:3;
+  padding:10px 12px;
+  gap:8px;
+}
+#settings-menu .dialog-dismiss, #task-filter-sheet .dialog-dismiss {
+  flex:none;
+  width:44px;
+  height:44px;
+  padding:0;
+  margin-left:auto;
+  border:0;
+  border-radius:50%;
+  background:transparent;
+  color:inherit;
+  font:400 26px/1 system-ui, sans-serif;
+}
+#task-filter-sheet .dismiss-row {
+  display:flex;
+  align-items:center;
+  padding-right:12px;
+}
