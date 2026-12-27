@@ -5,7 +5,7 @@ export default {
     "routesShared": "src/shared/routes.ts",
   },
   cases: [
-    ["routesShared", "/^\\/_admin(?:\\/(?:users|announcements|operators|logs|support))?$/", "/^\\/admin(?:\\/(?:users|announcements|operators|logs|support))?$/"],
+    ["routesShared", "`^\\\\/_admin(?:", "`^\\\\/admin(?:"],
     ["routesShared", "typeof next === \"string\" && adminSectionPattern.test(next)", "true"],
     ["routesShared", "if (!startup) return appPath;", "if (!startup) return \"/\";"],
     ["routesShared", "|notifications|", "|"],

@@ -2,7 +2,7 @@ import { projectInstructionLimit } from "@taka/mcp/instruction-hooks";
 import { canManageProject } from "../../shared/sharing.ts";
 import { projectInstructionText, projectInstructionVersion, recordProjectInstructions } from "./instructions.ts";
 import { Buffer } from "node:buffer";
-import { prepareAttachment } from "../attachments/content.ts";
+import { pngDimensions, prepareAttachment } from "../attachments/content.ts";
 import { randomUUID } from "node:crypto";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
@@ -46,7 +46,14 @@ export async function saveProject(
       const data = value(options.icon, 32000);
       if (!data.startsWith("data:image/png;base64,")) bad();
       const bytes = Buffer.from(data.slice(22), "base64");
-      if (bytes.length < 24 || bytes.readUInt32BE(16) > 64 || bytes.readUInt32BE(20) > 64) bad();
+      let width: number;
+      let height: number;
+      try {
+        ({ width, height } = pngDimensions(bytes));
+      } catch {
+        bad();
+      }
+      if (width > 64 || height > 64) bad();
       icon = "data:image/png;base64," + prepareAttachment(bytes, "image/png").toString("base64");
     }
     attrs.defaults = { agentId, icon,

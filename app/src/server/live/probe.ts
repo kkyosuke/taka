@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { internalProbeProof, verifyInternalProbeRequest } from "../internal-probe.ts";
 import {
   runLiveGatewayProbe,
   type LiveGatewayEnv,
@@ -9,9 +9,7 @@ export const liveProbePath = "/api/internal/live-gateway-check";
 
 // A short-lived, purpose-specific proof. Never forward the Cron bearer.
 export function liveProbeProof(secret: string, stage: "dev" | "prd", origin: string, time: number) {
-  return createHmac("sha256", secret)
-    .update(`POST ${stage} ${origin}${liveProbePath} ${time}`)
-    .digest("hex");
+  return internalProbeProof(secret, stage, origin, liveProbePath, time);
 }
 
 export async function probeLiveGateway(
@@ -21,30 +19,8 @@ export async function probeLiveGateway(
 ) {
   const reply = (status: number) =>
     new Response(null, { status, headers: { "Cache-Control": "no-store" } });
-  const stage = env.TAKA_STAGE;
-  if (
-    (stage !== "dev" && stage !== "prd") ||
-    request.method !== "POST" ||
-    request.url !== env.BETTER_AUTH_URL + liveProbePath
-  ) {
-    return reply(404);
-  }
-  const key = env.TAKA_CRON_SECRET;
-  const time = Number(request.headers.get("x-taka-time"));
-  const proof = request.headers.get("x-taka-proof") || "";
-  if (
-    !key ||
-    key.length < 32 ||
-    !Number.isSafeInteger(time) ||
-    Math.abs(Date.now() - time) > 60_000 ||
-    !/^[a-f0-9]{64}$/.test(proof) ||
-    !timingSafeEqual(
-      Buffer.from(proof),
-      Buffer.from(liveProbeProof(key, stage, env.BETTER_AUTH_URL!, time)),
-    )
-  ) {
-    return reply(401);
-  }
+  const verified = verifyInternalProbeRequest(request, env, liveProbePath);
+  if (!verified.ok) return reply(verified.status);
   try {
     const result = await runLiveGatewayProbe(env, connect);
     if (result.status === "not_configured") return reply(503);

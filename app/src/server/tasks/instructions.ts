@@ -182,17 +182,17 @@ export function formatInstructionSummary(
   };
 }
 
-export async function sharedInstructionSummary(
+export function sharedInstructionSummaryQueries(
   db: TaskDatabase,
   targetBoardId: string,
   project_id: string,
 ) {
-  const [[stateRow], projectRows] = await db.batch([
-    db.select({
+  return {
+    state: db.select({
       version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
       projectText: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, "on_claim")}), '')`.as("project_text"),
     }).from(board).where(eq(board.id, targetBoardId)),
-    db.select({
+    projectRows: db.select({
       hook: revision.hook,
       version: revision.version,
       configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
@@ -202,7 +202,14 @@ export async function sharedInstructionSummary(
       eq(revision.projectId, project_id),
       sql`(${revision.hook}, ${revision.version}) IN (SELECT hook, max(version) FROM instruction_entry WHERE board_id = ${targetBoardId} AND project_id = ${project_id} GROUP BY hook)`,
     )),
-  ]);
+  };
+}
+
+export function formatSharedInstructionSummary(
+  stateRow: { version: number; projectText: string } | undefined,
+  projectRows: { hook: string; version: number; configured: number; instructions: string }[],
+  project_id: string,
+) {
   if (!stateRow) missing();
   // Do not expose the project owner's board-wide instructions to shared members.
   return formatInstructionSummary(
@@ -211,6 +218,16 @@ export async function sharedInstructionSummary(
     projectRows,
     project_id,
   );
+}
+
+export async function sharedInstructionSummary(
+  db: TaskDatabase,
+  targetBoardId: string,
+  project_id: string,
+) {
+  const queries = sharedInstructionSummaryQueries(db, targetBoardId, project_id);
+  const [[stateRow], projectRows] = await db.batch([queries.state, queries.projectRows]);
+  return formatSharedInstructionSummary(stateRow, projectRows, project_id);
 }
 
 export async function listInstructionSummary(db: TaskDatabase, actor: Actor, input: Input) {
@@ -272,6 +289,18 @@ export function instructionReadQuery(
   }).from(board).where(allowed);
 }
 
+export function sharedInstructionReadQuery(
+  db: TaskDatabase,
+  targetBoardId: string,
+  project_id: string,
+  hook: InstructionHook = defaultInstructionHook,
+) {
+  return db.select({
+    version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+    instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
+  }).from(board).where(eq(board.id, targetBoardId));
+}
+
 export function formatInstructionRead(
   row: { version: number; instructions: string; can_update: number; board_instructions?: string; found?: number } | undefined,
   hook: InstructionHook,
@@ -294,11 +323,7 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
     const projectAccess = await resolveProjectAccess(db, actor, project_id);
     if (!projectAccess) missing();
     if (projectAccess.boardId !== actor.boardId) {
-      const targetBoardId = projectAccess.boardId;
-      const [row] = await db.select({
-        version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
-        instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
-      }).from(board).where(eq(board.id, targetBoardId));
+      const [row] = await sharedInstructionReadQuery(db, projectAccess.boardId, project_id, hook);
       if (!row) missing();
       return {
         hook,
@@ -314,11 +339,7 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
   if (project_id && actor.agentId && row && !row.found) {
     const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
     if (agentAccess?.shared) {
-      const targetBoardId = agentAccess.boardId;
-      const [sharedRow] = await db.select({
-        version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
-        instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
-      }).from(board).where(eq(board.id, targetBoardId));
+      const [sharedRow] = await sharedInstructionReadQuery(db, agentAccess.boardId, project_id, hook);
       if (!sharedRow) missing();
       return {
         hook,

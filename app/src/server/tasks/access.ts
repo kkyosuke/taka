@@ -93,13 +93,6 @@ export function hydrateSharedProjects(
   }));
 }
 
-export async function listUserSharedProjects(
-  db: TaskDatabase,
-  userId: string,
-): Promise<SharedProjectAccess[]> {
-  return hydrateSharedProjects(await listUserSharedProjectsQuery(db, userId));
-}
-
 // Resolves the actor's live access role for a single non-archived project.
 export async function resolveProjectAccess(
   db: TaskDatabase,
@@ -557,7 +550,7 @@ export async function resolveAgentOwner(
   return row ?? null;
 }
 
-// Batchable single-query version of listAgentSharedProjects for 1-round-trip D1 agent reads.
+// Batchable single-query lookup for an agent's active shared projects in 1-round-trip D1 reads.
 export function listAgentSharedProjectsQuery(db: TaskDatabase, actor: Actor) {
   const ownerBoard = alias(board, "agent_owner_board");
   const targetBoard = alias(board, "agent_target_board");
@@ -621,23 +614,6 @@ export function hydrateAgentSharedProjects(
     projects: hydrateSharedProjects(rows).map((s) => ({
       ...s,
       proxyAgentId: proxyAgentId(s.projectId, sourceAgentId),
-    })),
-  };
-}
-
-// Lists active shared projects accessible to an authenticated agent's owning user.
-export async function listAgentSharedProjects(
-  db: TaskDatabase,
-  actor: Actor,
-): Promise<{ owner: AgentOwnerContext; projects: AgentSharedProjectAccess[] } | null> {
-  const owner = await resolveAgentOwner(db, actor);
-  if (!owner) return null;
-  const shared = await listUserSharedProjects(db, owner.userId);
-  return {
-    owner,
-    projects: shared.map((s) => ({
-      ...s,
-      proxyAgentId: proxyAgentId(s.projectId, owner.agentId),
     })),
   };
 }

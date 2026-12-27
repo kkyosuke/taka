@@ -184,6 +184,12 @@ test("app/src の層境界: server -> ui / server -> lib / shared -> 上位層 /
     ) {
       violations.push(`startup-companion -> ui: ${edge.from} -> ${edge.resolved}`);
     }
+    if (edge.from.startsWith("src/app/") && !edge.isTypeOnly && edge.spec === "drizzle-orm") {
+      violations.push(`app -> drizzle-orm: ${edge.from}`);
+    }
+    if (edge.resolved?.startsWith("scripts/")) {
+      violations.push(`src -> scripts: ${edge.from} -> ${edge.resolved}`);
+    }
   }
 
   assert.deepEqual(violations, []);

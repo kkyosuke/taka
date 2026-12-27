@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { internalProbeProof, verifyInternalProbeRequest } from "../internal-probe.ts";
 import { workerAdvisor, type IntakeEnv } from "./gemini-gateway.ts";
 import { isRoutingDecision } from "./routing.ts";
 
@@ -6,7 +6,7 @@ export const probePath = "/api/internal/intake-gateway-check";
 
 // A short-lived, purpose-specific proof. Never forward the Cron bearer.
 export function probeProof(secret: string, stage: "dev" | "prd", origin: string, time: number) {
-  return createHmac("sha256", secret).update(`POST ${stage} ${origin}${probePath} ${time}`).digest("hex");
+  return internalProbeProof(secret, stage, origin, probePath, time);
 }
 
 export async function probeGateway(
@@ -14,15 +14,8 @@ export async function probeGateway(
   env: IntakeEnv & { TAKA_CRON_SECRET?: string; BETTER_AUTH_URL?: string },
 ) {
   const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
-  const stage = env.TAKA_STAGE;
-  if ((stage !== "dev" && stage !== "prd") || request.method !== "POST" ||
-      request.url !== env.BETTER_AUTH_URL + probePath) return reply(404);
-  const key = env.TAKA_CRON_SECRET;
-  const time = Number(request.headers.get("x-taka-time"));
-  const proof = request.headers.get("x-taka-proof") || "";
-  if (!key || key.length < 32 || !Number.isSafeInteger(time) || Math.abs(Date.now() - time) > 60_000 ||
-      !/^[a-f0-9]{64}$/.test(proof) ||
-      !timingSafeEqual(Buffer.from(proof), Buffer.from(probeProof(key, stage, env.BETTER_AUTH_URL!, time)))) return reply(401);
+  const verified = verifyInternalProbeRequest(request, env, probePath);
+  if (!verified.ok) return reply(verified.status);
   try {
     const advise = workerAdvisor(env, undefined, "probe");
     if (!advise) return reply(503);

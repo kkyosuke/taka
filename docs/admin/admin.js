@@ -308,16 +308,16 @@ function drawChart() {
  <g id="marker" opacity="0"><path stroke="${c}" stroke-dasharray="3 3" d="M0 0V${h}"/><circle r="5" fill="${c}" stroke="white" stroke-width="2"/></g></g></svg><div class="tooltip" hidden></div>`;
   const tip = el.querySelector(".tooltip"),
     marker = $("#marker");
+  let rectLeft = el.getBoundingClientRect().left;
+  el.onpointerenter = () => {
+    rectLeft = el.getBoundingClientRect().left;
+  };
   el.onpointermove = (e) => {
     const i = Math.max(
       0,
       Math.min(
         s.length - 1,
-        Math.round(
-          ((e.clientX - el.getBoundingClientRect().left - 46) *
-            (s.length - 1)) /
-            w,
-        ),
+        Math.round(((e.clientX - rectLeft - 46) * (s.length - 1)) / w),
       ),
     );
     const [x, y] = points[i];
@@ -1047,5 +1047,12 @@ document.addEventListener("click", (e) => {
   handlers[d.action](d.id === "" ? null : Number(d.id));
 });
 window.addEventListener(hosted ? "popstate" : "hashchange", route);
-window.addEventListener("resize", drawChart);
+let resizeRaf = 0;
+window.addEventListener("resize", () => {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    drawChart();
+  });
+});
 route();

@@ -1,7 +1,7 @@
 import { diagnostic } from "../db/schema/telemetry.ts";
 import { diagnosticLifetime, type Diagnostic, type Source } from "../diagnostics.ts";
 import { randomUUID } from "node:crypto";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { integer, sqliteView, text } from "drizzle-orm/sqlite-core";
 import { credentials } from "./credentials.ts";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -67,6 +67,24 @@ export function identifyQuery(db: TaskDatabase, id: string) {
     .from(people)
     .leftJoin(operator, eq(operator.userId, people.id))
     .where(and(eq(people.id, id), eligible(id)));
+}
+
+export function touchOperatorAccess(
+  db: TaskDatabase,
+  userId: string,
+  now = new Date(),
+  throttleMs = 60_000,
+) {
+  const staleBefore = new Date(now.getTime() - throttleMs);
+  return db
+    .update(operator)
+    .set({ lastAccessedAt: now })
+    .where(
+      and(
+        eq(operator.userId, userId),
+        or(isNull(operator.lastAccessedAt), lt(operator.lastAccessedAt, staleBefore)),
+      ),
+    );
 }
 
 export async function resolveIdentify(

@@ -39,7 +39,7 @@ export default {
     ["liveSession", "if (!liveGatewayAvailable(env) || !secret || secret.length < 16) {", "if (!secret || secret.length < 16) {"],
     ["liveSession", "if (limit === \"limited\") {", "if (false) {"],
     ["liveSession", "typeof p.dur !== \"number\" || !Number.isSafeInteger(p.dur) || p.dur < 1 || p.dur > LIVE_SESSION_MAX_DURATION_SEC ||", "false ||"],
-    ["liveSession", "export const LIVE_SESSION_MAX_DURATION_SEC = 600;", "export const LIVE_SESSION_MAX_DURATION_SEC = 180;"],
+    ["liveSession", "export const LIVE_SESSION_MAX_DURATION_SEC = Math.max(\n  ...planList.map((plan) => plan.limits.liveSessionMaxSeconds ?? 0),\n);", "export const LIVE_SESSION_MAX_DURATION_SEC = 180;"],
     ["liveSession", "const sessionMaxSec = Math.min(LIVE_SESSION_MAX_DURATION_SEC, quota.reservedSeconds);", "const sessionMaxSec = LIVE_SESSION_MAX_DURATION_SEC;"],
     ["liveSession", "await releaseLiveSeconds(db, actor.boardId, quota.month, quota.reservedSeconds, now).catch(() => {});", ""],
     ["liveSession", "if (!quota.ok) {", "if (false) {"],

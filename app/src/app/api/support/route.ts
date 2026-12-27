@@ -1,8 +1,7 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { acceptedQuery, isAccepted } from "@/server/legal";
 import { sendInquiry } from "@/server/support/service";
-import { userRestriction } from "@/server/db/schema/operations";
-import { eq } from "drizzle-orm";
+import { userRestrictionQuery } from "@/server/tasks/identity";
 import { parseBody, TaskError } from "@/server/tasks/validation";
 
 function json(data: unknown, status: number) {
@@ -19,7 +18,7 @@ export async function POST(request: Request) {
     const db = getTaskDatabase();
     const [acceptedRows, restrictedRows] = await db.batch([
       acceptedQuery(db, { userId }),
-      db.select({ id: userRestriction.userId }).from(userRestriction).where(eq(userRestriction.userId, userId)),
+      userRestrictionQuery(db, userId),
     ]);
     if (!isAccepted(acceptedRows) || restrictedRows.length)
       return json({ error: "アカウントの利用状態を確認してください。" }, 403);

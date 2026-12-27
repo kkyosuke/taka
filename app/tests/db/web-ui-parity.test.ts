@@ -830,7 +830,7 @@ test("todo-binary-swipe.js / todo-send-swipe.js / later.js: スワイプ二重�
 
   // later.js: long-press (asFlick=false) without moving to hot option must NOT auto-commit
   const laterSrc = readFileSync("public/live/later.js", "utf8");
-  assert.match(laterSrc, /activeFlick = \{ \.\.\.opened, asFlick: Boolean\(asFlick\), hotIndex: -1 \};/);
+  assert.match(laterSrc, /activeFlick = \{ \.\.\.opened, rects, asFlick: Boolean\(asFlick\), hotIndex: -1 \};/);
   assert.match(laterSrc, /if \(idx >= 0 && \(flick\.asFlick \|\| flick\.hotIndex >= 0\)\)/);
 });
 

@@ -125,6 +125,14 @@ export function formatCardBrand(brand: string): string {
   return cardBrandLabels[normalized] ?? brand.toUpperCase();
 }
 
+const currencyFormatters = new Map<string, Intl.NumberFormat | null>();
+const billingDateFormatter = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+
 export function formatBillingCurrencyAmount(
   amount: number,
   currency: string,
@@ -132,27 +140,28 @@ export function formatBillingCurrencyAmount(
   const normalized = (currency || "jpy").trim().toLowerCase();
   const isZeroDecimal = zeroDecimalCurrencies.has(normalized);
   const major = isZeroDecimal ? amount : amount / 100;
-  try {
-    return new Intl.NumberFormat("ja-JP", {
-      style: "currency",
-      currency: normalized.toUpperCase(),
-      maximumFractionDigits: isZeroDecimal ? 0 : 2,
-    }).format(major);
-  } catch {
-    return `${major.toLocaleString("ja-JP")} ${normalized.toUpperCase()}`;
+  let formatter = currencyFormatters.get(normalized);
+  if (formatter === undefined) {
+    try {
+      formatter = new Intl.NumberFormat("ja-JP", {
+        style: "currency",
+        currency: normalized.toUpperCase(),
+        maximumFractionDigits: isZeroDecimal ? 0 : 2,
+      });
+    } catch {
+      formatter = null;
+    }
+    currencyFormatters.set(normalized, formatter);
   }
+  if (formatter) return formatter.format(major);
+  return `${major.toLocaleString("ja-JP")} ${normalized.toUpperCase()}`;
 }
 
 export function formatBillingDate(iso: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(date);
+  return billingDateFormatter.format(date);
 }
 
 export function invoiceStatusLabel(status: BillingInvoiceStatus): string {

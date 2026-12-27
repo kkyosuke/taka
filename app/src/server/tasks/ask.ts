@@ -1,4 +1,5 @@
 import { canEditProjectTasks } from "../../shared/sharing.ts";
+import { boardScreenNames } from "../../shared/routes.ts";
 import { sampleServer } from "../metrics.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf } from "../ai-usage.ts";
@@ -61,8 +62,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   if (input.consent !== true) bad();
   const question = value(input.question, 10000, input.images !== undefined || input.contexts !== undefined);
   const screen = input.screen;
-  const screens = ["Todo", "タスク一覧", "タスク詳細", "依存関係", "定期タスク", "お知らせ", "作成", "設定"];
-  if (screen !== undefined && (typeof screen !== "string" || !screens.includes(screen))) bad();
+  if (screen !== undefined && (typeof screen !== "string" || !(boardScreenNames as readonly string[]).includes(screen))) bad();
   let history = conversation(input.history);
   let summary = input.summary === undefined ? undefined : value(input.summary, 4000);
   const focus = input.focus === undefined ? undefined : value(input.focus, 5000);

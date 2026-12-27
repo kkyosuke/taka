@@ -1,10 +1,8 @@
 import { acceptedQuery, consentRequired, isAccepted } from "@/server/legal";
 import { authSchema, getSession, getTaskDatabase } from "@/lib/auth";
 import { deferWork, report } from "@/lib/operations";
-import { change, identifyQuery, resolveIdentify } from "@/server/admin/service";
+import { change, identifyQuery, resolveIdentify, touchOperatorAccess } from "@/server/admin/service";
 import { readPage } from "@/server/admin/read";
-import { operator } from "@/server/db/schema/operations";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { inquiryReplies, readInquiryQuery, sendInquiryReply, supportInbox } from "@/server/support/service";
 import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
 
@@ -69,18 +67,8 @@ async function respond(request: Request) {
       return json({ actor, data: { ...inquiry, replies } });
     }
     const now = new Date();
-    const staleBefore = new Date(now.getTime() - adminAccessThrottleMs);
     await deferWork(() =>
-      db
-        .update(operator)
-        .set({ lastAccessedAt: now })
-        .where(
-          and(
-            eq(operator.userId, actor.id),
-            or(isNull(operator.lastAccessedAt), lt(operator.lastAccessedAt, staleBefore)),
-          ),
-        )
-        .catch(() => undefined),
+      touchOperatorAccess(db, actor.id, now, adminAccessThrottleMs).catch(() => undefined),
     );
     return json({
       actor,

@@ -1,12 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, eq, exists, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { isAgentIconPreset, type AgentIconPresetId } from "../../shared/agent-icons.ts";
 import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
-import { activeAgentCountSql, boardPlanLimitSql } from "../plans/service.ts";
+import { activeAgentCountSql, boardPlanLimitSql, boardPlanQuery, planIdFromRow } from "../plans/service.ts";
+import { resolveBoardPlan } from "../plans/policy.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { acceptedCountForOwner, acceptedQuery, isAccepted, isAcceptedCount } from "../legal.ts";
 import {
@@ -490,4 +491,38 @@ export async function manage(
     }
   }
   missing();
+}
+
+export function ownerBoardQuery(db: TaskDatabase, userId: string) {
+  return db
+    .select({ boardId: board.id })
+    .from(board)
+    .where(eq(board.ownerId, userId));
+}
+
+export async function oauthAuthorizeBoardData(db: TaskDatabase, boardId: string) {
+  const [choices, [planRow]] = await db.batch([
+    db
+      .select({
+        id: agent.id,
+        name: agent.name,
+        iconPreset: agent.iconPreset,
+        iconRevision: agentIcon.revision,
+      })
+      .from(agent)
+      .leftJoin(agentIcon, eq(agentIcon.agentId, agent.id))
+      .where(
+        and(
+          eq(agent.boardId, boardId),
+          isNull(agent.disabledAt),
+          isNull(agent.sourceAgentId),
+        ),
+      )
+      .orderBy(asc(agent.createdAt), asc(agent.id)),
+    boardPlanQuery(db, boardId),
+  ]);
+  return {
+    choices,
+    plan: resolveBoardPlan(planIdFromRow(planRow)),
+  };
 }
