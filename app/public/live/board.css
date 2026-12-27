@@ -5809,6 +5809,11 @@ dialog.radio-briefing-dialog::backdrop {
   font-weight: 700;
   cursor: pointer;
 }
+.radio-briefing-dialog [data-radio-actions]:not([hidden]) { margin-top: 14px; }
+.radio-briefing-dialog [data-radio-result]:not(:empty) { text-align: center; padding: 8px 0; }
+.radio-briefing-dialog [data-radio-action][hidden] { display: none; }
+.radio-briefing-dialog [data-radio-action][hidden] + [data-radio-result] { min-height: 46px; box-sizing: border-box; }
+.radio-briefing-dialog .radio-briefing__card { overflow-wrap: anywhere; }
 .radio-briefing__reply-status {
   font-size: 12px;
   color: #466088;
