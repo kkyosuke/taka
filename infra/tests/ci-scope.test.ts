@@ -29,6 +29,8 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     specA,
     specB,
     "app/tests/billing.spec.ts",
+    "app/tests/instruction-learning.spec.ts",
+    "app/tests/plan-comparison.spec.ts",
     "app/tests/gyro-parallax.spec.ts",
     "app/tests/loading-cls.spec.ts",
     "app/tests/web-ui-parity.spec.ts",
@@ -80,6 +82,18 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
       mutations: { appSuites: ["billing", "loading-ui", "plan"], mcp: false, infra: false },
     },
   );
+  // The learning upsell also opens the plan comparison and upgrades to Premium.
+  for (const path of [
+    "app/src/app/account/plan-panel.tsx",
+    "app/public/live/plan-dialog.css",
+    "app/src/shared/plans.ts",
+  ]) {
+    assert.deepEqual(relatedSpecsFor([path], exists), [
+      "tests/billing.spec.ts",
+      "tests/instruction-learning.spec.ts",
+      "tests/plan-comparison.spec.ts",
+    ], path);
+  }
   // Direct stem match: gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts.
   assert.deepEqual(planFor(["app/public/live/gyro-parallax.js"], { exists }), {
     scope: "pr-specs",

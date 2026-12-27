@@ -88,6 +88,12 @@ const impactSpecRules: ReadonlyArray<{
   {
     match: (path) =>
       path === "app/src/app/account/plan-panel.tsx" ||
+      path === "app/public/live/plan-dialog.css" ||
+      path === "app/src/shared/plans.ts",
+    specs: ["tests/billing.spec.ts", "tests/instruction-learning.spec.ts", "tests/plan-comparison.spec.ts"],
+  },
+  {
+    match: (path) =>
       path.startsWith("app/src/server/billing/") ||
       path.startsWith("app/src/app/api/billing/"),
     specs: ["tests/billing.spec.ts"],

@@ -69,6 +69,7 @@ const moduleCases = [
     ['if (!isSafeRelativePath(relPath)) {', 'if (false) {'],
     ['workerImpactExactPaths.has(path) ||', 'false ||'],
     ['workerImpactPrefixes.some((prefix) => path.startsWith(prefix))', 'false'],
+    ['"tests/instruction-learning.spec.ts", ', ''],
     ['if (assetMatch) {\n      addIfExists(`tests/${assetMatch[1]}.spec.ts`);\n    }', 'if (false) {}'],
     ['if (rule.match(path)) {\n        for (const spec of rule.specs) addIfExists(spec);\n      }', 'if (false) {}'],
   ]],
