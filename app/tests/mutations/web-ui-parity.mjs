@@ -69,7 +69,7 @@ export default {
     ],
     [
       "morning",
-      'const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;',
+      "const fresh = liveBoard.overview();",
       "const fresh = data;",
     ],
     ["morning", "playOnOpen: event.isTrusted", "playOnOpen: false"],
