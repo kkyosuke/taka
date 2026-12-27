@@ -33,6 +33,59 @@ if (typeof window !== "undefined") {
   };
 }
 
+function hayateFlickReady(dx, dy, selected) {
+  return (selected ? -dx : dx) >= 84 && Math.abs(dx) > Math.abs(dy) * 1.25;
+}
+
+function bindHayateFlick(dialog, toggle) {
+  const mobile = matchMedia("(max-width: 800px)");
+  let drag, suppress = false;
+  function reset() {
+    if (drag) delete drag.card.dataset.flick;
+    drag = null;
+  }
+  dialog.addEventListener("pointerdown", event => {
+    reset();
+    if (!event.isPrimary) { suppress = true; return; }
+    suppress = false;
+    const card = event.target.closest("a.hayate-result");
+    if (!card || !card.nextElementSibling?.matches(".hayate-pick") || !mobile.matches ||
+        event.pointerType !== "touch" || event.clientX < 28 || event.clientX > innerWidth - 28 ||
+        !getSelection().isCollapsed) return;
+    // Touch has implicit capture. Leave taps, selection and native scrolling alone.
+    drag = { card, id:event.pointerId, x:event.clientX, y:event.clientY, selected:card.hasAttribute("aria-current") };
+  }, true);
+  function track(event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    const { card, x, y, selected } = drag;
+    const dx = event.clientX - x, dy = event.clientY - y;
+    if (Math.hypot(dx, dy) < 10) { delete card.dataset.flick; return; }
+    suppress = true;
+    if (!mobile.matches || !getSelection().isCollapsed || Math.abs(dx) <= Math.abs(dy) * 1.25 ||
+        selected !== card.hasAttribute("aria-current")) return reset();
+    if (hayateFlickReady(dx, dy, selected)) {
+      card.dataset.flick = selected ? "remove" : "add";
+      return card;
+    }
+    delete card.dataset.flick;
+  }
+  dialog.addEventListener("pointermove", track);
+  dialog.addEventListener("pointerup", event => {
+    const card = track(event);
+    reset();
+    if (card && card.isConnected && !card.closest("[hidden],[inert]")) toggle(card);
+  });
+  for (const type of ["pointercancel", "lostpointercapture", "close", "contextmenu"]) {
+    dialog.addEventListener(type, reset);
+  }
+  dialog.addEventListener("click", event => {
+    if (suppress && event.detail && event.target.closest(".hayate-pick-row")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+}
+
 function hayateLinks(items) {
   const now = Date.now();
   return items.map(t => {
@@ -50,8 +103,13 @@ function hayateLinks(items) {
     <small>#${t.number} · ${escapeHtml(hayateTaskStatus(t))}</small>
     <strong>${escapeHtml(t.title)}</strong>${t.artifactCount ? `<em>成果物 ${t.artifactCount}件</em>` : ""}
     <small>${escapeHtml(t.agent || "担当未定")} · ${escapeHtml(timing)}</small>
-    <span aria-hidden="true">›</span></a>
-    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} を選択" aria-pressed="false">選択</button></div>`;
+    </a>
+    <button type="button" class="hayate-pick" aria-label="タスク #${t.number} をチャットに追加" title="チャットに追加" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path class="pick-add" d="M5 12h14M12 5v14"/>
+        <path class="pick-check" d="m5 12 4 4 10-10"/>
+      </svg>
+    </button></div>`;
   }).join("");
 }
 
@@ -1105,6 +1163,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       <button type="button" data-draft="成果物のあるタスクを見せて">成果物</button>
       <button type="button" data-draft="朝のレポート">朝のレポート</button>
     </div>
+    <span class="taka-sr-only hayate-pick-feedback" role="status"></span>
     <section hidden tabindex="0" aria-label="会話の履歴">
       <div class="hayate-chat-history"></div>
       <div class="hayate-chat-prompt"></div>
@@ -1398,9 +1457,11 @@ function openHayate(orb = null, consultation = null, options = null) {
     for (const result of dialog.querySelectorAll(".hayate-result")) {
       const checked = selected.has(result.dataset.task);
       const pick = result.parentElement.querySelector(".hayate-pick");
-      if (pick) {
+      if (pick && pick.getAttribute("aria-pressed") !== String(checked)) {
         pick.setAttribute("aria-pressed", String(checked));
-        pick.textContent = checked ? "解除" : "選択";
+        pick.title = checked ? "チャットから解除" : "チャットに追加";
+        pick.setAttribute("aria-label", "タスク #" + result.dataset.number +
+          (checked ? " は追加済み、チャットから解除" : " をチャットに追加"));
       }
       if (checked) result.setAttribute("aria-current", "true");
       else result.removeAttribute("aria-current");
@@ -1776,13 +1837,17 @@ function openHayate(orb = null, consultation = null, options = null) {
       syncSubmit();
     }
   };
+  bindHayateFlick(dialog, link => openResult(link, true));
   function openResult(link, toggle = false) {
     if (board !== liveBoard.boardId() || !dialog.open) return;
     const item = {
       kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
       title: link.querySelector("strong").textContent, status: link.dataset.status,
     };
-    contexts.pin(item, toggle);
+    if (contexts.pin(item, toggle) && toggle) {
+      dialog.querySelector(".hayate-pick-feedback").textContent = "タスク #" + item.number +
+        (link.hasAttribute("aria-current") ? " をチャットに追加しました" : " をチャットから解除しました");
+    }
     if (!toggle) openContextModal(item, link);
   }
   dialog.addEventListener("click", event => {

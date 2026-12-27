@@ -30,7 +30,7 @@ for (const width of [390, 1280, 320]) {
     await expect(prompt).toBeHidden();
     await field.fill("");
     await expect(prompt).toBeVisible();
-    const pick = (n:number) => chat.getByRole("button", {name:"タスク #" + n + " を選択"});
+    const pick = (n:number) => chat.getByRole("button", {name:new RegExp("^タスク #" + n + " (をチャットに追加|は追加済み、チャットから解除)$")});
     await pick(1).tap();
     await pick(2).tap();
     await pick(3).tap();
@@ -39,7 +39,8 @@ for (const width of [390, 1280, 320]) {
     await expect(chat.locator(".hayate-result[aria-current]")).toHaveCount(2);
     for (const item of await chat.locator(".hayate-context-inline [data-pinned]").all())
       await expect(item).toBeInViewport({ratio:1});
-    await expect(pick(1)).toHaveText("解除");
+    await expect(pick(1)).toHaveAccessibleName("タスク #1 は追加済み、チャットから解除");
+    await expect(pick(1).locator(".pick-check")).toBeVisible();
     await expect(pick(1)).toHaveAttribute("aria-pressed", "true");
     for (const row of await chat.locator(".hayate-result[aria-current]").all()) {
       await expect(row).not.toHaveCSS("box-shadow", /inset/);
@@ -107,7 +108,7 @@ test("状態の混在を拒否し、進行中のものだけを一括停止・�
   await bulk.click();
   await expect(box).toContainText("全件に同じ操作を行えません");
   await box.getByRole("button", { name:"閉じる" }).click();
-  await chat.getByRole("button", { name:"タスク #3 を選択" }).click();
+  await chat.getByRole("button", { name:"タスク #3 は追加済み、チャットから解除" }).click();
   for (const action of ["一時停止", "再開"]) {
     await bulk.click();
     await box.getByText("2件を" + action).click();

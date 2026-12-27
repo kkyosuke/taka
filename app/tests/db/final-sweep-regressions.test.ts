@@ -563,6 +563,12 @@ test("morning.js は朝の報告に未配線の .hayate-pick ボタンを出力�
   ]);
   assert.match(chatHtml, /class="hayate-pick"/, "hayateLinks default must preserve bulk-select .hayate-pick button in chat");
 
+  assert.match(chatHtml, /aria-label="タスク #7 をチャットに追加" title="チャットに追加" aria-pressed="false">\s*<svg aria-hidden="true"/);
+  assert.match(chatHtml, /class="pick-add"/);
+  assert.match(chatHtml, /class="pick-check"/);
+  assert.match(chatHtml, /<\/a>\s*<button type="button" class="hayate-pick"/);
+  assert.doesNotMatch(chatHtml, /›/, "the action replaces the old detail chevron");
+
   const morningHtml = morningText({});
   assert.match(morningHtml, /href="#tasks\/t1"/, "morningText must still render task link");
   assert.doesNotMatch(
@@ -575,4 +581,19 @@ test("morning.js は朝の報告に未配線の .hayate-pick ボタンを出力�
     /class="hayate-result"/,
     "morningText must NOT emit chat-scoped .hayate-result markup whose grid rules break inside #morning-report",
   );
+});
+
+test("相談カードは未追加なら右、追加済みなら左へ84px以上、縦の1.25倍超で確定", () => {
+  const source = readFileSync("public/live/hayate.js", "utf8");
+  const fn = source.match(/function hayateFlickReady[\s\S]*?\n\}/);
+  assert.ok(fn);
+  const ready = runInNewContext("(" + fn[0] + ")");
+  for (const selected of [false, true]) {
+    const sign = selected ? -1 : 1;
+    assert.equal(ready(sign * 84, 0, selected), true);
+    assert.equal(ready(sign * 83, 0, selected), false);
+    assert.equal(ready(sign * -100, 0, selected), false);
+    assert.equal(ready(sign * 100, -80, selected), false);
+    assert.equal(ready(sign * 100, 79, selected), true);
+  }
 });
