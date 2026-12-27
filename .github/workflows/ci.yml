@@ -440,7 +440,7 @@ jobs:
         run: bash infra/check-release-head.sh
 
   deploy:
-    name: Deploy / ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'dev' }}
+    name: Deploy / dev
     needs: [verify, release_head]
     if: >-
       !cancelled() && needs.verify.result == 'success' &&

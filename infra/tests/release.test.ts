@@ -109,7 +109,7 @@ test("Actions の左ラベルを役割別に統一しつつ、必須チェック
     gateway_check: "Probe / Gateway",
     live_gateway_check: "Probe / Live",
     release_head: "Deploy / Head",
-    deploy: "Deploy / ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'dev' }}",
+    deploy: "Deploy / dev",
     release_tag: "Release / Tag",
     deploy_prd: "Deploy / prd",
     release_failure: "Release / Alert",
@@ -119,8 +119,8 @@ test("Actions の左ラベルを役割別に統一しつつ、必須チェック
   for (const [id, expectedName] of Object.entries(expectedNames)) {
     assert.equal(flow.jobs[id].name, expectedName, id);
     assert.match(expectedName, /^(?:CI|Deploy|Release|Probe) \/ .+$/);
-    // Matrix job name must not interpolate matrix.* directly (skipped PR runs would show empty placeholders).
-    assert.doesNotMatch(expectedName, /matrix\./);
+    // Skipped jobs in GitHub Actions render unexpanded ${{ ... }} literals in the sidebar.
+    assert.doesNotMatch(expectedName, /\$\{\{/);
   }
 });
 
