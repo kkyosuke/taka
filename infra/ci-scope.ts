@@ -341,6 +341,125 @@ export function verificationPlan(
   }
 }
 
+export type PlanSummaryContext = {
+  event?: string;
+  refName?: string;
+  sha?: string;
+};
+
+const safeEventPattern = /^[a-z_]{1,40}$/;
+const safeRefPattern = /^[A-Za-z0-9._/-]{1,80}$/;
+const fullShaPattern = /^[0-9a-f]{40}$/;
+
+function formatTrigger(context: PlanSummaryContext): string {
+  const parts: string[] = [];
+  if (context.event && safeEventPattern.test(context.event)) {
+    parts.push(`\`${context.event}\``);
+  }
+  if (
+    context.event !== "pull_request" &&
+    context.refName &&
+    safeRefPattern.test(context.refName)
+  ) {
+    parts.push(`\`${context.refName}\``);
+  }
+  if (context.sha && fullShaPattern.test(context.sha)) {
+    parts.push(`\`${context.sha.slice(0, 7)}\``);
+  }
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+export function formatPlanSummary(
+  plan: VerificationPlan,
+  context: PlanSummaryContext = {},
+): string {
+  const scopeLabel =
+    plan.scope === "full"
+      ? "🔵 **フル検証**（全件チェック・全ミューテーション・E2E 8 分割）"
+      : plan.scope === "pr-specs"
+        ? "🟢 **PR 差分＋関連 E2E**"
+        : plan.scope === "pr-fast"
+          ? "🟢 **PR 高速検証**（Lint・型・単体/結合・`@api`・ビルド）"
+          : "📄 **ドキュメントのみ**（資格情報・D1 移行検査のみ）";
+
+  const workerLabel =
+    plan.scope === "full"
+      ? "✅ 実行（D1 ローカル移行含む）"
+      : plan.scope === "docs"
+        ? "⏭️ スキップ"
+        : plan.worker
+          ? "✅ 実行（変更影響あり）"
+          : "⏭️ 対象外";
+
+  const mutationParts: string[] = [];
+  if (plan.mutations.appSuites.length) {
+    mutationParts.push(`\`app\`: ${plan.mutations.appSuites.length} 件`);
+  }
+  if (plan.mutations.mcp) mutationParts.push("`mcp`");
+  if (plan.mutations.infra) mutationParts.push("`infra`");
+
+  const mutationLabel =
+    plan.scope === "full"
+      ? "✅ 全件（`app` 全スイート · `mcp` · `infra`）"
+      : plan.scope === "docs"
+        ? "⏭️ スキップ"
+        : mutationParts.length
+          ? `🎯 差分実行（${mutationParts.join(" · ")}）`
+          : "⏭️ 対象なし";
+
+  const e2eLabel =
+    plan.scope === "full"
+      ? "✅ 全件（Playwright 8 分割）"
+      : plan.scope === "docs"
+        ? "⏭️ スキップ"
+        : plan.scope === "pr-specs"
+          ? `🎯 関連 ${plan.specs.length} 件（\`CI / E2E (PR)\`）`
+          : "⏭️ `@api` のみ（`CI / Checks` 内）";
+
+  const lines = [
+    `## 🧭 実行プラン　\`${plan.scope}\``,
+    "",
+    "| 項目 | 設定 |",
+    "| --- | --- |",
+    `| トリガー | ${formatTrigger(context)} |`,
+    `| 検証スコープ | ${scopeLabel} |`,
+    `| Worker ビルド / テスト | ${workerLabel} |`,
+    `| ミューテーション | ${mutationLabel} |`,
+    `| E2E テスト | ${e2eLabel} |`,
+    "",
+  ];
+
+  const hasTargetedDetails =
+    plan.scope !== "full" && (plan.specs.length > 0 || mutationParts.length > 0);
+  if (hasTargetedDetails) {
+    const detailCounts: string[] = [];
+    if (plan.specs.length) detailCounts.push(`E2E ${plan.specs.length} 件`);
+    if (mutationParts.length) {
+      const targetCount =
+        plan.mutations.appSuites.length +
+        (plan.mutations.mcp ? 1 : 0) +
+        (plan.mutations.infra ? 1 : 0);
+      detailCounts.push(`ミューテーション ${targetCount} 対象`);
+    }
+    lines.push(`<details>`, `<summary>対象の詳細を見る（${detailCounts.join(" · ")}）</summary>`, "");
+    if (plan.specs.length) {
+      lines.push("**E2E スペック**", ...plan.specs.map((spec) => `- \`${spec}\``), "");
+    }
+    if (mutationParts.length) {
+      lines.push("**ミューテーション対象**");
+      if (plan.mutations.appSuites.length) {
+        lines.push(`- \`app\`: ${plan.mutations.appSuites.map((s) => `\`${s}\``).join(", ")}`);
+      }
+      if (plan.mutations.mcp) lines.push("- `mcp`: 有効");
+      if (plan.mutations.infra) lines.push("- `infra`: 有効");
+      lines.push("");
+    }
+    lines.push("</details>", "");
+  }
+
+  return lines.join("\n");
+}
+
 if (import.meta.main) {
   const plan = verificationPlan(process.env.GITHUB_EVENT_NAME ?? "", process.env.BASE_SHA ?? "");
   const specs = plan.specs.join(" ");
@@ -362,4 +481,14 @@ if (import.meta.main) {
     process.env.GITHUB_OUTPUT!,
     `scope=${plan.scope}\nspecs=${specs}\nworker=${worker}\napp_mutations=${appMutations}\nmcp_mutations=${mcpMutations}\ninfra_mutations=${infraMutations}\n`,
   );
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      formatPlanSummary(plan, {
+        event: process.env.GITHUB_EVENT_NAME,
+        refName: process.env.GITHUB_REF_NAME,
+        sha: process.env.GITHUB_SHA,
+      }),
+    );
+  }
 }

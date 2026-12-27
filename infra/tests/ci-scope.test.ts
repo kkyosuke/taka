@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
+  formatPlanSummary,
   loadAppMutationIndex,
   needsWorkerCheck,
   planFor,
@@ -351,4 +353,119 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     worker: false,
     mutations: noMutations,
   });
+});
+
+test("formatPlanSummary と CLI はスコープ別のダッシュボードを安全に整形して GITHUB_STEP_SUMMARY に書き出す", (t) => {
+  const sha = "a1b2c3d".padEnd(40, "0");
+
+  const fullSummary = formatPlanSummary(
+    { scope: "full", specs: [], worker: false, mutations: noMutations },
+    { event: "push", refName: "main", sha },
+  );
+  assert.match(fullSummary, /^## 🧭 実行プラン　`full`/);
+  assert.match(fullSummary, /\| トリガー \| `push` · `main` · `a1b2c3d` \|/);
+  assert.match(fullSummary, /🔵 \*\*フル検証\*\*/);
+  assert.match(fullSummary, /✅ 実行（D1 ローカル移行含む）/);
+  assert.match(fullSummary, /✅ 全件（`app` 全スイート · `mcp` · `infra`）/);
+  assert.match(fullSummary, /✅ 全件（Playwright 8 分割）/);
+  assert.doesNotMatch(fullSummary, /<details>/);
+
+  const prSpecsSummary = formatPlanSummary(
+    {
+      scope: "pr-specs",
+      specs: ["tests/billing.spec.ts", "tests/loading-cls.spec.ts"],
+      worker: true,
+      mutations: { appSuites: ["billing", "loading-ui"], mcp: true, infra: true },
+    },
+    { event: "pull_request", refName: "123/merge", sha },
+  );
+  assert.match(prSpecsSummary, /^## 🧭 実行プラン　`pr-specs`/);
+  assert.match(prSpecsSummary, /\| トリガー \| `pull_request` · `a1b2c3d` \|/);
+  assert.doesNotMatch(prSpecsSummary, /123\/merge/);
+  assert.match(prSpecsSummary, /🟢 \*\*PR 差分＋関連 E2E\*\*/);
+  assert.match(prSpecsSummary, /✅ 実行（変更影響あり）/);
+  assert.match(prSpecsSummary, /🎯 差分実行（`app`: 2 件 · `mcp` · `infra`）/);
+  assert.match(prSpecsSummary, /🎯 関連 2 件（`CI \/ E2E \(PR\)`）/);
+  assert.match(prSpecsSummary, /<details>/);
+  assert.match(prSpecsSummary, /E2E 2 件 · ミューテーション 4 対象/);
+  assert.match(prSpecsSummary, /- `tests\/billing\.spec\.ts`/);
+  assert.match(prSpecsSummary, /- `app`: `billing`, `loading-ui`/);
+  assert.match(prSpecsSummary, /- `mcp`: 有効/);
+  assert.match(prSpecsSummary, /- `infra`: 有効/);
+
+  const prFastSummary = formatPlanSummary(
+    { scope: "pr-fast", specs: [], worker: false, mutations: noMutations },
+    { event: "pull_request", sha },
+  );
+  assert.match(prFastSummary, /🟢 \*\*PR 高速検証\*\*/);
+  assert.match(prFastSummary, /⏭️ 対象外/);
+  assert.match(prFastSummary, /⏭️ 対象なし/);
+  assert.match(prFastSummary, /⏭️ `@api` のみ/);
+  assert.doesNotMatch(prFastSummary, /<details>/);
+
+  const docsSummary = formatPlanSummary(
+    { scope: "docs", specs: [], worker: false, mutations: noMutations },
+    { event: "pull_request | evil", refName: "feat/`inject`", sha: "not-a-sha" },
+  );
+  assert.match(docsSummary, /📄 \*\*ドキュメントのみ\*\*/);
+  assert.match(docsSummary, /\| トリガー \| — \|/);
+  assert.doesNotMatch(docsSummary, /evil|inject|not-a-sha|<details>/);
+
+  // CLI writes both GITHUB_OUTPUT and GITHUB_STEP_SUMMARY (and tolerates missing summary path).
+  const cwd = mkdtempSync(join(tmpdir(), "taka-ci-scope-cli-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const commit = () => {
+    git("add", "-A");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "fixture");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  writeFileSync(join(cwd, "README.md"), "# init\n");
+  const base = commit();
+  mkdirSync(join(cwd, "infra"), { recursive: true });
+  writeFileSync(join(cwd, "infra/config.ts"), "export const x = 1;\n");
+  const head = commit();
+  const scriptPath = fileURLToPath(new URL("../ci-scope.ts", import.meta.url));
+  const outPath = join(cwd, "out");
+  const summaryPath = join(cwd, "summary");
+  writeFileSync(outPath, "");
+  writeFileSync(summaryPath, "");
+
+  const res = spawnSync(process.execPath, [scriptPath], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_REF_NAME: "42/merge",
+      GITHUB_SHA: head,
+      BASE_SHA: base,
+      GITHUB_OUTPUT: outPath,
+      GITHUB_STEP_SUMMARY: summaryPath,
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(readFileSync(outPath, "utf8"), /scope=pr-fast\n.*infra_mutations=true\n/s);
+  const rendered = readFileSync(summaryPath, "utf8");
+  assert.match(rendered, /^## 🧭 実行プラン　`pr-fast`/);
+  assert.match(rendered, new RegExp(`\`${head.slice(0, 7)}\``));
+  assert.match(rendered, /- `infra`: 有効/);
+
+  // Without GITHUB_STEP_SUMMARY set, CLI still exits cleanly.
+  writeFileSync(outPath, "");
+  const noSummary = spawnSync(process.execPath, [scriptPath], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF_NAME: "main",
+      GITHUB_SHA: head,
+      BASE_SHA: "",
+      GITHUB_OUTPUT: outPath,
+    },
+  });
+  assert.equal(noSummary.status, 0, noSummary.stderr);
+  assert.match(readFileSync(outPath, "utf8"), /scope=full\n/);
 });

@@ -8,6 +8,7 @@ import {
   ACTIONS_APP_ID,
   checkLatestReleaseTag,
   findNewerSemverTag,
+  formatReleaseTagSummary,
   verifyReleaseTag,
 } from "../ci/release-tag.mjs";
 
@@ -315,4 +316,16 @@ fi
   assert.equal(failed.proc.status, 1);
   assert.match(failed.proc.stderr, /::error title=Release tag::Cannot read GitHub release metadata/);
   assert.doesNotMatch(failed.proc.stderr, /private-api-detail/);
+});
+
+test("formatReleaseTagSummary は本番リリース照合の Summary を整形する", () => {
+  const verified = { artifact: "7001", runId: "5001", runNumber: "42", version: "v0.2.0" };
+  const valid = formatReleaseTagSummary(verified, sha);
+  assert.match(valid, /^## 🏷️ 本番リリース照合　`v0\.2\.0`/);
+  assert.match(valid, /\| バージョン \| `v0\.2\.0` \|/);
+  assert.match(valid, /\| 対象コミット \| `aaaaaaa`（`main` \/ `releasable` 確認済み） \|/);
+  assert.match(valid, /\| 参照ビルド \| `#42`（検証済み成果物を復元） \|/);
+
+  const fallback = formatReleaseTagSummary(verified, "invalid");
+  assert.match(fallback, /\| 対象コミット \| —（`main` \/ `releasable` 確認済み） \|/);
 });
