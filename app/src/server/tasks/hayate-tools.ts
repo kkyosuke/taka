@@ -106,11 +106,15 @@ type Call = { name?: string; args?: unknown; id?: string };
 export type HayateTaskAction = "assign" | "handoff" | "reply" | "pause" | "restart" | "edit" | "child";
 
 export function isWaitingForStartTime(
-  t: Pick<Item, "status" | "scheduledAt" | "stepStartAt">,
+  t: Pick<Item, "status" | "scheduledAt" | "stepStartAt"> & { startAt?: Date | null },
   now: Date,
 ) {
   if (t.status !== "pending") return false;
-  const gate = Math.max(t.scheduledAt?.getTime() ?? -Infinity, t.stepStartAt?.getTime() ?? -Infinity);
+  const gate = Math.max(
+    t.scheduledAt?.getTime() ?? -Infinity,
+    t.stepStartAt?.getTime() ?? -Infinity,
+    t.startAt?.getTime() ?? -Infinity,
+  );
   return gate > now.getTime();
 }
 
@@ -350,6 +354,7 @@ export function boardTools(
     agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
     ...(t.scheduledAt ? { scheduledAt: t.scheduledAt } : {}),
     ...(t.stepStartAt ? { stepStartAt: t.stepStartAt } : {}),
+    ...(t.startAt ? { startAt: t.startAt } : {}),
     ...(isWaitingForStartTime(t, now) ? { waitingForStartTime: true } : {}),
     ...(t.paused ? { paused: true } : {}),
     ...(t.stalled ? { stalled: true } : {}),
@@ -440,12 +445,13 @@ export function boardTools(
       if (f.date === "due" && (t.status === "completed" || t.status === "cancelled")) return false;
       if (f.date === "scheduled" && t.status === "cancelled") return false;
       const scheduledRef = t.scheduledAt ?? t.stepStartAt;
+      const startRef = scheduledRef ?? t.startAt;
       const date = f.date === "due"
         ? t.dueOn
         : f.date === "completed"
           ? t.completedAt && jstDate(t.completedAt)
           : f.date === "scheduled"
-            ? scheduledRef && jstDate(scheduledRef)
+            ? startRef && jstDate(startRef)
             : jstDate(f.date === "created" ? t.createdAt : t.updatedAt);
       return date && (!f.from || date >= f.from) && (!f.until || date < f.until);
     });
@@ -455,7 +461,7 @@ export function boardTools(
     id: t.id, ...publicItem(t), artifactCount: t.artifactCount,
     latestKind: t.latestKind, controlKind: t.controlKind, paused: t.paused,
     stalled: t.stalled, resumeOverdue: t.resumeOverdue,
-    scheduledAt: t.scheduledAt, stepStartAt: t.stepStartAt,
+    scheduledAt: t.scheduledAt, stepStartAt: t.stepStartAt, startAt: t.startAt,
     scheduleId: t.scheduleId, blockedBy: t.blockedBy,
     ...(t.hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
     assignedToOwner: t.assignedToOwner,

@@ -147,6 +147,7 @@ async function message(
     const recipients = db.select({
       email: user.email,
       assignedToOwner: sql<boolean>`${slot.assignedToOwner}`.mapWith(Boolean).as("assigned_to_owner"),
+      scheduleId: slot.scheduleId,
     }).from(slot)
       .innerJoin(user, eq(user.id, slot.userId))
       .where(and(
@@ -160,6 +161,12 @@ async function message(
       recipients,
     ]);
     if (!isAccepted(consentRows) || !recipient) return;
+    if (recipient.scheduleId === null) {
+      const oneOffHeadline = recipient.assignedToOwner
+        ? "開始時刻から1時間以上、自分担当のタスクが未完了です"
+        : "開始時刻から1時間以上、タスクが引き受けられていません";
+      return notice(recipient.email, taskBody(job.taskId, oneOffHeadline), exists(recipients), oneOffHeadline);
+    }
     const headline = recipient.assignedToOwner
       ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です"
       : subjects.schedule_overdue;
@@ -488,6 +495,7 @@ async function memberMessage(
       .select({
         email: user.email,
         assignedToOwner: sql<boolean>`${slot.assignedToOwner}`.mapWith(Boolean).as("assigned_to_owner"),
+        scheduleId: slot.scheduleId,
       })
       .from(slot)
       .innerJoin(project, and(eq(project.id, job.projectId), eq(project.boardId, job.boardId)))
@@ -526,6 +534,17 @@ async function memberMessage(
       recipients,
     ]);
     if (!isAccepted(consentRows) || !recipient) return;
+    if (recipient.scheduleId === null) {
+      const oneOffHeadline = recipient.assignedToOwner
+        ? "開始時刻から1時間以上、自分担当のタスクが未完了です"
+        : "開始時刻から1時間以上、タスクが引き受けられていません";
+      return notice(
+        recipient.email,
+        taskBody(job.taskId!, oneOffHeadline),
+        exists(recipients),
+        oneOffHeadline,
+      );
+    }
     const headline = recipient.assignedToOwner
       ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です"
       : subjects.schedule_overdue;

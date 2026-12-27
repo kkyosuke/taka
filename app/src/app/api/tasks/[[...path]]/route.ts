@@ -189,6 +189,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
         return json({
           taskId: sharedNotice.taskId,
           ...(sharedNotice.assignedToOwner ? { assignedToOwner: true as const } : {}),
+          ...(sharedNotice.oneOff ? { oneOff: true as const } : {}),
           badgeCount,
         });
       }

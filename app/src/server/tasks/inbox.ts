@@ -105,7 +105,7 @@ function inboxQueries(
   if (!agentId) forbidden();
   const reservation = and(eq(task.boardId, boardId), eq(task.assignedAgentId, agentId));
   const cutoff = now.getTime() - HOUR;
-  const assignedAt = sql`max(coalesce(${task.assignedAt}, ${task.createdAt}), coalesce(${task.stepStartAt}, 0))`;
+  const assignedAt = sql`max(coalesce(${task.assignedAt}, ${task.createdAt}), coalesce(${task.stepStartAt}, 0), coalesce(${task.startAt}, 0))`;
   // A run may have been generated days before its slot. Only the slot counts.
   const reason = sql<Bucket>`CASE
     WHEN ${taskState.status} = 'waiting_for_input' THEN 'pending_reply'
@@ -193,7 +193,7 @@ function inboxQueries(
 
   const work = db.select({
     id: task.id, title: task.title, priority: task.priority, version: taskState.version,
-    scheduleId: task.scheduleId, scheduledAt: task.scheduledAt, stepStartAt: task.stepStartAt,
+    scheduleId: task.scheduleId, scheduledAt: task.scheduledAt, stepStartAt: task.stepStartAt, startAt: task.startAt,
     reason: reason.as("reason"), since: since.as("since"), rank: priorityOrder.as("priority_rank"),
   }).from(task)
     .innerJoin(taskState, eq(taskState.taskId, task.id))
@@ -295,7 +295,7 @@ export async function getPendingActions(
     const rows = db.select({
       id: work.id, title: work.title, priority: work.priority, version: work.version,
       reason: work.reason, since: work.since, scheduleId: work.scheduleId,
-      scheduledAt: work.scheduledAt, stepStartAt: work.stepStartAt,
+      scheduledAt: work.scheduledAt, stepStartAt: work.stepStartAt, startAt: work.startAt,
     }).from(work).where(actionFilter)
       .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(pageLimit).offset(pageOffset);
     return { counts, rows };

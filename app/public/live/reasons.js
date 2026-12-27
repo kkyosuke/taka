@@ -5,6 +5,7 @@ function waitingReason(t, now = Date.now()) {
     const waitUntil = Math.max(
       t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity,
       t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity,
+      t.startAt ? Date.parse(t.startAt) : -Infinity,
     );
     if (waitUntil > now) return ["開始時刻待ち","予定時刻になると着手できます"];
     if (t.assignedToOwner) {

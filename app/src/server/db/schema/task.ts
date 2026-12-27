@@ -84,6 +84,7 @@ export const task = sqliteTable(
     }),
     workflow: text("workflow", { mode: "json" }).$type<TaskWorkflow>(),
     tagRevision: text("tag_revision"),
+    startAt: integer("start_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     foreignKey({
@@ -118,6 +119,7 @@ export const task = sqliteTable(
     index("task_due_idx").on(t.boardId, t.scheduledAt),
     index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
     index("task_step_start_idx").on(t.stepStartAt).where(sql`${t.stepStartAt} IS NOT NULL`),
+    index("task_start_at_idx").on(t.startAt).where(sql`${t.startAt} IS NOT NULL`),
     index("task_board_assigned_agent_idx")
       .on(t.boardId, t.assignedAgentId)
       .where(sql`${t.assignedAgentId} IS NOT NULL`),

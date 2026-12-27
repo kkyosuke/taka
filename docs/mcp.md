@@ -238,8 +238,8 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 | `get_pending_actions` | なし | 自分の対応待ちを優先順に取得。`limit` は1〜50（既定20）、`offset` は0以上の整数（既定0） |
 | `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only`、`assigned_only`、`mine_only`、`awaiting_agent_only` で検索 |
 | `get_task` | `task_id` | 最新の状態と古い順の `events` |
-| `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
-| `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
+| `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`start_at`（日本時間の日付は 00:00、日時・ISO 8601 も可）、`parent_id`、`dependency_ids`、`workflow`。未着手で登録 |
+| `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`、`priority`、`due_on`、`start_at`（未着手のみ、null で解除）、`parent_id`、`dependency_ids`、`workflow`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
 | `claim_task` | `task_id` | 既定で `assigned_only: true`（自分宛てのみ引き受け、未割当を拒否）。明示的に未割当を引き受ける場合のみ `assigned_only: false` を指定。成功した AI が担当になる |
 | `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `question_type`、`reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼。`question_type: "review"` では既定で `review_required: true` |
 | `complete_task` | `task_id`、`version`、`summary` または `report` | 確認必須のときは承認済みの本文とリンクを記録する。所有者の承認（`reviewDecision: "approve"`）直後は最新 `version` でそのまま呼ぶと再開と完了を一括記録する。完了時に `artifact_url` を渡しても差し替えられない |

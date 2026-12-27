@@ -18,7 +18,12 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { priorities, type statuses } from "@taka/mcp/task-values";
+import {
+  parseTaskStartAt,
+  priorities,
+  validateStartAtAgainstDueOn,
+  type statuses,
+} from "@taka/mcp/task-values";
 import {
   briefSchema,
   briefText,
@@ -392,6 +397,7 @@ export function listTasksQuery(
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
       stepStartAt: task.stepStartAt,
+      startAt: task.startAt,
       flowStep: task.flowStep,
       workflow: task.workflow,
       projectId: task.projectId,
@@ -1909,6 +1915,7 @@ export async function pendingTodoBadgeCount(
         unblockedTaskSql(ownBlockerScope),
         or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
         or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
+        or(isNull(task.startAt), lte(task.startAt, now)),
         visible,
       ),
     );
@@ -1980,6 +1987,7 @@ export async function pendingTodoBadgeCount(
           unblockedTaskSql(sharedBlockerScope),
           or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
           or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
+          or(isNull(task.startAt), lte(task.startAt, now)),
         ),
       );
     const sharedDecisions = db
@@ -2265,6 +2273,9 @@ async function migrateOwnTaskToSharedProject(
     "structuredBrief" in attrs ? (attrs.structuredBrief ?? null) : rawTask.structuredBrief;
   const nextPriority = attrs.priority ?? rawTask.priority;
   const nextDueOn = "dueOn" in attrs ? (attrs.dueOn ?? null) : rawTask.dueOn;
+  const nextStartAt = "startAt" in attrs ? (attrs.startAt ?? null) : rawTask.startAt;
+  const startRangeError = validateStartAtAgainstDueOn(nextStartAt?.getTime() ?? null, nextDueOn);
+  if (startRangeError) bad(startRangeError);
   const nextQuickProjectLocked =
     mode === "request" && rawTask.quickRequest ? true : rawTask.quickProjectLocked;
 
@@ -2414,6 +2425,7 @@ async function migrateOwnTaskToSharedProject(
           assignedUserId: sql<string | null>`${nextAssignedUserId}`.as("assigned_user_id"),
           workflow: sql<TaskWorkflow | null>`${nextWorkflow ? JSON.stringify(nextWorkflow) : null}`.as("workflow"),
           tagRevision: sql<string | null>`${tags ? tags.revision : null}`.as("tag_revision"),
+          startAt: sql<Date | null>`${nextStartAt ? nextStartAt.getTime() : null}`.as("start_at"),
         })
         .from(board)
         .where(and(eq(board.id, targetBoardId), sql`changes() = 1`)),
@@ -2529,7 +2541,7 @@ async function migrateOwnTaskToSharedProject(
   conflict();
 }
 
-const planFields = ["priority", "dueOn", "parentId", "dependencyIds"];
+const planFields = ["priority", "dueOn", "startAt", "parentId", "dependencyIds"];
 
 export async function writeTask(
   db: TaskDatabase,
@@ -2706,6 +2718,8 @@ export async function writeTask(
     sharedAccess?.projectId ?? undefined,
   );
   const hasWorkflowInput = input.workflow !== undefined;
+  const hasStartAtInput = "startAt" in attrs;
+  const hasDueOnInput = "dueOn" in attrs;
   if (!Object.keys(attrs).length && !hasWorkflowInput) bad();
   if (current.paused) conflict();
   const [rawMeta] = await db
@@ -2714,6 +2728,8 @@ export async function writeTask(
       scheduleId: task.scheduleId,
       parentId: task.parentId,
       workflow: task.workflow,
+      dueOn: task.dueOn,
+      startAt: task.startAt,
     })
     .from(task)
     .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
@@ -2732,6 +2748,8 @@ export async function writeTask(
     forbidden();
   if (hasWorkflowInput && (rawMeta.scheduleId !== null || rawMeta.flowStep !== null))
     forbidden();
+  if (hasStartAtInput && (rawMeta.scheduleId !== null || rawMeta.flowStep !== null))
+    forbidden();
   if (current.quickRequest && "projectId" in attrs)
     throw new TaskError(403, "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
   if (hasWorkflowInput && current.quickRequest)
@@ -2743,6 +2761,14 @@ export async function writeTask(
     ("parentId" in attrs || "dependencyIds" in attrs || hasWorkflowInput)
   )
     conflict();
+  if (current.status !== "pending" && hasStartAtInput)
+    conflict();
+  if (hasStartAtInput || hasDueOnInput) {
+    const nextStartAt = hasStartAtInput ? (attrs.startAt ?? null) : rawMeta.startAt;
+    const nextDueOn = hasDueOnInput ? (attrs.dueOn ?? null) : rawMeta.dueOn;
+    const rangeError = validateStartAtAgainstDueOn(nextStartAt?.getTime() ?? null, nextDueOn);
+    if (rangeError) bad(rangeError);
+  }
   if ("parentId" in attrs && attrs.parentId !== null && current.assignedToOwner)
     bad("自分担当のタスクはサブタスクにできません。");
   let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
@@ -2789,6 +2815,13 @@ export async function writeTask(
         isNull(task.ownerCompletedAt),
         attrs.parentId
           ? and(eq(task.assignedToOwner, false), !hasWorkflowInput ? isNull(task.workflow) : undefined)
+          : undefined,
+        hasStartAtInput
+          ? and(
+              isNull(task.scheduleId),
+              isNull(task.flowStep),
+              sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+            )
           : undefined,
         hasWorkflowInput
           ? and(
@@ -3129,6 +3162,8 @@ export async function completeOwnTask(
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
   if (current.stepStartAt && current.stepStartAt > now)
     throw new TaskError(409, "開始時刻になっていません。予定時刻以降に完了してください。");
+  if (current.startAt && current.startAt > now)
+    throw new TaskError(409, "開始時刻になっていません。予定時刻以降に完了してください。");
   if (current.blockedBy.length || ("hasPrivateBlocker" in current && current.hasPrivateBlocker))
     throw new TaskError(409, "先行タスクの完了を待ってください。");
   const [saved] = await db
@@ -3153,6 +3188,7 @@ export async function completeOwnTask(
         isNull(task.cancelledAt),
         isNull(task.ownerCompletedAt),
         or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
+        or(isNull(task.startAt), lte(task.startAt, now)),
         exists(
           db
             .select({ id: taskCandidate.taskId })
@@ -3248,6 +3284,8 @@ export async function recordEvent(
   if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== effectiveAgentId)
     throw new TaskError(409, "別の AI が担当に指定されています。");
   if (kind === "claim" && current.stepStartAt && current.stepStartAt > now)
+    throw new TaskError(409, "開始時刻になっていません。予定時刻以降に引き受けてください。");
+  if (kind === "claim" && current.startAt && current.startAt > now)
     throw new TaskError(409, "開始時刻になっていません。予定時刻以降に引き受けてください。");
   if (
     kind === "claim" &&
@@ -3427,6 +3465,7 @@ export async function recordEvent(
     }
   }
   const stepStartReady = sql`(step_start_at IS NULL OR step_start_at <= ${occurredAt.getTime()})`;
+  const taskStartReady = sql`(start_at IS NULL OR start_at <= ${occurredAt.getTime()})`;
   const sharedTaskMatch = sharedAgentAccess
     ? sql`EXISTS (SELECT 1 FROM task t WHERE t.id = ${id} AND t.board_id = ${targetBoardId} AND t.project_id = ${sharedAgentAccess.projectId!})`
     : undefined;
@@ -3466,11 +3505,11 @@ export async function recordEvent(
       agentId: kind === "claim"
         ? assignedOnly
           ? proxyGuard
-            ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${proxyGuard})`
-            : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady})`
+            ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${taskStartReady} AND ${proxyGuard})`
+            : sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${effectiveAgentId} AND ${stepStartReady} AND ${taskStartReady})`
           : proxyGuard
-            ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND ${stepStartReady} AND ${proxyGuard})`
-            : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady})`
+            ? sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND board_id = ${targetBoardId} AND project_id = ${sharedAgentAccess!.projectId!} AND ${stepStartReady} AND ${taskStartReady} AND ${proxyGuard})`
+            : sql`(SELECT ${effectiveAgentId} FROM task WHERE id = ${id} AND ${stepStartReady} AND ${taskStartReady})`
         : proxyGuard
           ? pushSnapshotGuard
             ? sql`CASE WHEN ${proxyGuard} AND ${sharedTaskMatch!} AND (${pushSnapshotGuard}) THEN ${effectiveAgentId} ELSE NULL END`
@@ -3546,6 +3585,7 @@ export async function recordEvent(
             assignedUserId: sql<string | null>`NULL`.as("assigned_user_id"),
             workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
             tagRevision: sql<string | null>`NULL`.as("tag_revision"),
+            startAt: sql<Date | null>`NULL`.as("start_at"),
           })
           .from(task)
           .where(
@@ -3760,6 +3800,23 @@ async function taskFields(
     attrs.dueOn = input.dueOn === null ? null : value(input.dueOn, 10);
     if (attrs.dueOn !== null) dayStart(attrs.dueOn);
   }
+  if ("startAt" in input) {
+    if (input.startAt === null) {
+      attrs.startAt = null;
+    } else {
+      const rawStartAt = value(input.startAt, 64);
+      const parsedMs = parseTaskStartAt(rawStartAt);
+      if (parsedMs === null) {
+        bad("開始日時は日本時間の日付または日時（例: 2026-04-01T09:00+09:00）で指定してください。");
+      }
+      attrs.startAt = new Date(parsedMs);
+    }
+  }
+  const startRangeError = validateStartAtAgainstDueOn(
+    attrs.startAt?.getTime() ?? null,
+    attrs.dueOn ?? null,
+  );
+  if (startRangeError) bad(startRangeError);
   if ("parentId" in input) {
     attrs.parentId =
       input.parentId === null ? null : value(input.parentId, 128);
@@ -4178,6 +4235,7 @@ export async function saveRequest(
       ((!quick || fixedQuickProject) && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
       saved.dueOn !== (attrs.dueOn ?? null) ||
+      (saved.startAt?.getTime() ?? null) !== (attrs.startAt?.getTime() ?? null) ||
       saved.parentId !== (attrs.parentId ?? null) ||
       JSON.stringify(saved.dependencyIds) !==
         JSON.stringify(attrs.dependencyIds ?? []) ||
@@ -4190,8 +4248,15 @@ export async function saveRequest(
     return detail(db, actor, saved.id);
   }
   const hasWorkflowInput = input.workflow !== undefined;
+  const hasStartAtInput = "startAt" in attrs;
+  const hasDueOnInput = "dueOn" in attrs;
   let workflowWrite: Awaited<ReturnType<typeof resolveTaskWorkflowWrite>> | undefined;
-  if (hasWorkflowInput || ("parentId" in attrs && attrs.parentId !== null)) {
+  if (
+    hasWorkflowInput ||
+    ("parentId" in attrs && attrs.parentId !== null) ||
+    hasStartAtInput ||
+    hasDueOnInput
+  ) {
     const [rawExisting] = await db
       .select({
         workflow: task.workflow,
@@ -4200,11 +4265,22 @@ export async function saveRequest(
         quickRequest: task.quickRequest,
         scheduleId: task.scheduleId,
         flowStep: task.flowStep,
+        dueOn: task.dueOn,
+        startAt: task.startAt,
       })
       .from(task)
       .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
       .limit(1);
     if (!rawExisting) missing();
+    if (hasStartAtInput && (rawExisting.scheduleId !== null || rawExisting.flowStep !== null)) {
+      forbidden();
+    }
+    if (hasStartAtInput || hasDueOnInput) {
+      const nextStartAt = hasStartAtInput ? (attrs.startAt ?? null) : rawExisting.startAt;
+      const nextDueOn = hasDueOnInput ? (attrs.dueOn ?? null) : rawExisting.dueOn;
+      const rangeError = validateStartAtAgainstDueOn(nextStartAt?.getTime() ?? null, nextDueOn);
+      if (rangeError) bad(rangeError);
+    }
     if (hasWorkflowInput) {
       if (rawExisting.scheduleId !== null || rawExisting.flowStep !== null) forbidden();
       if (rawExisting.quickRequest && input.workflow !== null)
@@ -4283,6 +4359,7 @@ export async function saveRequest(
         attrs.parentId
           ? and(eq(task.assignedToOwner, false), !hasWorkflowInput ? isNull(task.workflow) : undefined)
           : undefined,
+        hasStartAtInput ? and(isNull(task.scheduleId), isNull(task.flowStep)) : undefined,
         hasWorkflowInput
           ? and(isNull(task.scheduleId), isNull(task.flowStep), eq(task.quickRequest, false))
           : undefined,
@@ -4484,6 +4561,7 @@ export async function controlTask(
         projectId: current.projectId,
         priority: current.priority,
         dueOn: current.dueOn,
+        startAt: !rawRetrySource?.scheduleId ? current.startAt : null,
         parentId,
         dependencyIds: current.dependencyIds,
         workflow:

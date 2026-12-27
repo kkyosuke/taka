@@ -78,6 +78,7 @@ export function readyCandidate(now: Date, taskScope?: SQL) {
     unblockedTaskSql(sql`b.task_id = ${task.id}${bound}`),
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
     or(isNull(task.stepStartAt), lte(task.stepStartAt, now)),
+    or(isNull(task.startAt), lte(task.startAt, now)),
   );
 }
 

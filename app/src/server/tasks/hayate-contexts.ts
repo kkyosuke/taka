@@ -85,6 +85,7 @@ export type ResolvedHayateContext =
       agent: string | null;
       scheduledAt?: Date;
       stepStartAt?: Date;
+      startAt?: Date;
       waitingForStartTime?: boolean;
       paused?: boolean;
       stalled?: boolean;
@@ -441,6 +442,7 @@ export async function resolveHayateInput(
           : (match.agentName ?? match.assignedAgentName ?? null),
         ...(match.scheduledAt ? { scheduledAt: match.scheduledAt } : {}),
         ...(match.stepStartAt ? { stepStartAt: match.stepStartAt } : {}),
+        ...(match.startAt ? { startAt: match.startAt } : {}),
         ...(isWaitingForStartTime(match, now) ? { waitingForStartTime: true } : {}),
         ...(match.paused ? { paused: true } : {}),
         ...(match.stalled ? { stalled: true } : {}),

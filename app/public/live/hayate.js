@@ -93,6 +93,7 @@ function hayateLinks(items) {
       ? Math.max(
           t.scheduledAt ? Date.parse(t.scheduledAt) : -Infinity,
           t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity,
+          t.startAt ? Date.parse(t.startAt) : -Infinity,
         )
       : -Infinity;
     const timing = startRef > now

@@ -9,6 +9,7 @@ type SnapshotTask = {
   hasPrivateBlocker?: boolean;
   scheduledAt: Date | null;
   stepStartAt?: Date | null;
+  startAt?: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
   assignedToOwner?: boolean;

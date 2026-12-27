@@ -130,6 +130,10 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       <label>${task ? '<span class="request-plan-caption">優先度</span>' : "優先度"}<select name="priority"></select></label>
       <label>${task ? '<span class="request-plan-caption">期限 <small>日本時間</small></span>' : '期限 <small>日本時間</small>'}<input type="date" name="dueOn" max="9999-12-31"></label>
     </div>
+    <div class="plan-start-inputs" role="group" aria-label="開始日時（日本時間）">
+      <label><span class="request-plan-caption">開始日 <small>日本時間</small></span><input type="date" name="startDate" max="9999-12-31"></label>
+      <label><span class="request-plan-caption">開始時刻 <small>省略時は00:00</small></span><input type="time" name="startTime"></label>
+    </div>
     ${fromMobileAdd || task ? "</div>" : ""}
     <details class="task-links" ${parentId || task?.parentId || task?.dependencyIds.length ? "open" : ""}>
       <summary>${icon("M5 3h6v6H5zM8 9v8h5M13 14h6v6h-6z")}親タスク・先行タスク<span class="link-count" hidden></span>${arrow}</summary>
@@ -204,6 +208,14 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     form.elements.priority.add(new Option(label, key));
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
   form.elements.dueOn.value = task?.dueOn ?? draft?.detailed?.dueOn ?? "";
+  const initialStart = task
+    ? (window.takaTaskStart?.formatJstParts(task.startAt) ?? { date: "", time: "" })
+    : {
+        date: draft?.detailed?.startDate ?? "",
+        time: draft?.detailed?.startTime ?? "",
+      };
+  form.elements.startDate.value = initialStart.date;
+  form.elements.startTime.value = initialStart.time;
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
   const assignee = form.elements.assignedAgentId;
   let manualAssignee = draft?.detailed?.manualAssignee ?? false;
@@ -493,12 +505,54 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     };
   }
   syncWorkflowAvailability();
+  function validateStartInputs() {
+    const startDateEl = form.elements.startDate;
+    const startTimeEl = form.elements.startTime;
+    const dueOnEl = form.elements.dueOn;
+    const composed = window.takaTaskStart
+      ? window.takaTaskStart.compose(startDateEl.value, startTimeEl.value)
+      : startDateEl.value
+        ? { value: `${startDateEl.value}T${startTimeEl.value || "00:00"}:00+09:00` }
+        : startTimeEl.value
+          ? { value: null, error: "開始時刻を指定する場合は開始日も入力してください。" }
+          : { value: null };
+    if (composed.error) {
+      return {
+        value: null,
+        error: composed.error,
+        focusEl: !startDateEl.value ? startDateEl : startTimeEl,
+      };
+    }
+    if (composed.value && dueOnEl.value && window.takaTaskStart) {
+      const rangeError = window.takaTaskStart.validateAgainstDueOn(
+        window.takaTaskStart.parse(composed.value),
+        dueOnEl.value,
+      );
+      if (rangeError) return { value: null, error: rangeError, focusEl: startDateEl };
+    }
+    return { value: composed.value, error: null, focusEl: null };
+  }
+  function syncStartLiveValidation() {
+    const check = validateStartInputs();
+    if (check.error) {
+      error.textContent = check.error;
+      error.hidden = false;
+    } else if (error.textContent.startsWith("開始")) {
+      error.textContent = "";
+      error.hidden = true;
+    }
+  }
+  for (const el of [form.elements.startDate, form.elements.startTime, form.elements.dueOn]) {
+    el.addEventListener("input", syncStartLiveValidation);
+    el.addEventListener("change", syncStartLiveValidation);
+  }
   function rememberDraft() {
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
         tagIds: selectedTagIds(tagPicker),
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
+        startDate: form.elements.startDate.value, startTime: form.elements.startTime.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
         dependencyIds: deps(),
         workflow: readWorkflowDraft(),
@@ -511,6 +565,13 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     if (!title.value.trim()) {
       title.setCustomValidity("タイトルを入力してください。");
       title.reportValidity();
+      return;
+    }
+    const startCheck = validateStartInputs();
+    if (startCheck.error) {
+      error.textContent = startCheck.error;
+      error.hidden = false;
+      startCheck.focusEl?.focus();
       return;
     }
     const allowWorkflow = Boolean(workflowDetails && !workflowDetails.hidden);
@@ -551,6 +612,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       title: title.value,
       priority: form.elements.priority.value,
       dueOn: form.elements.dueOn.value || null,
+      startAt: startCheck.value,
       parentId: form.elements.parentId.value || null,
       dependencyIds: deps(),
       description: description.value,

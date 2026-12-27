@@ -166,6 +166,7 @@ async function openTask(row, origin) {
       task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt ||
       task.stepStartAt !== row.raw.stepStartAt ||
+      task.startAt !== row.raw.startAt ||
       JSON.stringify(task.runWorkflow ?? null) !== JSON.stringify(row.raw.runWorkflow ?? null)
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
@@ -220,19 +221,27 @@ async function openTask(row, origin) {
         </div>
         <div class="w-text task-message">${description}</div>
         ${tags}`;
+    const nowMs = Date.now();
     const waitUntil = Math.max(
       task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
       task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+      task.startAt ? Date.parse(task.startAt) : -Infinity,
     );
-    const futureStart = Number.isFinite(waitUntil) && waitUntil > Date.now();
+    const futureStart = Number.isFinite(waitUntil) && waitUntil > nowMs;
+    const ownerBlockedByStartGate =
+      task.status === "pending" &&
+      ((task.stepStartAt && Date.parse(task.stepStartAt) > nowMs) ||
+        (task.startAt && Date.parse(task.startAt) > nowMs));
     const empty =
       (task.blockedBy.length || task.hasPrivateBlocker) && !cancelled
         ? "先行タスクの完了を待っています。"
         : task.assignedToOwner && task.status === "pending"
           ? task.assignedToMe
-            ? (futureStart
-                ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
-                : "自分担当のタスクです。作業が終わったら完了を記録できます。")
+            ? (ownerBlockedByStartGate
+                ? "開始時刻になると Todo に表示され、完了できます。"
+                : futureStart
+                  ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
+                  : "自分担当のタスクです。作業が終わったら完了を記録できます。")
             : `${escapeHtml(task.assignedUserName || "所有者")}担当のタスクです。`
         : task.status === "pending" && futureStart
           ? (task.assignedAgentId
@@ -252,7 +261,7 @@ async function openTask(row, origin) {
     const ownerCompletionEntry = task.assignedToOwner && task.ownerCompletedAt && !cancelled
       ? `<div class="mine"><b>${task.assignedToMe ? "あなた" : escapeHtml(task.assignedUserName || "所有者")}　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
       : "";
-    const ownerCompleteComposer = !readOnly && task.assignedToMe && task.status === "pending" && !task.blockedBy.length && !task.hasPrivateBlocker
+    const ownerCompleteComposer = !readOnly && task.assignedToMe && task.status === "pending" && !task.blockedBy.length && !task.hasPrivateBlocker && !ownerBlockedByStartGate
       ? `<form class="reply owner-complete-form" data-task="${row.id}" data-owner-todo="true"><textarea aria-label="${row.title}の完了メモ（任意）" placeholder="完了メモ（任意）" rows="2"></textarea><button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span>完了にする</span></button></form>`
       : "";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -290,7 +299,7 @@ async function openTask(row, origin) {
         ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${row.tag || escapeHtml(task.projectName)}</dd></div>` : ""}
         ${detailTagRow(task.tags, editTags)}
-        ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}（日本時間）</dd></div>` : ""}
+        ${row.due ? (task.scheduleId || task.stepStartAt ? `<div><dt>実行予定</dt><dd>${row.due}（日本時間）</dd></div>` : `<div><dt>開始予定</dt><dd>${row.due}（日本時間）</dd></div>`) : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
         ${hayateSummary(task)}

@@ -12,14 +12,15 @@ import { channelEnabled, projectChannelEnabled } from "./preferences.ts";
 export const pushTtlSeconds = 900;
 
 // Use the same revision, cancellation, dependency and serial-run rules as the
-// agent inbox. Covers both parent occurrences (scheduledAt) and delayed workflow
-// subtasks (stepStartAt, with 1h grace from max(stepStartAt, createdAt)).
+// agent inbox. Covers parent occurrences (scheduledAt), delayed workflow
+// subtasks (stepStartAt), and one-off tasks with startAt (1h grace from max(start, createdAt)).
 export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: string) {
-  const effectiveAt = sql<number>`CASE WHEN ${task.scheduleId} IS NOT NULL THEN ${task.scheduledAt} ELSE max(${task.stepStartAt}, ${task.createdAt}) END`;
+  const effectiveAt = sql<number>`CASE WHEN ${task.scheduleId} IS NOT NULL THEN ${task.scheduledAt} ELSE max(coalesce(${task.stepStartAt}, 0), coalesce(${task.startAt}, 0), ${task.createdAt}) END`;
   const windowStart = new Date(now - HOUR - DAY);
   const windowEnd = new Date(now - HOUR);
-  // Keep both branches index-sargable so SQLite uses MULTI-INDEX OR over
-  // task_schedule_due_idx (scheduled_at) and task_step_start_idx (step_start_at).
+  // Keep all branches index-sargable so SQLite uses MULTI-INDEX OR over
+  // task_schedule_due_idx (scheduled_at), task_step_start_idx (step_start_at),
+  // and task_start_at_idx (start_at).
   // task_source CHECK guarantees (schedule_id IS NULL) <=> (scheduled_at IS NULL).
   const scope = and(
     taskId ? eq(task.id, taskId) : undefined,
@@ -37,10 +38,19 @@ export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: strin
         sql`max(${task.stepStartAt}, ${task.createdAt}) > ${now - HOUR - DAY}`,
         sql`max(${task.stepStartAt}, ${task.createdAt}) <= ${now - HOUR}`,
       ),
+      and(
+        isNull(task.scheduledAt),
+        isNull(task.stepStartAt),
+        isNotNull(task.startAt),
+        lte(task.startAt, windowEnd),
+        sql`max(${task.startAt}, ${task.createdAt}) > ${now - HOUR - DAY}`,
+        sql`max(${task.startAt}, ${task.createdAt}) <= ${now - HOUR}`,
+      ),
     ),
   );
   return db.select({
     taskId: task.id,
+    scheduleId: task.scheduleId,
     scheduledAt: sql<Date>`${effectiveAt}`.mapWith(task.scheduledAt).as("scheduled_at"),
     dueAt: sql<number>`${effectiveAt} + ${HOUR}`.as("remind_at"),
     boardId: task.boardId, userId: board.ownerId,
@@ -151,6 +161,14 @@ export async function takeScheduleNotice(db: TaskDatabase, actor: Actor, input: 
     .where(and(eq(queue.endpoint, endpoint), eq(queue.taskId, pending)))
     .returning({ taskId: queue.taskId });
   if (!taken) return { taskId: null };
-  const [row] = await db.select({ assignedToOwner: task.assignedToOwner }).from(task).where(eq(task.id, taken.taskId));
+  const [row] = await db
+    .select({ assignedToOwner: task.assignedToOwner, scheduleId: task.scheduleId })
+    .from(task)
+    .where(eq(task.id, taken.taskId));
+  if (row && row.scheduleId === null) {
+    return row.assignedToOwner
+      ? { taskId: taken.taskId, assignedToOwner: true as const, oneOff: true as const }
+      : { taskId: taken.taskId, oneOff: true as const };
+  }
   return row?.assignedToOwner ? { taskId: taken.taskId, assignedToOwner: true as const } : taken;
 }

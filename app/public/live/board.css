@@ -1115,9 +1115,39 @@ dialog:not(.hayate-ask) {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 12px;
 }
-.request-composer .plan-inputs :is(input, select) {
+.plan-start-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.plan-start-inputs > label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.plan-start-inputs .request-plan-caption {
+  display: block;
+  margin-bottom: 7px;
+}
+.plan-start-inputs .request-plan-caption small {
+  display: inline-block;
+}
+.request-composer .plan-inputs :is(input, select),
+.request-composer .plan-start-inputs :is(input, select) {
   min-width: 0;
   height: 46px;
+}
+.request-composer .plan-start-inputs input {
+  margin-top: auto;
+  box-sizing: border-box;
+}
+@media (max-width: 360px) {
+  .request-composer .plan-start-inputs {
+    gap: 8px;
+  }
+  .request-composer .plan-start-inputs :is(input[type=date], input[type=time]) {
+    padding-inline: 8px;
+  }
 }
 .request-composer summary {
   cursor: pointer;
@@ -1261,6 +1291,10 @@ dialog:not(.hayate-ask) {
   border-radius: 5px;
   padding: 1px 6px;
   white-space: nowrap;
+}
+.plan-label.start-at {
+  background: #e6f0ff;
+  color: #1452af;
 }
 .plan-label.high {
   background: #fff4ce;
@@ -3173,13 +3207,14 @@ body[data-authenticated][data-plan="apex"] {
   background:var(--header-shortcut-tint,#edf4ff); border-color:var(--accent,#356ee7);
 }
 .request-edit .plan-inputs { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); }
-.request-edit .plan-inputs > label { display:flex; min-width:0; flex-direction:column; }
-.request-edit .plan-inputs .request-plan-caption { display:block; margin-bottom:7px; }
-.request-edit .plan-inputs :is(input,select) { margin-top:auto; box-sizing:border-box; }
+.request-edit .plan-start-inputs { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); }
+.request-edit :is(.plan-inputs, .plan-start-inputs) > label { display:flex; min-width:0; flex-direction:column; }
+.request-edit :is(.plan-inputs, .plan-start-inputs) .request-plan-caption { display:block; margin-bottom:7px; }
+.request-edit :is(.plan-inputs, .plan-start-inputs) :is(input,select) { margin-top:auto; box-sizing:border-box; }
 .request-edit .plan-inputs .taka-select { margin-top:auto; }
 @media (max-width:360px) {
-  .request-edit .plan-inputs { gap:8px; }
-  .request-edit .plan-inputs input[type=date] { padding-inline:8px; }
+  .request-edit :is(.plan-inputs, .plan-start-inputs) { gap:8px; }
+  .request-edit :is(.plan-inputs, .plan-start-inputs) :is(input[type=date], input[type=time]) { padding-inline:8px; }
 }
 
 /* Keep the disclosure separate from the title link and the body links. */
