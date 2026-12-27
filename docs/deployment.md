@@ -65,7 +65,7 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 
 - GitHub の `dev` Environment の Secret `TAKA_USER_WHITELISTS` に許可するメールアドレスをカンマ区切りで設定する。未設定や不正な形式では反映を止める。値はリポジトリやログに書かず、Pulumi の secret として管理する。
 - `dev` の `CLOUDFLARE_API_TOKEN` にはアカウントの **Access: Apps and Policies → Edit** を付与し、対象アカウントで Cloudflare Zero Trust とログイン方法（One-time PIN など）を有効にしておく。
-- ホスト全体を対象とする 1 件の Self-Hosted アプリを作成し、日常利用するアプリ本体・認証・API・MCP・PWA 用資産（`/app`、`/_admin`、`/account`、`/consent`、`/login`、`/register`、`/oauth/*`、`/api/*`、`/mcp`、`/.well-known/oauth-*`、およびボード・管理画面・PWA 用の静的資産）だけを Public Path Override（`behavior: "public"`）でバイパスする。これによりアプリ利用、MCP 接続、および Stripe Webhook（`POST /api/billing/webhook`、`Stripe-Signature` の HMAC 署名検証）に追加の Cloudflare Access 認証は不要となる。
+- ホスト全体を対象とする 1 件の Self-Hosted アプリを作成し、日常利用するアプリ本体・認証・API・MCP・PWA 用資産（`/app`、`/_admin`、`/account`、`/consent`、`/login`、`/register`、`/invite/*`、`/oauth/*`、`/api/*`、`/mcp`、`/.well-known/oauth-*`、およびボード・管理画面・PWA 用の静的資産）だけを Public Path Override（`behavior: "public"`）でバイパスする。これによりアプリ利用、MCP 接続、および Stripe Webhook（`POST /api/billing/webhook`、`Stripe-Signature` の HMAC 署名検証）に追加の Cloudflare Access 認証は不要となる。
 - Access のポリシーとアプリケーションは Worker 反映より先に適用する。検索エンジン対策の多層防御として、`dev` のすべての Worker 応答には `X-Robots-Tag: noindex, nofollow` を付与する。`dev`・`prd` とも静的ファイル配信には `runWorkerFirst: false` を使う。
 
 ## Stripe 課金リソース（Pulumi 管理）
@@ -193,7 +193,7 @@ bash infra/ci/test-age.sh
 - `deploy` と `deploy_prd` は手動実行と同じ環境別の排他制御を使う。各環境で実行中の1件は中断せず、待機中は最後にキューに入った1件だけを残す。反映直前に `dev` はブランチ先頭、`prd` は最新 SemVer タグが変わっていれば **Deployment superseded** としてスキップする。
 - 初回構築や手動の差分確認は GitHub Actions の **CI and Cloudflare** → **Run workflow** で対象ブランチまたは `v*` タグと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
 - 置換・削除や予期しない公開先がないか確認し、`dev` は同じブランチ、`prd` は検証済みの `v*` タグで `up` を実行する。検証成功と最新性を確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
-- `prd` では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。`dev` では公開ページ（`/`、`/terms`、`/privacy`、`/tokushoho`、`/sitemap.xml`、`/.well-known/openai-apps-challenge`、`/demo`、`/demo.mp4`）が Cloudflare Access のログイン画面へ `302` リダイレクトすることを確認し、`/login`・`/brand/icon.svg`・`/taka.webmanifest` の 200、未認証の `/api/tasks` の 401、およびすべての Worker 応答の `X-Robots-Tag: noindex, nofollow` を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認し、実行番号とコミット先頭16桁（タグ配信時は `version` の SemVer タグも含む）を `/api/release` と照合する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
+- `prd` では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。`dev` では公開ページ（`/`、`/terms`、`/privacy`、`/tokushoho`、`/sitemap.xml`、`/.well-known/openai-apps-challenge`、`/demo`、`/demo.mp4`）が Cloudflare Access のログイン画面へ `302` リダイレクトすることを確認し、`/login`・架空のトークンを使った `/invite/[token]`・`/brand/icon.svg`・`/taka.webmanifest` の 200、未認証の `/api/tasks` の 401、およびすべての Worker 応答の `X-Robots-Tag: noindex, nofollow` を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認し、実行番号とコミット先頭16桁（タグ配信時は `version` の SemVer タグも含む）を `/api/release` と照合する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 
 ### 開いたままのボードで反映を検知する

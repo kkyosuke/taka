@@ -93,6 +93,8 @@ const checks = [
         ["/tokushoho", 302, accessProtected],
         ["/sitemap.xml", 302, accessProtected],
         ["/.well-known/openai-apps-challenge", 302, accessProtected],
+        // A synthetic token reaches the signed-out invite form without issuing an invite.
+        ["/invite/inv_" + "a".repeat(43), 200, devNoindex],
       ]
     : []),
   ["/login", 200, dev && devNoindex],

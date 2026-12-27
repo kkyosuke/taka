@@ -216,6 +216,8 @@ test("dev の Cloudflare Access public path override は上限25件以内で、�
     "/sitemap.xml",
     "/ogp.png",
     "/.well-known/openai-apps-challenge",
+    "/invite",
+    "/invite-preview/example",
     "/unknown-page",
   ]) {
     assert.equal(isBypassed(protectedPath), false, `Must stay protected: ${protectedPath}`);
@@ -233,6 +235,8 @@ test("dev の Cloudflare Access public path override は上限25件以内で、�
     "/consent",
     "/login",
     "/register",
+    "/invite/inv_" + "a".repeat(43),
+    "/invite/lnk_" + "b".repeat(43),
     "/oauth/authorize",
     "/oauth/consent",
     "/oauth/register",
