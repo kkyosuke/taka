@@ -167,10 +167,13 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     access,
     accountId,
     databaseName: "taka-" + stage,
-    // SHA-256 of the single lowercased dev address. Never publish the address.
+    // SHA-256 of each lowercased dev address. Never publish plaintext addresses.
     signupPolicy:
       stage === "dev"
-        ? "534079879518eaeb1d5d4b8e61812788d8ca22caf393b990fe5e1843c41057e4"
+        ? [
+            "534079879518eaeb1d5d4b8e61812788d8ca22caf393b990fe5e1843c41057e4",
+            "cf9e4d72419828b8e5de57a33cfcce97755b1d4e1023c93df4260c8c50e0a6ac",
+          ].join(",")
         : "open",
     workerSuffix: stage === "dev" ? "-dev" : "",
     hostname,

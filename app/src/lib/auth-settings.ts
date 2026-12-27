@@ -45,11 +45,12 @@ export function authSettings(
   }
   // Missing or malformed Worker bindings must never open registration.
   function canRegister(email: string) {
-    return (
-      signupPolicy === "open" ||
-      createHash("sha256").update(email.toLowerCase()).digest("hex") ===
-        signupPolicy
-    );
+    if (signupPolicy === "open") return true;
+    if (!signupPolicy) return false;
+    const hashes = signupPolicy.split(",");
+    if (!hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash))) return false;
+    const digest = createHash("sha256").update(email.toLowerCase()).digest("hex");
+    return hashes.includes(digest);
   }
   function restricted() {
     return new APIError("FORBIDDEN", {

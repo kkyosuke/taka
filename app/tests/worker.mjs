@@ -326,10 +326,12 @@ export default {
   return { origin, secret, check, db, post, received, pushes, vapid, bucket: await mf.getR2Bucket("ATTACHMENTS") };
 }
 
-test("dev は IP 制限なしで本番同様に動作しつつ、noindex・指定1件の新規登録制限・既存ユーザーログインを維持する", async (t) => {
+test("dev は IP 制限なしで本番同様に動作しつつ、noindex・指定アドレスの新規登録制限・既存ユーザーログインを維持する", async (t) => {
   const email = "owner@example.org";
   const other = "owner+other@example.org";
-  const policy = createHash("sha256").update(email).digest("hex");
+  const policy = ["first@example.org", email]
+    .map((address) => createHash("sha256").update(address).digest("hex"))
+    .join(",");
   const { origin, db, post, received, check } = await worker(t, policy, "dev", undefined, true);
   const anyIp = {
     headers: {

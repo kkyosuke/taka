@@ -7,6 +7,10 @@ export default {
     "validation": "src/server/tasks/validation.ts",
   },
   cases: [
+    ["authSettings", "hashes.includes(digest)", "hashes[0] === digest"],
+    ["authSettings", "hashes.every(", "hashes.some("],
+    ["authSettings", "if (!signupPolicy) return false;", "if (!signupPolicy) return true;"],
+    ["authSettings", "!canRegister(email) &&", "false &&"],
     ["validation", "if (!/^\\d+$/.test(length)) rejectBad();", "if (false) rejectBad();"],
     ["validation", "if (Number(length) > maxBytes) rejectTooLarge();", "if (false) rejectTooLarge();"],
     ["validation", "if (total > maxBytes) {", "if (false) {"],
