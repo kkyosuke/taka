@@ -50,6 +50,7 @@ jobs:
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       specs: ${{ steps.scope.outputs.specs }}
+      worker: ${{ steps.scope.outputs.worker }}
       app_mutations: ${{ steps.scope.outputs.app_mutations }}
       mcp_mutations: ${{ steps.scope.outputs.mcp_mutations }}
       infra_mutations: ${{ steps.scope.outputs.infra_mutations }}
@@ -112,9 +113,9 @@ jobs:
       - if: needs.plan.outputs.scope != 'full'
         run: bun run test:e2e --grep @api
       - run: bun run build
-      - if: needs.plan.outputs.scope == 'full'
+      - if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.worker == 'true'
         run: cd app && ../node_modules/.bin/wrangler d1 migrations apply DB --local
-      - if: needs.plan.outputs.scope == 'full'
+      - if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.worker == 'true'
         run: bun run --cwd app build:worker && bun run --cwd app test:worker
       - if: needs.plan.outputs.scope == 'full'
         run: bash infra/install-cli.sh
@@ -275,6 +276,7 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           SCOPE: ${{ needs.plan.outputs.scope }}
           SPECS: ${{ needs.plan.outputs.specs }}
+          WORKER: ${{ needs.plan.outputs.worker }}
           APP_MUTATIONS: ${{ needs.plan.outputs.app_mutations }}
           MCP_MUTATIONS: ${{ needs.plan.outputs.mcp_mutations }}
           INFRA_MUTATIONS: ${{ needs.plan.outputs.infra_mutations }}
@@ -283,7 +285,7 @@ jobs:
           E2E: ${{ needs.e2e.result }}
           E2E_PR: ${{ needs.e2e_pr.result }}
         run: |
-          echo "plan=$PLAN scope=$SCOPE checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR"
+          echo "plan=$PLAN scope=$SCOPE worker=$WORKER checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR"
           [[ "$PLAN" == success ]]
           [[ "$GITHUB_EVENT_NAME" == pull_request || "$SCOPE" == full ]]
           expected_mutations=skipped
@@ -292,7 +294,7 @@ jobs:
           fi
           case "$SCOPE" in
             full)     expected="success success success skipped" ;;
-            docs)     [[ -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped" ;;
+            docs)     [[ "$WORKER" != true && -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped" ;;
             pr-fast)  expected="success $expected_mutations skipped skipped" ;;
             pr-specs) [[ -n "$SPECS" ]]; expected="success $expected_mutations skipped success" ;;
             *) exit 1 ;;

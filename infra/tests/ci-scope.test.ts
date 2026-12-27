@@ -4,11 +4,17 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadAppMutationIndex, planFor, verificationPlan } from "../ci-scope.ts";
+import {
+  loadAppMutationIndex,
+  needsWorkerCheck,
+  planFor,
+  relatedSpecsFor,
+  verificationPlan,
+} from "../ci-scope.ts";
 
 const noMutations = { appSuites: [], mcp: false, infra: false };
 
-test("PR の差分は説明資料のみスキップし、通常変更は簡易チェック・変更済み spec・差分ミューテーションに絞る", () => {
+test("PR の差分は説明資料のみスキップし、通常変更は簡易チェック・影響範囲の Worker/E2E・差分ミューテーションに絞る", () => {
   const docs = ["README.md", "app/AGENTS.md", "docs/requirements.md", ".github/pull_request_template.md"];
   const specA = "app/tests/header-help.spec.ts";
   const specB = "app/tests/legal.spec.ts";
@@ -19,57 +25,145 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     ["app/tests/db/tasks.test.ts", ["tasks"]],
     ["app/tests/mutations/billing.mjs", ["billing"]],
   ]);
+  const existingSpecs = new Set([
+    specA,
+    specB,
+    "app/tests/billing.spec.ts",
+    "app/tests/gyro-parallax.spec.ts",
+    "app/tests/loading-cls.spec.ts",
+    "app/tests/web-ui-parity.spec.ts",
+    "app/tests/detail-layout.spec.ts",
+    "app/tests/mobile-board-overscroll.spec.ts",
+    "app/tests/hayate-orb.spec.ts",
+    "app/tests/mobile-touch.spec.ts",
+    "app/tests/hayate-live-parity.spec.ts",
+    "app/tests/site.spec.ts",
+    "app/tests/admin.spec.ts",
+  ]);
+  const exists = (path: string) => existingSpecs.has(path);
 
-  assert.deepEqual(planFor(docs, { appMutationIndex: index }), {
+  assert.deepEqual(planFor(docs, { exists, appMutationIndex: index }), {
     scope: "docs",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
-  assert.deepEqual(planFor([...docs, specB, specA, specB], { appMutationIndex: index }), {
+  assert.deepEqual(planFor([...docs, specB, specA, specB], { exists, appMutationIndex: index }), {
     scope: "pr-specs",
     specs: ["tests/header-help.spec.ts", "tests/legal.spec.ts"],
+    worker: false,
     mutations: noMutations,
   });
-  assert.deepEqual(planFor(["app/src/app/app/route.ts", specA], { appMutationIndex: index }), {
+  assert.deepEqual(planFor(["app/src/app/app/route.ts", specA], { exists, appMutationIndex: index }), {
     scope: "pr-specs",
     specs: ["tests/header-help.spec.ts"],
+    worker: true,
     mutations: noMutations,
   });
   assert.deepEqual(
     planFor([specA, specB], (path) => path === specA),
-    { scope: "pr-specs", specs: ["tests/header-help.spec.ts"], mutations: noMutations },
+    { scope: "pr-specs", specs: ["tests/header-help.spec.ts"], worker: false, mutations: noMutations },
   );
   assert.deepEqual(
     planFor([specA], () => false),
-    { scope: "pr-fast", specs: [], mutations: noMutations },
+    { scope: "pr-fast", specs: [], worker: false, mutations: noMutations },
   );
-  assert.deepEqual(planFor([]), { scope: "full", specs: [], mutations: noMutations });
+  assert.deepEqual(planFor([]), { scope: "full", specs: [], worker: false, mutations: noMutations });
 
-  // Diff-targeted mutation selection: app suites, mcp, infra, and extra infra-guarded files.
+  // Billing server change triggers Worker test, billing E2E, and matched app mutation suites.
   assert.deepEqual(
-    planFor(["app/src/server/billing/service.ts", "docs/mockups/filters.css"], { appMutationIndex: index }),
+    planFor(["app/src/server/billing/service.ts", "docs/mockups/filters.css"], { exists, appMutationIndex: index }),
     {
-      scope: "pr-fast",
-      specs: [],
+      scope: "pr-specs",
+      specs: ["tests/billing.spec.ts"],
+      worker: true,
       mutations: { appSuites: ["billing", "loading-ui", "plan"], mcp: false, infra: false },
     },
   );
-  assert.deepEqual(planFor(["mcp/src/server.ts"], { appMutationIndex: index }), {
+  // Direct stem match: gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts.
+  assert.deepEqual(planFor(["app/public/live/gyro-parallax.js"], { exists }), {
+    scope: "pr-specs",
+    specs: ["tests/gyro-parallax.spec.ts"],
+    worker: false,
+    mutations: noMutations,
+  });
+  // Shared board asset change triggers Worker test + core CLS/UI parity E2E specs.
+  assert.deepEqual(planFor(["app/scripts/assets.mjs"], { exists }), {
+    scope: "pr-specs",
+    specs: ["tests/detail-layout.spec.ts", "tests/loading-cls.spec.ts", "tests/web-ui-parity.spec.ts"],
+    worker: true,
+    mutations: noMutations,
+  });
+  // Mobile deck change triggers overscroll/orb/touch specs without requiring Worker rebuild.
+  assert.deepEqual(planFor(["docs/mockups/deck.js"], { exists }), {
+    scope: "pr-specs",
+    specs: ["tests/hayate-orb.spec.ts", "tests/mobile-board-overscroll.spec.ts", "tests/mobile-touch.spec.ts"],
+    worker: false,
+    mutations: noMutations,
+  });
+  // Hayate, site, and admin impact rules.
+  assert.deepEqual(relatedSpecsFor(["app/public/live/hayate.js"], exists), [
+    "tests/hayate-live-parity.spec.ts",
+    "tests/header-help.spec.ts",
+  ]);
+  assert.deepEqual(relatedSpecsFor(["docs/site/index.html"], exists), ["tests/site.spec.ts"]);
+  assert.deepEqual(relatedSpecsFor(["docs/admin/main.js"], exists), ["tests/admin.spec.ts"]);
+  // Missing specs are silently omitted even when rules match.
+  assert.deepEqual(relatedSpecsFor(["app/public/live/gyro-parallax.js", "docs/mockups/deck.js"], () => false), []);
+
+  // Worker impact detection: exact worker files vs prefixes vs unrelated UI/infra/mcp files.
+  for (const workerFile of [
+    "app/tests/worker.mjs",
+    "app/worker.js",
+    "app/wrangler.json",
+    "app/open-next.config.ts",
+    "app/next.config.ts",
+    "app/assets.headers",
+    "app/public/push-sw.js",
+    "app/src/server/tasks/service.ts",
+    "app/src/lib/auth-settings.ts",
+    "app/src/app/api/billing/sync/route.ts",
+    "app/drizzle/0001.sql",
+    "app/scripts/assets.mjs",
+    "assets/brand/icon.svg",
+    "cron/src/index.ts",
+  ]) {
+    assert.equal(needsWorkerCheck([workerFile]), true, workerFile);
+  }
+  for (const nonWorkerFile of [
+    unit,
+    "infra/config.ts",
+    "mcp/src/server.ts",
+    "docs/mockups/app.css",
+    "app/public/live/gyro-parallax.js",
+    "app/src/app/account/plan-panel.tsx",
+  ]) {
+    assert.equal(needsWorkerCheck([nonWorkerFile]), false, nonWorkerFile);
+  }
+
+  assert.deepEqual(planFor(["mcp/src/server.ts"], { exists, appMutationIndex: index }), {
     scope: "pr-fast",
     specs: [],
+    worker: false,
     mutations: { appSuites: [], mcp: true, infra: false },
   });
-  for (const infraTrigger of ["infra/config.ts", ".github/workflows/ci.yml", "app/scripts/deployment-release.mjs"]) {
+  for (const infraTrigger of ["infra/config.ts", ".github/workflows/ci.yml"]) {
     assert.deepEqual(
-      planFor([infraTrigger], { appMutationIndex: index }),
-      { scope: "pr-fast", specs: [], mutations: { appSuites: [], mcp: false, infra: true } },
+      planFor([infraTrigger], { exists, appMutationIndex: index }),
+      { scope: "pr-fast", specs: [], worker: false, mutations: { appSuites: [], mcp: false, infra: true } },
       infraTrigger,
     );
   }
+  assert.deepEqual(planFor(["app/scripts/deployment-release.mjs"], { exists, appMutationIndex: index }), {
+    scope: "pr-specs",
+    specs: ["tests/detail-layout.spec.ts", "tests/loading-cls.spec.ts", "tests/web-ui-parity.spec.ts"],
+    worker: true,
+    mutations: { appSuites: [], mcp: false, infra: true },
+  });
   for (const runner of ["app/tests/planning-mutations.mjs", "app/tests/planning-mutations-loader.mjs"]) {
     assert.deepEqual(
-      planFor([runner], { appMutationIndex: index }),
-      { scope: "full", specs: [], mutations: noMutations },
+      planFor([runner], { exists, appMutationIndex: index }),
+      { scope: "full", specs: [], worker: false, mutations: noMutations },
       runner,
     );
   }
@@ -78,13 +172,13 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     unit, "infra/config.ts", "cron/src/index.ts", "mcp/tests/server.test.ts",
     "app/src/lib/auth-settings.ts", "app/drizzle/0001.sql", "mcp/src/server.ts",
     "app/playwright.config.ts", "app/tests/task-client.ts", "infra/ci-scope.ts",
-    "docs/site/index.html", "docs/mockups/filters.css", "docs/admin/main.js",
-    "docs/mockups/README.md", ".github/workflows/ci.yml", "bun.lock", "unknown",
-    "docs/one.md\ndocs/two.md",
+    "docs/mockups/filters.css", "docs/mockups/README.md",
+    ".github/workflows/ci.yml", "bun.lock", "unknown", "docs/one.md\ndocs/two.md",
   ]) {
-    const plan = planFor([...docs, path]);
+    const plan = planFor([...docs, path], { exists });
     assert.equal(plan.scope, "pr-fast", path);
     assert.deepEqual(plan.specs, [], path);
+    assert.equal(plan.worker, needsWorkerCheck([path]), path);
     assert.deepEqual(
       plan.mutations,
       {
@@ -147,7 +241,7 @@ test("loadAppMutationIndex は app/tests/mutations/*.mjs から対象ファイ�
   }
 });
 
-test("PR の親との差分を読む。削除済み spec の除外・改名元・比較失敗・差分ミューテーション・push と手動実行を守る", (t) => {
+test("PR の親との差分を読む。削除済み spec の除外・改名元・比較失敗・影響 Worker/E2E・差分ミューテーション・push と手動実行を守る", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "taka-ci-scope-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -158,12 +252,16 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   };
   git("init", "-q");
   mkdirSync(join(cwd, "app/tests/mutations"), { recursive: true });
-  mkdirSync(join(cwd, "app/src"), { recursive: true });
+  mkdirSync(join(cwd, "app/src/server/billing"), { recursive: true });
+  mkdirSync(join(cwd, "app/public/live"), { recursive: true });
   writeFileSync(join(cwd, "source.ts"), "export const n = 1;\n");
-  writeFileSync(join(cwd, "app/src/target.ts"), "export const ok = true;\n");
+  writeFileSync(join(cwd, "app/src/server/billing/service.ts"), "export const ok = true;\n");
+  writeFileSync(join(cwd, "app/public/live/gyro-parallax.js"), "export const g = 1;\n");
+  writeFileSync(join(cwd, "app/tests/gyro-parallax.spec.ts"), "export {};\n");
+  writeFileSync(join(cwd, "app/tests/billing.spec.ts"), "export {};\n");
   writeFileSync(
     join(cwd, "app/tests/mutations/target-suite.mjs"),
-    `export default { files: { target: "src/target.ts" }, cases: [["target", "true", "false"]] };\n`,
+    `export default { files: { target: "src/server/billing/service.ts" }, cases: [["target", "true", "false"]] };\n`,
   );
   writeFileSync(join(cwd, "app/tests/removed.spec.ts"), "export {};\n");
   const base = commit();
@@ -173,22 +271,26 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   assert.deepEqual(verificationPlan("pull_request", base, cwd), {
     scope: "docs",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   for (const event of ["push", "workflow_dispatch"])
     assert.deepEqual(verificationPlan(event, base, cwd), {
       scope: "full",
       specs: [],
+      worker: false,
       mutations: noMutations,
     });
   assert.deepEqual(verificationPlan("pull_request", "", cwd), {
     scope: "full",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   assert.deepEqual(verificationPlan("pull_request", base, join(cwd, "missing")), {
     scope: "full",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   writeFileSync(join(cwd, "docs/extra.md"), "more\n");
@@ -196,11 +298,13 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   assert.deepEqual(verificationPlan("pull_request", next, cwd), {
     scope: "docs",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   assert.deepEqual(verificationPlan("pull_request", base, cwd), {
     scope: "full",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   git("mv", "source.ts", "docs/source.md");
@@ -208,6 +312,7 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   assert.deepEqual(verificationPlan("pull_request", docs, cwd), {
     scope: "pr-fast",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
   writeFileSync(join(cwd, "app/tests/added.spec.ts"), "export {};\n");
@@ -216,22 +321,34 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
   assert.deepEqual(verificationPlan("pull_request", renamed, cwd), {
     scope: "pr-specs",
     specs: ["tests/added.spec.ts"],
+    worker: false,
     mutations: noMutations,
   });
-  // Touching a file targeted by a mutation suite selects that suite automatically.
-  writeFileSync(join(cwd, "app/src/target.ts"), "export const ok = 1 === 1;\n");
-  const targetCommit = commit();
+  // Touching billing server file triggers Worker check, billing.spec.ts, and target-suite mutation.
+  writeFileSync(join(cwd, "app/src/server/billing/service.ts"), "export const ok = 1 === 1;\n");
+  const billingCommit = commit();
   assert.deepEqual(verificationPlan("pull_request", specCommit, cwd), {
-    scope: "pr-fast",
-    specs: [],
+    scope: "pr-specs",
+    specs: ["tests/billing.spec.ts"],
+    worker: true,
     mutations: { appSuites: ["target-suite"], mcp: false, infra: false },
+  });
+  // Touching gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts without Worker rebuild.
+  writeFileSync(join(cwd, "app/public/live/gyro-parallax.js"), "export const g = 2;\n");
+  const gyroCommit = commit();
+  assert.deepEqual(verificationPlan("pull_request", billingCommit, cwd), {
+    scope: "pr-specs",
+    specs: ["tests/gyro-parallax.spec.ts"],
+    worker: false,
+    mutations: noMutations,
   });
   // Broken mutation file fails closed to scope: "full".
   writeFileSync(join(cwd, "app/tests/mutations/broken.mjs"), "not valid export;\n");
   commit();
-  assert.deepEqual(verificationPlan("pull_request", targetCommit, cwd), {
+  assert.deepEqual(verificationPlan("pull_request", gyroCommit, cwd), {
     scope: "full",
     specs: [],
+    worker: false,
     mutations: noMutations,
   });
 });
