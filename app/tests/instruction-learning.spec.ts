@@ -73,12 +73,25 @@ for (const width of [390, 1280]) {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await capture(page, "instruction-learning-free-" + width);
 
-    // 2) プラン画面で Premium の特典表記を確認して Premium へ変更
+    // 2) 各プランの自動学習の対応状況を確認して Premium へ変更
     await panel.locator("[data-learning-upsell] a").click();
     await expect(page).toHaveURL(/#plan$/);
     await page.getByRole("button", { name: "プランを選択" }).click();
     const planDialog = page.locator("dialog.plan-dialog[open]");
-    await expect(planDialog).toContainText("修正依頼からのAIへの指示 自動学習");
+    // Premium の値には比較元の読み上げ用テキストが付く。「非対応」とは区別する。
+    const supported = /(?:^|\s)対応$/;
+    for (const [plan, status] of Object.entries({
+      free: /^対象外$/,
+      pro: /^対象外$/,
+      premium: supported,
+      apex: supported,
+    })) {
+      const option = planDialog.locator(`.plan-option:has(input[value="${plan}"])`);
+      const learning = option.getByRole("listitem").filter({
+        has: page.getByText("修正依頼からの自動学習", { exact: true }),
+      });
+      await expect(learning.getByText(status)).toBeVisible();
+    }
     await planDialog.locator('input[value="premium"]').check();
     await planDialog.getByRole("button", { name: "プランを変更" }).click();
     await expect(planDialog).toHaveCount(0);
