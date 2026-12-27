@@ -71,6 +71,9 @@ const moduleCases = [
     ['workerImpactPrefixes.some((prefix) => path.startsWith(prefix))', 'false'],
     ['if (assetMatch) {\n      addIfExists(`tests/${assetMatch[1]}.spec.ts`);\n    }', 'if (false) {}'],
     ['if (rule.match(path)) {\n        for (const spec of rule.specs) addIfExists(spec);\n      }', 'if (false) {}'],
+    ['safeRefPattern.test(context.refName)', 'true'],
+    ['plan.scope !== "full" && (plan.specs.length > 0 || mutationParts.length > 0)', 'false'],
+    ['if (process.env.GITHUB_STEP_SUMMARY) {', 'if (false) {'],
   ]],
   ["config", [
     ['"taka-intake-" + stage', '"taka-intake-dev"'],
@@ -206,6 +209,7 @@ const guardCases = [
   ["release-tag", "releasableRunIds.has(String(run.id))", "true"],
   ["release-tag", "artifact?.expired !== false", "false"],
   ["release-tag", "attempt > run.run_attempt", "false"],
+  ["release-tag", 'const shortSha = validSha(sha) ? `\\`${sha.slice(0, 7)}\\`` : "—";', 'const shortSha = "—";'],
   ["e2e-report", "basename(spec.file)", "spec.file"],
   ["e2e-failure.sh", "if [[ ! -d app/test-results ]]; then", "if false; then"],
 ];

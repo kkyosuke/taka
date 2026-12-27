@@ -145,6 +145,20 @@ function ghApi(path, { paginate = false } = {}) {
   return paginate ? parsed.flat() : parsed;
 }
 
+export function formatReleaseTagSummary(verified, sha = "") {
+  const shortSha = validSha(sha) ? `\`${sha.slice(0, 7)}\`` : "—";
+  return [
+    `## 🏷️ 本番リリース照合　\`${verified.version}\``,
+    "",
+    "| 項目 | 内容 |",
+    "| --- | --- |",
+    `| バージョン | \`${verified.version}\` |`,
+    `| 対象コミット | ${shortSha}（\`main\` / \`releasable\` 確認済み） |`,
+    `| 参照ビルド | \`#${verified.runNumber}\`（検証済み成果物を復元） |`,
+    "",
+  ].join("\n");
+}
+
 if (import.meta.main) {
   const checkLatestOnly = process.argv.includes("--check-latest");
   try {
@@ -168,6 +182,12 @@ if (import.meta.main) {
         process.env.GITHUB_OUTPUT,
         `artifact=${verified.artifact}\nrun_id=${verified.runId}\nrun_number=${verified.runNumber}\nversion=${verified.version}\n`,
       );
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          formatReleaseTagSummary(verified, process.env.GITHUB_SHA ?? ""),
+        );
+      }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Release tag verification failed.";

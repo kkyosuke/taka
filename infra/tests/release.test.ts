@@ -97,7 +97,34 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
   assert.match(e2e_pr.steps.at(-3).run, /bun run test:e2e "\$\{specs\[@\]\}"/);
 });
 
-test("必須の verify は PR の簡易計画・差分変異だけを認め、main・失敗・中断を見逃さない", () => {
+test("Actions の左ラベルを役割別に統一しつつ、必須チェック verify と releasable のコンテキスト名を維持する", () => {
+  assert.equal(flow.jobs.verify.name, undefined);
+  assert.equal(flow.jobs.releasable.name, undefined);
+  const expectedNames: Record<string, string> = {
+    plan: "CI / Plan",
+    checks: "CI / Checks",
+    e2e_pr: "CI / E2E (PR)",
+    mutations: "CI / Mutations",
+    e2e: "CI / E2E",
+    gateway_check: "Probe / Gateway",
+    live_gateway_check: "Probe / Live",
+    release_head: "Deploy / Head",
+    deploy: "Deploy / ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'dev' }}",
+    release_tag: "Release / Tag",
+    deploy_prd: "Deploy / prd",
+    release_failure: "Release / Alert",
+  };
+  const nonRequiredJobs = Object.keys(flow.jobs).filter((id) => id !== "verify" && id !== "releasable");
+  assert.deepEqual(nonRequiredJobs.sort(), Object.keys(expectedNames).sort());
+  for (const [id, expectedName] of Object.entries(expectedNames)) {
+    assert.equal(flow.jobs[id].name, expectedName, id);
+    assert.match(expectedName, /^(?:CI|Deploy|Release|Probe) \/ .+$/);
+    // Matrix job name must not interpolate matrix.* directly (skipped PR runs would show empty placeholders).
+    assert.doesNotMatch(expectedName, /matrix\./);
+  }
+});
+
+test("必須の verify は PR の簡易計画・差分変異だけを認め、main・失敗・中断を見逃さず Summary を出力する", (t) => {
   const { verify } = flow.jobs;
   assert.deepEqual(verify.needs, ["plan", ...suites]);
   assert.equal(verify.if.trim().replace(/\s+/g, " "), `always() && ${runChecks}`);
@@ -129,8 +156,9 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     MCP_MUTATIONS: "false",
     INFRA_MUTATIONS: "false",
   };
-  function run(results: Record<string, string>, event = "pull_request") {
-    const env = { GITHUB_EVENT_NAME: event, ...results };
+  function run(results: Record<string, string>, event = "pull_request", summaryPath?: string) {
+    const env: Record<string, string> = { GITHUB_EVENT_NAME: event, ...results };
+    if (summaryPath) env.GITHUB_STEP_SUMMARY = summaryPath;
     return spawnSync("bash", ["-e", "-c", gate.run], { env }).status;
   }
   for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...base, SCOPE }), 1);
@@ -169,6 +197,43 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
       }
     }
   }
+
+  // Verify renders PASS and FAIL dashboards to GITHUB_STEP_SUMMARY (even on gate failure).
+  const dir = mkdtempSync(join(tmpdir(), "taka-verify-summary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summaryPath = join(dir, "summary.md");
+
+  writeFileSync(summaryPath, "");
+  assert.equal(run({ ...base, SCOPE: "full" }, "push", summaryPath), 0);
+  const passSummary = readFileSync(summaryPath, "utf8");
+  assert.match(passSummary, /## 🟢 検証ゲート　PASS/);
+  assert.match(passSummary, /\| `CI \/ E2E` \| ✅ 成功 \| 実行（8 分割） \|/);
+  assert.match(passSummary, /\| `CI \/ E2E \(PR\)` \| ⏭️ スキップ \| 対象外 \|/);
+
+  writeFileSync(summaryPath, "");
+  assert.equal(run({ ...base, SCOPE: "full", E2E: "failure", CHECKS: "cancelled" }, "push", summaryPath), 1);
+  const failSummary = readFileSync(summaryPath, "utf8");
+  assert.match(failSummary, /## 🔴 検証ゲート　FAIL/);
+  assert.match(failSummary, /scope: `full`/);
+  assert.match(failSummary, /\| `CI \/ Checks` \| 🚫 中断 \| 実行 \|/);
+  assert.match(failSummary, /\| `CI \/ E2E` \| ❌ 失敗 \| 実行（8 分割） \|/);
+
+  writeFileSync(summaryPath, "");
+  assert.equal(run({ ...base, SCOPE: "bad | injected" }, "pull_request", summaryPath), 1);
+  const badScopeSummary = readFileSync(summaryPath, "utf8");
+  assert.match(badScopeSummary, /scope: `unknown`/);
+  assert.doesNotMatch(badScopeSummary, /injected/);
+
+  // releasable writes a concise release-ready Summary card.
+  writeFileSync(summaryPath, "");
+  const releasableRun = spawnSync("bash", ["-e", "-c", flow.jobs.releasable.steps[0].run], {
+    env: { GITHUB_SHA: "a1b2c3d".padEnd(40, "0"), GITHUB_STEP_SUMMARY: summaryPath },
+    encoding: "utf8",
+  });
+  assert.equal(releasableRun.status, 0, releasableRun.stderr);
+  const releasableSummary = readFileSync(summaryPath, "utf8");
+  assert.match(releasableSummary, /## 🚀 リリース可能（`dev` 反映済み）/);
+  assert.match(releasableSummary, /`a1b2c3d`/);
 });
 
 test("検証済みの配布物だけを復元し、dev と prd は同じ検証済み成果物を再ビルドせず使う", (t) => {
@@ -527,7 +592,9 @@ exit "$RELEASE_STATUS"`,
   assert.equal(equal.deployed?.status, 0);
   assert.equal(equal.releaseOutput, "deployed=true\n");
   assert.equal(equal.trace, "up dev\n");
-  assert.equal(equal.summary, "");
+  assert.doesNotMatch(equal.summary, /Deployment superseded/);
+  assert.match(equal.summary, /## ☁️ Cloudflare 反映完了　`dev`/);
+  assert.match(equal.summary, /`aaaaaaa`/);
 
   for (const [action, stack] of [["up", "dev"], ["up", "prd"], ["preview", "prd"]]) {
     const skipped = run({ response: newer, action, stack });
@@ -565,10 +632,40 @@ exit "$RELEASE_STATUS"`,
   assert.equal(preview.deployed?.status, 0);
   assert.equal(preview.trace, "preview prd\n");
   assert.equal(preview.releaseOutput, "");
+  assert.match(preview.summary, /## 🔎 Cloudflare 差分プレビュー完了　`prd`/);
   const failure = run({ releaseStatus: 21 });
   assert.equal(failure.deployed?.status, 21);
   assert.equal(failure.trace, "up dev\n");
   assert.equal(failure.releaseOutput, "");
+  assert.equal(failure.summary, "");
+
+  // deploy_prd writes a concise release summary after release.sh succeeds.
+  const prdRelease = flow.jobs.deploy_prd.steps.at(-1);
+  for (const [action, expectedHeading] of [
+    ["up", /## 🏁 本番反映完了　`v1\.2\.3`/],
+    ["preview", /## 🔎 本番差分プレビュー完了　`v1\.2\.3`/],
+  ] as const) {
+    writeFileSync(summary, "");
+    writeFileSync(trace, "");
+    const proc = spawnSync("bash", ["-e", "-o", "pipefail", "-c", prdRelease.run], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: dir + ":" + process.env.PATH,
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_SHA: current,
+        ACTION: action,
+        TARGET: "prd",
+        TAKA_RELEASE_VERSION: "v1.2.3",
+        TRACE: trace,
+        RELEASE_STATUS: "0",
+      },
+    });
+    assert.equal(proc.status, 0, proc.stderr);
+    const prdSummary = readFileSync(summary, "utf8");
+    assert.match(prdSummary, expectedHeading);
+    assert.match(prdSummary, /`aaaaaaa`/);
+  }
 });
 
 test("preview は読み取りのみ。D1 の異常で公開を止め、再試行で移行後に公開する", (t) => {

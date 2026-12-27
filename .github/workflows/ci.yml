@@ -41,6 +41,7 @@ jobs:
   # Cancel only the matching job/shard on a newer main push. Re-runs and
   # manual runs stay isolated, and a deployment in progress must finish.
   plan:
+    name: CI / Plan
     if: github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || (inputs.action != 'gateway-check' && inputs.action != 'live-gateway-check'))
     concurrency:
       group: taka-plan-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
@@ -80,6 +81,7 @@ jobs:
         run: node infra/ci-scope.ts
 
   checks:
+    name: CI / Checks
     needs: plan
     if: needs.plan.outputs.scope != 'docs'
     outputs:
@@ -137,6 +139,7 @@ jobs:
           retention-days: 30
 
   e2e_pr:
+    name: CI / E2E (PR)
     needs: plan
     if: needs.plan.outputs.scope == 'pr-specs'
     concurrency:
@@ -185,6 +188,7 @@ jobs:
           retention-days: 3
 
   mutations:
+    name: CI / Mutations
     needs: plan
     if: >-
       needs.plan.outputs.scope == 'full' ||
@@ -221,6 +225,7 @@ jobs:
         run: bun run --cwd infra test:mutation
 
   e2e:
+    name: CI / E2E
     needs: plan
     if: needs.plan.outputs.scope == 'full'
     strategy:
@@ -260,6 +265,7 @@ jobs:
           retention-days: 3
 
   # Keep the required check visible even if a dependency failed or was skipped.
+  # Do not set `name:` here: branch protection requires exact check context `verify`.
   verify:
     needs: [plan, checks, mutations, e2e, e2e_pr]
     outputs:
@@ -286,22 +292,91 @@ jobs:
           E2E_PR: ${{ needs.e2e_pr.result }}
         run: |
           echo "plan=$PLAN scope=$SCOPE worker=$WORKER checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR"
-          [[ "$PLAN" == success ]]
-          [[ "$GITHUB_EVENT_NAME" == pull_request || "$SCOPE" == full ]]
           expected_mutations=skipped
           if [[ "$SCOPE" == full || -n "$APP_MUTATIONS" || "$MCP_MUTATIONS" == true || "$INFRA_MUTATIONS" == true ]]; then
             expected_mutations=success
           fi
+          gate_ok=1
+          exp_checks=skipped
+          exp_mutations=skipped
+          exp_e2e=skipped
+          exp_e2e_pr=skipped
+          safe_scope=unknown
+          if [[ "$PLAN" != success ]]; then
+            gate_ok=0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$SCOPE" != full ]]; then
+            gate_ok=0
+          fi
           case "$SCOPE" in
-            full)     expected="success success success skipped" ;;
-            docs)     [[ "$WORKER" != true && -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped" ;;
-            pr-fast)  expected="success $expected_mutations skipped skipped" ;;
-            pr-specs) [[ -n "$SPECS" ]]; expected="success $expected_mutations skipped success" ;;
-            *) exit 1 ;;
+            full)
+              safe_scope=full
+              exp_checks=success; exp_mutations=success; exp_e2e=success; exp_e2e_pr=skipped
+              ;;
+            docs)
+              safe_scope=docs
+              if [[ "$WORKER" == true || -n "$APP_MUTATIONS" || "$MCP_MUTATIONS" == true || "$INFRA_MUTATIONS" == true ]]; then
+                gate_ok=0
+              fi
+              ;;
+            pr-fast)
+              safe_scope=pr-fast
+              exp_checks=success; exp_mutations="$expected_mutations"
+              ;;
+            pr-specs)
+              safe_scope=pr-specs
+              if [[ -z "$SPECS" ]]; then
+                gate_ok=0
+              fi
+              exp_checks=success; exp_mutations="$expected_mutations"; exp_e2e_pr=success
+              ;;
+            *)
+              gate_ok=0
+              ;;
           esac
-          [[ "$CHECKS $MUTATIONS $E2E $E2E_PR" == "$expected" ]]
+          if [[ "$CHECKS $MUTATIONS $E2E $E2E_PR" != "$exp_checks $exp_mutations $exp_e2e $exp_e2e_pr" ]]; then
+            gate_ok=0
+          fi
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            badge() {
+              case "$1" in
+                success) echo "✅ 成功" ;;
+                skipped) echo "⏭️ スキップ" ;;
+                failure) echo "❌ 失敗" ;;
+                cancelled) echo "🚫 中断" ;;
+                *) echo "❔ 未実行" ;;
+              esac
+            }
+            plan_note() {
+              if [[ "$1" == success ]]; then
+                echo "$2"
+              else
+                echo "対象外"
+              fi
+            }
+            {
+              if (( gate_ok == 1 )); then
+                echo "## 🟢 検証ゲート　PASS"
+              else
+                echo "## 🔴 検証ゲート　FAIL"
+                echo ""
+                echo "> 計画された検証の一部が未達のため、ゲートで停止しました（scope: \`$safe_scope\`）。"
+              fi
+              echo ""
+              echo "| ジョブ | 状態 | 計画 |"
+              echo "| --- | --- | --- |"
+              echo "| \`CI / Plan\` | $(badge "$PLAN") | 必須 |"
+              echo "| \`CI / Checks\` | $(badge "$CHECKS") | $(plan_note "$exp_checks" "実行") |"
+              echo "| \`CI / Mutations\` | $(badge "$MUTATIONS") | $(plan_note "$exp_mutations" "実行") |"
+              echo "| \`CI / E2E\` | $(badge "$E2E") | $(plan_note "$exp_e2e" "実行（8 分割）") |"
+              echo "| \`CI / E2E (PR)\` | $(badge "$E2E_PR") | $(plan_note "$exp_e2e_pr" "実行（関連）") |"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          (( gate_ok == 1 ))
 
   gateway_check:
+    name: Probe / Gateway
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' &&
       ((inputs.target == 'dev' && github.ref_type == 'branch') ||
@@ -322,6 +397,7 @@ jobs:
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
 
   live_gateway_check:
+    name: Probe / Live
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.action == 'live-gateway-check' &&
       ((inputs.target == 'dev' && github.ref_type == 'branch') ||
@@ -342,6 +418,7 @@ jobs:
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
 
   release_head:
+    name: Deploy / Head
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
@@ -363,6 +440,7 @@ jobs:
         run: bash infra/check-release-head.sh
 
   deploy:
+    name: Deploy / ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'dev' }}
     needs: [verify, release_head]
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
@@ -411,6 +489,29 @@ jobs:
           if [[ "$ACTION" == up ]]; then
             printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
           fi
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            short_sha="—"
+            if [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              short_sha="\`${GITHUB_SHA:0:7}\`"
+            fi
+            if [[ "$ACTION" == up ]]; then
+              heading="## ☁️ Cloudflare 反映完了　\`$TARGET\`"
+              mode="\`up\`（D1 移行・Worker 反映・HTTPS 検査 完了）"
+            else
+              heading="## 🔎 Cloudflare 差分プレビュー完了　\`$TARGET\`"
+              mode="\`preview\`（読み取り専用）"
+            fi
+            {
+              echo "$heading"
+              echo ""
+              echo "| 項目 | 内容 |"
+              echo "| --- | --- |"
+              echo "| 対象環境 | \`$TARGET\` |"
+              echo "| 実行モード | $mode |"
+              echo "| コミット | $short_sha |"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
         env: &deploy-env
           ACTION: ${{ github.event_name == 'push' && 'up' || inputs.action }}
           CREATE_STACK: ${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}
@@ -435,6 +536,7 @@ jobs:
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
 
   # Required status check for v* tag ruleset: passes only after main full tests + dev deploy succeed.
+  # Do not set `name:` here: v* tag ruleset and release-tag.mjs require exact check context `releasable`.
   releasable:
     needs: [verify, deploy]
     if: >-
@@ -446,9 +548,27 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: フルテストと dev 反映の完了を記録
-        run: echo "Commit $GITHUB_SHA passed full verification and dev deployment."
+        run: |
+          echo "Commit $GITHUB_SHA passed full verification and dev deployment."
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            short_sha="—"
+            if [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              short_sha="\`${GITHUB_SHA:0:7}\`"
+            fi
+            {
+              echo "## 🚀 リリース可能（\`dev\` 反映済み）"
+              echo ""
+              echo "| 項目 | 内容 |"
+              echo "| --- | --- |"
+              echo "| 状態 | 🟢 フル検証・\`dev\` 反映・HTTPS 検査 完了 |"
+              echo "| コミット | $short_sha |"
+              echo "| 本番昇格 | このコミットに \`vX.Y.Z\` タグを作成すると \`prd\` へ反映できます |"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   release_tag:
+    name: Release / Tag
     if: >-
       (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
       (github.event_name == 'workflow_dispatch' && inputs.target == 'prd' &&
@@ -475,6 +595,7 @@ jobs:
         run: node infra/ci/release-tag.mjs
 
   deploy_prd:
+    name: Deploy / prd
     needs: release_tag
     if: needs.release_tag.result == 'success'
     permissions:
@@ -531,10 +652,35 @@ jobs:
         id: release
         if: steps.latest.outputs.current == 'true'
         shell: bash
-        run: bash infra/release.sh "$ACTION" "$TARGET"
+        run: |
+          bash infra/release.sh "$ACTION" "$TARGET"
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            short_sha="—"
+            if [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              short_sha="\`${GITHUB_SHA:0:7}\`"
+            fi
+            if [[ "$ACTION" == up ]]; then
+              heading="## 🏁 本番反映完了　\`${TAKA_RELEASE_VERSION:-prd}\`"
+              mode="\`up\`（D1 移行・Worker 反映・HTTPS 検査 完了）"
+            else
+              heading="## 🔎 本番差分プレビュー完了　\`${TAKA_RELEASE_VERSION:-prd}\`"
+              mode="\`preview\`（読み取り専用）"
+            fi
+            {
+              echo "$heading"
+              echo ""
+              echo "| 項目 | 内容 |"
+              echo "| --- | --- |"
+              echo "| バージョン | \`${TAKA_RELEASE_VERSION:-—}\` |"
+              echo "| 実行モード | $mode |"
+              echo "| コミット | $short_sha |"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
         env: *deploy-env
 
   release_failure:
+    name: Release / Alert
     needs: [plan, checks, mutations, e2e, e2e_pr, verify, release_head, deploy, releasable, release_tag, deploy_prd]
     if: >-
       failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
