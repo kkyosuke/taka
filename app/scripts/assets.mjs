@@ -424,6 +424,7 @@ const [
     "public/live/shake-gesture.js",
     "public/live/schedule-calendar.js",
     "public/live/viewport-zoom-lock.js",
+    "public/live/bulk-actions.js",
   ], minifyJs),
   // Keep the already-minified entry in its own script after the runtime.
   // Only the public demo can use the fixed URL across board releases.
@@ -558,6 +559,10 @@ const board = demo
   .replace(
     '<!-- live-request-action -->',
     '<button id="new-request" type="button" class="icon-button" aria-label="依頼する" title="依頼する" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>',
+  )
+  .replace(
+    '<dialog id="task-filter-sheet"',
+    '<button id="bulk-select-toggle" type="button" class="bulk-select-toggle" aria-pressed="false" aria-label="タスクを複数選択"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><path d="M14 17l2 2 4-4"/></svg><span class="bulk-toggle-label">選択</span></button>\n            <dialog id="task-filter-sheet"',
   )
   .replace(
     /<small class="demo">デモ<\/small\s*>/,

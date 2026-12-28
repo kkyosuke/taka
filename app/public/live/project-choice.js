@@ -134,6 +134,7 @@ function resolveChoiceKind(key, name, hasMemberRole = false) {
   if (key === "deps") return "deps";
   if (key === "intent" || (name && name.includes("目的"))) return "intent";
   if (key === "method") return "method";
+  if (key === "tagMode") return "tagMode";
   if (key === "kind") return "kind";
   return "default";
 }
@@ -218,6 +219,10 @@ function resolveBoardChoiceIcon(kind, value = "") {
       return CHOICE_ICON_PATHS.chat;
     case "method":
       return v === "email" ? CHOICE_ICON_PATHS.mail : CHOICE_ICON_PATHS.lock;
+    case "tagMode":
+      if (v === "add") return CHOICE_ICON_PATHS.plusCircle;
+      if (v === "remove") return CHOICE_ICON_PATHS.cancelCircle;
+      return CHOICE_ICON_PATHS.edit;
     case "kind":
       if (v === "メンテナンス") return CHOICE_ICON_PATHS.wrench;
       if (v === "新機能") return CHOICE_ICON_PATHS.sparkle;
