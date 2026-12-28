@@ -104,3 +104,49 @@ export const revisionImage = sqliteTable(
 export const retiredAttachment = sqliteTable("retired_attachment", {
   id: text("id").primaryKey(),
 });
+
+// Extended document attachments and artifacts (Markdown, CSV, plain text up to 512 KiB; PDF up to 5 MiB).
+export const taskDocument = sqliteTable(
+  "task_document",
+  {
+    id: text("id").primaryKey(),
+    boardId: text("board_id").notNull(),
+    taskId: text("task_id").notNull(),
+    shared: integer("shared", { mode: "boolean" }).notNull().default(false),
+    deleteOnly: integer("delete_only", { mode: "boolean" }).notNull().default(false),
+    submittedBy: text("submitted_by"),
+    submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
+    name: text("name").notNull(),
+    media: text("media", {
+      enum: ["text/markdown", "text/csv", "text/plain", "application/pdf"],
+    }).notNull(),
+    size: integer("size").notNull(),
+    objectKey: text("object_key").notNull(),
+    sha256: text("sha256").notNull(),
+  },
+  (d) => [
+    foreignKey({
+      columns: [d.boardId, d.taskId],
+      foreignColumns: [task.boardId, task.id],
+    }).onDelete("cascade"),
+    index("task_document_board_task_id_idx").on(d.boardId, d.taskId, d.id),
+    index("task_document_board_size_idx").on(d.boardId, d.size),
+    index("task_document_artifacts_idx")
+      .on(d.boardId, d.taskId, sql`${d.submittedAt} DESC`, sql`${d.id} DESC`)
+      .where(sql`${d.submittedBy} IS NOT NULL`),
+    uniqueIndex("task_document_object").on(d.objectKey),
+    check("task_document_name", sql`length(trim(${d.name})) BETWEEN 1 AND 160`),
+    check(
+      "task_document_media",
+      sql`${d.media} IN ('text/markdown', 'text/csv', 'text/plain', 'application/pdf')`,
+    ),
+    check(
+      "task_document_size",
+      sql`(${d.media} = 'application/pdf' AND ${d.size} BETWEEN 1 AND 5242880) OR (${d.media} <> 'application/pdf' AND ${d.size} BETWEEN 1 AND 524288)`,
+    ),
+    check(
+      "task_document_storage",
+      sql`${d.objectKey} GLOB 'attachments/?*' AND length(${d.sha256}) = 64`,
+    ),
+  ],
+);

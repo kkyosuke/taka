@@ -144,7 +144,7 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   if (evidence) await attachments.screenshot({ path: evidence + "/files-pc.png" });
   await file.setInputFiles({ name: "追加資料.html", mimeType: "text/html", buffer: Buffer.from("<p>架空の資料</p>") });
   await expect(hint).toBeVisible();
-  await expect(hint).toContainText("PNG・JPEG・静的 HTML · 最大 512 KiB");
+  await expect(hint).toContainText("PNG・JPEG・静的 HTML・Markdown・CSV・テキスト · 最大 512 KiB／PDF · 最大 5 MB");
   const confirm = attachments.getByRole("button", {name:deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する"});
   await expect(confirm).toBeVisible();
   await expect(confirm).toHaveAccessibleDescription(/最大 512 KiB/);

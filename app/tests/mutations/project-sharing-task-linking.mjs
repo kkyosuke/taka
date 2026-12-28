@@ -68,8 +68,8 @@ export default {
     ],
     [
       "service",
-      "          sql`(${storageLimitSql} IS NULL OR (SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${targetBoardId}) + ${totalAttachmentBytes} <= ${storageLimitSql})`,",
-      "          sql`1 = 1`,",
+      "      ? sql`(${storageLimitSql} IS NULL OR (${combinedTargetUsedSql}) + ${totalAttachmentBytes} <= ${storageLimitSql})`",
+      "      ? sql`1 = 1`",
     ],
     // Attachment restoration must recreate attachments on the target board
     [

@@ -25,7 +25,7 @@ export default {
     ["liveRelay", "    const remainingMs = Math.min(maxDurationMs, leaseUntil - now());\n    if (remainingMs <= 0) {\n      return jsonError(502, \"LIVE_UPSTREAM_UNAVAILABLE\");\n    }", "    const remainingMs = maxDurationMs;"],
     ["liveRelay", "      if (upstream) {\n        try {\n          upstream.close(1011, \"handoff_aborted\");\n        } catch {\n          /* ignore */\n        }\n      }", ""],
     // attachments/service.ts: global retryId collision before staging
-    ["attachments", "if (retired || taken) throw new TaskError(409, \"この添付IDは再送できません。画像を選び直してください。\");", "if (retired) throw new TaskError(409, \"この添付IDは再送できません。画像を選び直してください。\");"],
+    ["attachments", "if (retired || takenLegacy || takenDoc) throw new TaskError(409, \"この添付IDは再送できません。画像を選び直してください。\");", "if (retired) throw new TaskError(409, \"この添付IDは再送できません。画像を選び直してください。\");"],
     // tasks/github-reviews.ts: NOT NULL race -> 403
     ["githubReviews", '    if (cause.includes("NOT NULL constraint failed")) forbidden();', ""],
     // integrations/github.ts: concurrent refresh recovery & linked check

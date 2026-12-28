@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { taskAttachment as files } from "../db/schema/attachment.ts";
+import { taskAttachment as files, taskDocument as documents } from "../db/schema/attachment.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { forbidden } from "../tasks/validation.ts";
 
@@ -15,4 +15,8 @@ export function access(actor: Actor, taskId: string, version?: number) {
 export function attachmentScope(actor: Actor, taskId: string) {
   return and(eq(files.boardId, actor.boardId), eq(files.taskId, taskId),
     actor.agentId ? eq(files.shared, true) : undefined, access(actor, taskId));
+}
+export function documentScope(actor: Actor, taskId: string) {
+  return and(eq(documents.boardId, actor.boardId), eq(documents.taskId, taskId),
+    actor.agentId ? eq(documents.shared, true) : undefined, access(actor, taskId));
 }

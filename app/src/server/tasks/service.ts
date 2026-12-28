@@ -43,7 +43,7 @@ import { snooze } from "../db/schema/snooze.ts";
 import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
 import { task, taskState, taskEvent, taskCandidate, type HayateDecision } from "../db/schema/task.ts";
 import { scheduleRevision } from "../db/schema/schedule.ts";
-import { attachmentCleanup, revisionImage, taskAttachment } from "../db/schema/attachment.ts";
+import { attachmentCleanup, revisionImage, taskAttachment, taskDocument } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
 import type { AttachmentBucket } from "../attachments/storage.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
@@ -418,7 +418,7 @@ export function listTasksQuery(
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
           AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${now.getTime()} THEN 'classifying' ELSE 'manual' END END`.as("hayate_state"),
         pendingFollowup: sql<boolean>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean).as("pending_followup"),
-        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`.as("artifact_count"),
+        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL) + (SELECT count(*) FROM task_document d WHERE d.task_id=${task.id} AND d.board_id=${task.boardId} AND d.submitted_by IS NOT NULL)`.as("artifact_count"),
         assigneeDisabled: sql<boolean>`${agent.disabledAt} IS NOT NULL`.mapWith(Boolean).as("assignee_disabled"),
       } : {}),
       updatedAt: sql<Date>`${effectiveUpdatedAt}`.mapWith(task.createdAt).as("effective_updated_at"),
@@ -2068,7 +2068,7 @@ async function migrateOwnTaskToSharedProject(
   } = params;
   const sourceBoardId = actor.boardId;
 
-  const [[rawTask], attachments, [blockers], [targetPlanRow], [targetUsageRow]] = await db.batch([
+  const [[rawTask], attachments, documents, [blockers], [targetPlanRow], [targetUsageRow]] = await db.batch([
     db
       .select()
       .from(task)
@@ -2079,6 +2079,11 @@ async function migrateOwnTaskToSharedProject(
       .from(taskAttachment)
       .where(and(eq(taskAttachment.boardId, sourceBoardId), eq(taskAttachment.taskId, taskId)))
       .orderBy(asc(taskAttachment.id)),
+    db
+      .select()
+      .from(taskDocument)
+      .where(and(eq(taskDocument.boardId, sourceBoardId), eq(taskDocument.taskId, taskId)))
+      .orderBy(asc(taskDocument.id)),
     db
       .select({
         hasEvent: sql<number>`EXISTS (SELECT 1 FROM task_event WHERE task_id = ${taskId})`.as("has_event"),
@@ -2094,9 +2099,11 @@ async function migrateOwnTaskToSharedProject(
       .limit(1),
     boardPlanQuery(db, targetBoardId),
     db
-      .select({ used: sql<number>`coalesce(sum(${taskAttachment.size}), 0)`.as("used") })
-      .from(taskAttachment)
-      .where(eq(taskAttachment.boardId, targetBoardId)),
+      .select({
+        used: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${targetBoardId}) + (SELECT coalesce(sum(size), 0) FROM task_document WHERE board_id = ${targetBoardId})`.as("used"),
+      })
+      .from(board)
+      .where(eq(board.id, targetBoardId)),
   ]);
 
   if (!rawTask) missing();
@@ -2196,9 +2203,11 @@ async function migrateOwnTaskToSharedProject(
     }
   }
 
-  const totalAttachmentBytes = attachments.reduce((sum, att) => sum + att.size, 0);
+  const totalAttachmentBytes =
+    attachments.reduce((sum, att) => sum + att.size, 0) +
+    documents.reduce((sum, doc) => sum + doc.size, 0);
   const storageLimitSql = boardPlanLimitSql(targetBoardId, "attachmentStorageLimitBytes");
-  if (attachments.length > 0) {
+  if (attachments.length > 0 || documents.length > 0) {
     const targetPlan = resolveBoardPlan(planIdFromRow(targetPlanRow));
     if (!allowsAttachmentStorageChange(targetPlan, Number(targetUsageRow?.used ?? 0), totalAttachmentBytes)) {
       throw new TaskError(
@@ -2319,7 +2328,13 @@ async function migrateOwnTaskToSharedProject(
     objectKey: att.objectKey,
     preview: att.preview,
   }));
-  const attachmentGuard =
+  const documentSnapshots = documents.map((doc) => ({
+    id: doc.id,
+    size: doc.size,
+    objectKey: doc.objectKey,
+  }));
+  const combinedTargetUsedSql = sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${targetBoardId}) + (SELECT coalesce(sum(size), 0) FROM task_document WHERE board_id = ${targetBoardId})`;
+  const legacyAttachmentGuard =
     attachments.length === 0
       ? sql`NOT EXISTS (SELECT 1 FROM task_attachment a WHERE a.task_id = ${taskId})`
       : and(
@@ -2332,8 +2347,27 @@ async function migrateOwnTaskToSharedProject(
              AND a.preview IS json_extract(snap.value, '$.preview')
             WHERE a.board_id = ${sourceBoardId}
               AND a.task_id = ${taskId}) = ${attachments.length}`,
-          sql`(${storageLimitSql} IS NULL OR (SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${targetBoardId}) + ${totalAttachmentBytes} <= ${storageLimitSql})`,
         );
+  const documentGuard =
+    documents.length === 0
+      ? sql`NOT EXISTS (SELECT 1 FROM task_document d WHERE d.task_id = ${taskId})`
+      : and(
+          sql`(SELECT count(*) FROM task_document d WHERE d.task_id = ${taskId}) = ${documents.length}`,
+          sql`(SELECT count(*) FROM task_document d
+            JOIN json_each(${JSON.stringify(documentSnapshots)}) snap
+              ON d.id = json_extract(snap.value, '$.id')
+             AND d.size = json_extract(snap.value, '$.size')
+             AND d.object_key = json_extract(snap.value, '$.objectKey')
+            WHERE d.board_id = ${sourceBoardId}
+              AND d.task_id = ${taskId}) = ${documents.length}`,
+        );
+  const attachmentGuard = and(
+    legacyAttachmentGuard,
+    documentGuard,
+    totalAttachmentBytes > 0
+      ? sql`(${storageLimitSql} IS NULL OR (${combinedTargetUsedSql}) + ${totalAttachmentBytes} <= ${storageLimitSql})`
+      : undefined,
+  );
 
   const deleteSource = db
     .delete(task)
@@ -2468,6 +2502,27 @@ async function migrateOwnTaskToSharedProject(
         .where(and(eq(board.id, targetBoardId), targetTaskExists)),
     ),
   );
+  const restoreDocuments = documents.map((doc) =>
+    db.insert(taskDocument).select(
+      db
+        .select({
+          id: sql<string>`${doc.id}`.as("id"),
+          boardId: sql<string>`${targetBoardId}`.as("board_id"),
+          taskId: sql<string>`${taskId}`.as("task_id"),
+          shared: sql<boolean>`${doc.shared ? 1 : 0}`.as("shared"),
+          deleteOnly: sql<boolean>`${doc.deleteOnly ? 1 : 0}`.as("delete_only"),
+          submittedBy: sql<string | null>`${doc.submittedBy}`.as("submitted_by"),
+          submittedAt: sql<Date | null>`${doc.submittedAt ? doc.submittedAt.getTime() : null}`.as("submitted_at"),
+          name: sql<string>`${doc.name}`.as("name"),
+          media: sql<typeof doc.media>`${doc.media}`.as("media"),
+          size: sql<number>`${doc.size}`.as("size"),
+          objectKey: sql<string>`${doc.objectKey}`.as("object_key"),
+          sha256: sql<string>`${doc.sha256}`.as("sha256"),
+        })
+        .from(board)
+        .where(and(eq(board.id, targetBoardId), targetTaskExists)),
+    ),
+  );
   const tagWrites = tags ? [...tags.links(taskId)] : [];
 
   const batchResults = await db.batch([
@@ -2475,6 +2530,7 @@ async function migrateOwnTaskToSharedProject(
     insertTarget,
     ...stageAttachments,
     ...restoreAttachments,
+    ...restoreDocuments,
     ...tagWrites,
   ] as [typeof deleteSource, typeof insertTarget, ...typeof stageAttachments]);
   const deleted = (batchResults[0] as { id: string }[])[0];
@@ -2509,13 +2565,13 @@ async function migrateOwnTaskToSharedProject(
       bad("子タスクの担当には同じボードの有効なAIを指定してください。");
     }
   }
-  if (attachments.length > 0) {
+  if (attachments.length > 0 || documents.length > 0) {
     const [[freshPlanRow], [freshUsageRow]] = await db.batch([
       boardPlanQuery(db, targetBoardId),
       db
-        .select({ used: sql<number>`coalesce(sum(${taskAttachment.size}), 0)`.as("used") })
-        .from(taskAttachment)
-        .where(eq(taskAttachment.boardId, targetBoardId)),
+        .select({ used: sql<number>`${combinedTargetUsedSql}`.as("used") })
+        .from(board)
+        .where(eq(board.id, targetBoardId)),
     ]);
     const freshPlan = resolveBoardPlan(planIdFromRow(freshPlanRow));
     if (!allowsAttachmentStorageChange(freshPlan, Number(freshUsageRow?.used ?? 0), totalAttachmentBytes)) {
