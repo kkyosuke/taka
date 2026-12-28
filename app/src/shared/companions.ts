@@ -75,10 +75,10 @@ export const nagiProfile: CompanionProfile = {
   },
   idle: "sway",
   voice: {
-    preset: "Charon",
-    label: "穏やかで落ち着いた声",
-    style: "穏やかで落ち着いたテンポで、安心感のある口調で簡潔に答えます。",
-    previewPitch: 0.9,
+    preset: "Achernar",
+    label: "穏やかで柔らかい声",
+    style: "穏やかで柔らかい女性の声で、ゆったりと安心感のある口調で簡潔に答えます。",
+    previewPitch: 1.1,
     previewRate: 0.94,
   },
 };
@@ -93,10 +93,10 @@ export const akaneProfile: CompanionProfile = {
   },
   idle: "wave",
   voice: {
-    preset: "Aoede",
-    label: "明るく軽やかな声",
-    style: "明るく軽やかで、前向きに寄り添う口調で簡潔に答えます。",
-    previewPitch: 1.18,
+    preset: "Zephyr",
+    label: "明るく親しみやすい声",
+    style: "明るく親しみやすい女性の声で、軽やかに、前向きに寄り添いながら簡潔に答えます。",
+    previewPitch: 1.22,
     previewRate: 1.04,
   },
 };
