@@ -713,6 +713,33 @@ async function workspaceSession(page: Page, name: string, width: number, draft =
   } };
 }
 
+test("新しい会話に切り替えると音声接続・マイクを止め添付を再送しない",async({page})=>{
+  const session=await workspaceSession(page,"live-fresh-chat",320,true);
+  const {chat,textPosts}=session;
+  try {
+    let message="";
+    page.once("dialog",prompt=>{message=prompt.message();return prompt.accept();});
+    await chat.getByRole("button",{name:"新しい会話を始める"}).click();
+    expect(message).toContain("音声を停止");
+    expect(message).toContain("下書き");
+    const field=chat.locator(".ask-message textarea");
+    await expect(field).toHaveValue("");
+    await expect(field).not.toBeFocused();
+    await expect(chat.locator(".hayate-attach-list")).toBeEmpty();
+    expect(await page.evaluate(()=>{
+      const state=(window as unknown as {__liveTest:{sockets:{closed:boolean}[];micStopped:number}}).__liveTest;
+      return [state.sockets[0].closed,state.micStopped];
+    })).toEqual([true,1]);
+    expect(textPosts).toEqual([]);
+    await field.fill("次の相談");
+    await field.press("Control+Enter");
+    await expect(chat.locator(".hayate-answer")).toContainText("履歴を確認しました");
+    expect(textPosts).toHaveLength(1);
+    expect(textPosts[0]).not.toHaveProperty("images");
+    expect(textPosts[0]).not.toHaveProperty("history");
+  } finally {await session.close();}
+});
+
 for (const width of [390, 1280]) {
   test("Liveの検索、選択、返信案、本人の保存、再検索と文字への引き継ぎ " + width, async ({ page }) => {
     const session = await workspaceSession(page, "workspace-live-" + width, width);

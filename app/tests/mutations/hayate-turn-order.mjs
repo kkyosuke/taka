@@ -5,5 +5,8 @@ export default {
     ["turns","next.draft === draft && !hasImages","next.draft === draft && true"],
     ["turns","next.keys.length === keys.length","true"],
     ["turns","key === keys[i]","true"],
+    ["turns","restart.boardId === boardId","true"],
+    ["turns","restart.userId === userId","true"],
+    ["turns","restart.url === url","true"],
   ],
 };

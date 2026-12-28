@@ -36,8 +36,9 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask::backdrop { background:#0e285e66; backdrop-filter:blur(9px); }
 .hayate-ask header {
   position:relative; display:grid; place-items:center; width:100%; height:72px;
-  flex-shrink:0; background:none; border:none; box-shadow:none; padding:0 50px;
+  flex-shrink:0; background:none; border:none; box-shadow:none; padding:0 clamp(50px, 100vw - 280px, 98px) 0 98px;
 }
+.hayate-ask header button.ask-new-chat { left:48px; right:auto; }
 .hayate-ask h2 { font-size:18px; letter-spacing:.05em; margin:0; padding:0; }
 .hayate-ask button {
   height:48px; min-width:48px; padding:0; border-radius:50%; display:grid;
@@ -110,7 +111,13 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
   width:min(260px, calc(100vw - 2 * (var(--ask-gutter) + var(--hayate-composer-inset)) - 2 * var(--ask-control-size) - 2 * var(--ask-gap)));
 }
 .hayate-ask[data-conversation] form .ask-project { display:none; }
-.ask-heading { display:grid; justify-items:center; min-width:0; max-width:100%; }
+.ask-heading { display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; min-width:0; max-width:100%; }
+.ask-heading h2 { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width:380px) {
+  .hayate-ask header:has(.hayate-live-trigger:not([hidden])) h2 span {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+}
 .ask-heading:has(.ask-project-context:not([hidden])) h2 { line-height:1.3; }
 .ask-project-context { line-height:1.45; max-width:100%; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hayate-proposal-project { font-weight:700; }
