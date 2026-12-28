@@ -244,18 +244,18 @@ export default {
         ...(stripe ? {
           STRIPE_SECRET_KEY: stripe.secretKey,
           STRIPE_WEBHOOK_SECRET: stripe.webhookSecret,
+          STRIPE_PRICE_STANDARD_MONTHLY: stripe.standardPriceId,
           STRIPE_PRICE_PRO_MONTHLY: stripe.proPriceId,
-          STRIPE_PRICE_PREMIUM_MONTHLY: stripe.premiumPriceId,
           STRIPE_PRICE_APEX_MONTHLY: stripe.apexPriceId,
+          STRIPE_PREVIOUS_PRICE_STANDARD_MONTHLY: stripe.previousStandardPriceId,
           STRIPE_PREVIOUS_PRICE_PRO_MONTHLY: stripe.previousProPriceId,
-          STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY: stripe.previousPremiumPriceId,
           STRIPE_PREVIOUS_PRICE_APEX_MONTHLY: stripe.previousApexPriceId,
           STRIPE_PREVIOUS_RELEASE_COUPON_ID: stripe.previousReleaseCouponId,
+          ...(stripe.legacyStandardPriceId
+            ? { STRIPE_LEGACY_PRICE_STANDARD_MONTHLY: stripe.legacyStandardPriceId }
+            : {}),
           ...(stripe.legacyProPriceId
             ? { STRIPE_LEGACY_PRICE_PRO_MONTHLY: stripe.legacyProPriceId }
-            : {}),
-          ...(stripe.legacyPremiumPriceId
-            ? { STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: stripe.legacyPremiumPriceId }
             : {}),
           ...(stripe.legacyApexPriceId
             ? { STRIPE_LEGACY_PRICE_APEX_MONTHLY: stripe.legacyApexPriceId }
@@ -661,7 +661,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(tokushoho.headers.get("set-cookie"), null);
   const tokushohoHtml = await tokushoho.text();
   assert.match(tokushohoHtml, /特定商取引法に基づく表記/);
-  assert.match(tokushohoHtml, /¥420／月（税込）/);
+  assert.match(tokushohoHtml, /¥350／月（税込）/);
   assert.match(tokushohoHtml, /id="refund-policy"/);
   assert.match(tokushohoHtml, /返金には原則として応じられません/);
   const missingPage = await check("/does-not-exist-check", 404);
@@ -1205,11 +1205,11 @@ test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/r
 test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・画面内解約／変更・請求書取得・Customer Portal が動く", async (t) => {
   const secretKey = ["sk", "test", "w".repeat(24)].join("_");
   const webhookSecret = ["whsec", "test", "w".repeat(24)].join("_");
+  const standardPriceId = "price_worker_standard_monthly_regular";
   const proPriceId = "price_worker_pro_monthly_regular";
-  const premiumPriceId = "price_worker_premium_monthly_regular";
   const apexPriceId = "price_worker_apex_monthly_regular";
+  const legacyStandardPriceId = "price_worker_standard_monthly_legacy";
   const legacyProPriceId = "price_worker_pro_monthly_legacy";
-  const legacyPremiumPriceId = "price_worker_premium_monthly_legacy";
   const legacyReleaseCouponId = "coupon_worker_release_50_legacy";
   const releaseCouponId = "coupon_worker_release_30";
   const portalConfigurationId = "bpc_worker_test";
@@ -1224,22 +1224,22 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     current_period_end: 1_800_000_000,
     cancel_at_period_end: false,
     metadata: { board_id: "", taka_offer: "intro" },
-    items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+    items: { data: [{ id: "si_worker_1", price: { id: standardPriceId } }] },
     discounts: [{ coupon: { id: releaseCouponId }, end: introEnd }],
   };
 
   const stripe = {
     secretKey,
     webhookSecret,
+    standardPriceId,
     proPriceId,
-    premiumPriceId,
     apexPriceId,
+    previousStandardPriceId: "price_worker_previous_standard",
     previousProPriceId: "price_worker_previous_pro",
-    previousPremiumPriceId: "price_worker_previous_premium",
     previousApexPriceId: "price_worker_previous_apex",
     previousReleaseCouponId: "coupon_worker_release_50",
+    legacyStandardPriceId,
     legacyProPriceId,
-    legacyPremiumPriceId,
     legacyReleaseCouponId,
     releaseCouponId,
     portalConfigurationId,
@@ -1259,10 +1259,10 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
         const params = new URLSearchParams(bodyText);
         assert.equal(params.get("mode"), "subscription");
         assert.equal(params.get("customer"), "cus_worker_1");
-        assert.equal(params.get("line_items[0][price]"), proPriceId);
+        assert.equal(params.get("line_items[0][price]"), standardPriceId);
         assert.equal(params.get("discounts[0][coupon]"), releaseCouponId);
         assert.equal(params.get("subscription_data[metadata][taka_offer]"), "intro");
-        assert.match(params.get("custom_text[submit][message]"), /初回6か月.*7か月目.*¥600／月/);
+        assert.match(params.get("custom_text[submit][message]"), /初回6か月.*7か月目.*¥500／月/);
         assert.match(params.get("custom_text[submit][message]") ?? "", /返金は原則行いません/);
         assert.equal(params.get("success_url"), "https://taka.example.org/app?billing=success#plan");
         assert.equal(params.get("cancel_url"), "https://taka.example.org/app?billing=cancel#plan");
@@ -1321,18 +1321,18 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
               status: "paid",
               created: 1_797_000_000,
               currency: "jpy",
-              amount_due: 420,
-              amount_paid: 420,
-              subtotal: 600,
-              total: 420,
-              total_discount_amounts: [{ amount: 180 }],
+              amount_due: 350,
+              amount_paid: 350,
+              subtotal: 500,
+              total: 350,
+              total_discount_amounts: [{ amount: 150 }],
               hosted_invoice_url: "https://invoice.stripe.com/i/acct_w/in_worker_1",
               invoice_pdf: "https://pay.stripe.com/invoice/acct_w/in_worker_1/pdf",
               lines: {
                 data: [
                   {
-                    description: "1 × TAKA Pro（月額・通常価格）",
-                    amount: 600,
+                    description: "1 × TAKA Standard（月額・通常価格）",
+                    amount: 500,
                     currency: "jpy",
                     period: { start: 1_797_000_000, end: 1_800_000_000 },
                   },
@@ -1397,7 +1397,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   const checkout = await check("/api/billing/checkout", 200, {
     method: "POST",
     headers,
-    body: JSON.stringify({ planId: "pro", boardId: capturedBoardId, returnTo: "plan" }),
+    body: JSON.stringify({ planId: "standard", boardId: capturedBoardId, returnTo: "plan" }),
   });
   assert.deepEqual(await checkout.json(), {
     url: "https://checkout.stripe.com/c/pay/cs_worker_1",
@@ -1443,19 +1443,19 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   assert.deepEqual(await webhookRes.json(), {
     received: true,
     boardId: capturedBoardId,
-    planId: "pro",
+    planId: "standard",
   });
 
   const upgradedPlan = await (await check("/api/account/plan", 200, { headers: { cookie } })).json();
-  assert.equal(upgradedPlan.plan.id, "pro");
+  assert.equal(upgradedPlan.plan.id, "standard");
   assert.equal(upgradedPlan.billing.managedByStripe, true);
   assert.equal(upgradedPlan.billing.status, "active");
-  assert.equal(upgradedPlan.plan.monthlyPriceYen, 420);
+  assert.equal(upgradedPlan.plan.monthlyPriceYen, 350);
   assert.equal(upgradedPlan.plan.discount.percentOff, 30);
   assert.equal(upgradedPlan.billing.offer, "intro");
   assert.equal(upgradedPlan.billing.introEndsAt, new Date(introEnd * 1000).toISOString());
 
-  // In-app period-end cancel, resume, and Pro -> Premium upgrade on real workerd + D1.
+  // In-app period-end cancel, resume, and Standard -> Pro -> Apex upgrade on real workerd + D1.
   const canceled = await (
     await check("/api/billing/subscription", 200, {
       method: "PATCH",
@@ -1480,12 +1480,12 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
       headers,
       body: JSON.stringify({
         action: "change_plan",
-        planId: "premium",
+        planId: "pro",
         boardId: capturedBoardId,
       }),
     })
   ).json();
-  assert.equal(switched.plan.id, "premium");
+  assert.equal(switched.plan.id, "pro");
 
   const switchedApex = await (
     await check("/api/billing/subscription", 200, {
@@ -1500,7 +1500,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   ).json();
   assert.equal(switchedApex.plan.id, "apex");
 
-  // Same-second stale customer.subscription.updated webhook carrying old Pro + cancel_at_period_end=true
+  // Same-second stale customer.subscription.updated webhook carrying old Standard + cancel_at_period_end=true
   // must re-fetch authoritative liveSub (Apex + cancel_at_period_end=false) from Stripe.
   const staleHookBody = JSON.stringify({
     id: "evt_worker_stale_sub_update",
@@ -1512,7 +1512,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
         customer: "cus_worker_1",
         status: "active",
         cancel_at_period_end: true,
-        items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+        items: { data: [{ id: "si_worker_1", price: { id: standardPriceId } }] },
       },
     },
   });
@@ -1531,11 +1531,11 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   ).json();
   assert.equal(staleHookRes.planId, "apex");
 
-  // On-demand POST /api/billing/sync reconciles an out-of-band Stripe change (back to Pro + cancelAtPeriodEnd=true).
+  // On-demand POST /api/billing/sync reconciles an out-of-band Stripe change (back to Standard + cancelAtPeriodEnd=true).
   liveSub = {
     ...liveSub,
     cancel_at_period_end: true,
-    items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+    items: { data: [{ id: "si_worker_1", price: { id: standardPriceId } }] },
   };
   const synced = await (
     await check("/api/billing/sync", 200, {
@@ -1546,7 +1546,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   ).json();
   assert.equal(synced.synced, true);
   assert.equal(synced.changed, true);
-  assert.equal(synced.plan.id, "pro");
+  assert.equal(synced.plan.id, "standard");
   assert.equal(synced.billing.cancelAtPeriodEnd, true);
 
   // Cron POST /api/internal/billing requires Cron secret (401 without), respects the 5-minute
@@ -1600,9 +1600,9 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   });
   assert.equal(invoicePayload.invoices.length, 1);
   assert.equal(invoicePayload.invoices[0].number, "TAKA-WORKER-0001");
-  assert.equal(invoicePayload.invoices[0].subtotal, 600);
-  assert.equal(invoicePayload.invoices[0].discountAmount, 180);
-  assert.equal(invoicePayload.invoices[0].total, 420);
+  assert.equal(invoicePayload.invoices[0].subtotal, 500);
+  assert.equal(invoicePayload.invoices[0].discountAmount, 150);
+  assert.equal(invoicePayload.invoices[0].total, 350);
 
   const portal = await check("/api/billing/portal", 200, {
     method: "POST",

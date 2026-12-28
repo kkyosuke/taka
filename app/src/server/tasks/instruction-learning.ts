@@ -34,7 +34,6 @@ import {
   instructionLearningRun,
 } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
-import { boardPlan } from "../db/schema/plan.ts";
 import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskEvent } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
@@ -47,7 +46,13 @@ import {
 } from "../intake-runner/gemini-gateway.ts";
 import { consentStatus } from "../legal.ts";
 import { resolveBoardPlan, supportsInstructionLearning } from "../plans/policy.ts";
-import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
+import {
+  boardPlanQuery,
+  getBoardPlan,
+  planIdFromRow,
+  releaseAiCall,
+  reserveAiCall,
+} from "../plans/service.ts";
 import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
@@ -213,7 +218,7 @@ export async function setInstructionLearningSetting(
   const eligible = supportsInstructionLearning(plan.id);
   if (mode !== "off") {
     if (!eligible) {
-      throw new TaskError(403, "修正依頼からの自動学習は Premium・Apex プランで利用できます。");
+      throw new TaskError(403, "修正依頼からの自動学習は Pro・Apex プランで利用できます。");
     }
     if (!(await hasLearningPrivacyConsent(db, actor.userId!))) {
       forbidden();
@@ -625,9 +630,7 @@ export async function runInstructionLearningOnComplete(
         .from(board)
         .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
         .where(and(eq(board.id, boardId), isNull(userRestriction.userId))),
-      db.select({ planId: boardPlan.planId, tier: boardPlan.tier, planTier: boardPlan.planTier })
-        .from(boardPlan)
-        .where(eq(boardPlan.boardId, boardId)),
+      boardPlanQuery(db, boardId),
       db.select({ mode: boardInstructionLearning.mode })
         .from(boardInstructionLearning)
         .where(eq(boardInstructionLearning.boardId, boardId)),
@@ -657,7 +660,7 @@ export async function runInstructionLearningOnComplete(
     // hasLearningPrivacyConsent checks consentStatus(db, ownerId), covering all current legal documents.
     if (!(await hasLearningPrivacyConsent(db, boardRow.ownerId))) return "ineligible";
 
-    const plan = resolveBoardPlan(planRow?.planTier ?? planRow?.tier ?? planRow?.planId);
+    const plan = resolveBoardPlan(planIdFromRow(planRow));
     if (!supportsInstructionLearning(plan.id)) return "ineligible";
 
     const mode = setting && isInstructionLearningMode(setting.mode) ? setting.mode : defaultInstructionLearningMode;
@@ -1058,7 +1061,7 @@ export async function decideInstructionProposal(
     }
     const plan = await getBoardPlan(db, targetBoardId);
     if (!supportsInstructionLearning(plan.id)) {
-      throw new TaskError(403, "修正方針のAI反映は Premium・Apex プランで利用できます。不要であれば却下してください。");
+      throw new TaskError(403, "修正方針のAI反映は Pro・Apex プランで利用できます。不要であれば却下してください。");
     }
     if (!(await hasLearningPrivacyConsent(db, actor.userId!))) forbidden();
     if (!hayateAvailable(env)) {

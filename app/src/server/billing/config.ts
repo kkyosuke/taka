@@ -7,15 +7,15 @@ export type BillingEnv = Readonly<{
   TAKA_STAGE?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PRICE_STANDARD_MONTHLY?: string;
   STRIPE_PRICE_PRO_MONTHLY?: string;
-  STRIPE_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_PRICE_APEX_MONTHLY?: string;
+  STRIPE_PREVIOUS_PRICE_STANDARD_MONTHLY?: string;
   STRIPE_PREVIOUS_PRICE_PRO_MONTHLY?: string;
-  STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_PREVIOUS_PRICE_APEX_MONTHLY?: string;
   STRIPE_PREVIOUS_RELEASE_COUPON_ID?: string;
+  STRIPE_LEGACY_PRICE_STANDARD_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_PRO_MONTHLY?: string;
-  STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?: string;
   STRIPE_LEGACY_PRICE_APEX_MONTHLY?: string;
   STRIPE_INTRO_COUPON_ID?: string;
   STRIPE_LEGACY_RELEASE_COUPON_ID?: string;
@@ -26,11 +26,11 @@ export type BillingEnv = Readonly<{
 export type StripeBillingConfig = Readonly<{
   secretKey: string;
   webhookSecret: string;
+  standardMonthlyPriceId: string;
   proMonthlyPriceId: string;
-  premiumMonthlyPriceId: string;
   apexMonthlyPriceId: string;
+  legacyStandardMonthlyPriceIds: readonly string[];
   legacyProMonthlyPriceIds: readonly string[];
-  legacyPremiumMonthlyPriceIds: readonly string[];
   legacyApexMonthlyPriceIds: readonly string[];
   releaseCouponId: string;
   previousPricing: Readonly<{
@@ -64,17 +64,17 @@ function parseLegacyIds(
 export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
   const secretKey = env.STRIPE_SECRET_KEY?.trim() || "";
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim() || "";
+  const standardMonthlyPriceId = env.STRIPE_PRICE_STANDARD_MONTHLY?.trim() || "";
   const proMonthlyPriceId = env.STRIPE_PRICE_PRO_MONTHLY?.trim() || "";
-  const premiumMonthlyPriceId = env.STRIPE_PRICE_PREMIUM_MONTHLY?.trim() || "";
   const apexMonthlyPriceId = env.STRIPE_PRICE_APEX_MONTHLY?.trim() || "";
   const previousPrices = {
+    standard: env.STRIPE_PREVIOUS_PRICE_STANDARD_MONTHLY?.trim() || "",
     pro: env.STRIPE_PREVIOUS_PRICE_PRO_MONTHLY?.trim() || "",
-    premium: env.STRIPE_PREVIOUS_PRICE_PREMIUM_MONTHLY?.trim() || "",
     apex: env.STRIPE_PREVIOUS_PRICE_APEX_MONTHLY?.trim() || "",
   };
   const previousCouponId = env.STRIPE_PREVIOUS_RELEASE_COUPON_ID?.trim() || "";
+  const legacyStandardRaw = env.STRIPE_LEGACY_PRICE_STANDARD_MONTHLY?.trim() || "";
   const legacyProRaw = env.STRIPE_LEGACY_PRICE_PRO_MONTHLY?.trim() || "";
-  const legacyPremiumRaw = env.STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY?.trim() || "";
   const legacyApexRaw = env.STRIPE_LEGACY_PRICE_APEX_MONTHLY?.trim() || "";
   const releaseCouponId = env.STRIPE_INTRO_COUPON_ID?.trim() || null;
   const legacyReleaseCouponRaw =
@@ -83,13 +83,13 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
     env.STRIPE_PORTAL_CONFIGURATION_ID?.trim() || null;
   const hasPrevious = Boolean(
     Object.values(previousPrices).some(Boolean) || previousCouponId ||
-      legacyProRaw || legacyPremiumRaw || legacyApexRaw || legacyReleaseCouponRaw,
+      legacyStandardRaw || legacyProRaw || legacyApexRaw || legacyReleaseCouponRaw,
   );
   const anyStripeVar = Boolean(
     secretKey ||
       webhookSecret ||
+      standardMonthlyPriceId ||
       proMonthlyPriceId ||
-      premiumMonthlyPriceId ||
       apexMonthlyPriceId ||
       releaseCouponId ||
       hasPrevious,
@@ -98,14 +98,14 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
   if (
     secretKey &&
     webhookSecret &&
+    standardMonthlyPriceId &&
     proMonthlyPriceId &&
-    premiumMonthlyPriceId &&
     apexMonthlyPriceId &&
     releaseCouponId
   ) {
     // A partial rollout must never silently switch an existing subscriber to
     // the new tariff or send Checkout a full-price line without its coupon.
-    const priceIds = [proMonthlyPriceId, premiumMonthlyPriceId, apexMonthlyPriceId];
+    const priceIds = [standardMonthlyPriceId, proMonthlyPriceId, apexMonthlyPriceId];
     if (hasPrevious) {
       if (!previousCouponId || previousCouponId === releaseCouponId) {
         return { mode: "unavailable", config: null };
@@ -123,17 +123,17 @@ export function resolveBillingConfig(env: BillingEnv): ResolvedBillingConfig {
       config: {
         secretKey,
         webhookSecret,
+        standardMonthlyPriceId,
         proMonthlyPriceId,
-        premiumMonthlyPriceId,
         apexMonthlyPriceId,
         previousPricing: hasPrevious ? { prices: previousPrices, couponId: previousCouponId } : null,
+        legacyStandardMonthlyPriceIds: parseLegacyIds(
+          `${previousPrices.standard},${legacyStandardRaw}`,
+          standardMonthlyPriceId,
+        ),
         legacyProMonthlyPriceIds: parseLegacyIds(
           `${previousPrices.pro},${legacyProRaw}`,
           proMonthlyPriceId,
-        ),
-        legacyPremiumMonthlyPriceIds: parseLegacyIds(
-          `${previousPrices.premium},${legacyPremiumRaw}`,
-          premiumMonthlyPriceId,
         ),
         legacyApexMonthlyPriceIds: parseLegacyIds(
           `${previousPrices.apex},${legacyApexRaw}`,
@@ -165,10 +165,10 @@ export function priceIdForPlan(
   switch (planId) {
     case "apex":
       return config.apexMonthlyPriceId;
-    case "premium":
-      return config.premiumMonthlyPriceId;
     case "pro":
       return config.proMonthlyPriceId;
+    case "standard":
+      return config.standardMonthlyPriceId;
   }
 }
 
@@ -184,16 +184,16 @@ export function planIdForPriceId(
     return "apex";
   }
   if (
-    priceId === config.premiumMonthlyPriceId ||
-    config.legacyPremiumMonthlyPriceIds.includes(priceId)
-  ) {
-    return "premium";
-  }
-  if (
     priceId === config.proMonthlyPriceId ||
     config.legacyProMonthlyPriceIds.includes(priceId)
   ) {
     return "pro";
+  }
+  if (
+    priceId === config.standardMonthlyPriceId ||
+    config.legacyStandardMonthlyPriceIds.includes(priceId)
+  ) {
+    return "standard";
   }
   return null;
 }
@@ -204,15 +204,15 @@ export function isLegacyPriceId(
 ): boolean {
   if (!priceId) return false;
   if (
+    priceId === config.standardMonthlyPriceId ||
     priceId === config.proMonthlyPriceId ||
-    priceId === config.premiumMonthlyPriceId ||
     priceId === config.apexMonthlyPriceId
   ) {
     return false;
   }
   return (
+    config.legacyStandardMonthlyPriceIds.includes(priceId) ||
     config.legacyProMonthlyPriceIds.includes(priceId) ||
-    config.legacyPremiumMonthlyPriceIds.includes(priceId) ||
     config.legacyApexMonthlyPriceIds.includes(priceId)
   );
 }

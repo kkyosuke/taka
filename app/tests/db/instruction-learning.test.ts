@@ -139,7 +139,7 @@ async function completeTaskWithOptionalRejections(
   return created.id;
 }
 
-test("設定 API は Premium 限定・所有者限定・3モード検証・ダウングレード時の実効無効化を守る", async (t) => {
+test("設定 API は Pro・Apex 限定・所有者限定・3モード検証・ダウングレード時の実効無効化を守る", async (t) => {
   const { db, owner, other, ai, sqlite } = await fixture(t);
 
   const initial = await getInstructionLearningSetting(db, owner);
@@ -158,11 +158,11 @@ test("設定 API は Premium 限定・所有者限定・3モード検証・ダ�
   await assert.rejects(setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "auto" }), { status: 403 });
   assert.equal((await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "off" })).mode, "off");
 
-  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "standard", boardId: owner.boardId });
   await assert.rejects(setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" }), { status: 403 });
   await assert.rejects(setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "auto" }), { status: 403 });
 
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   const confirmSaved = await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" });
   assert.equal(confirmSaved.eligible, true);
   assert.equal(confirmSaved.mode, "confirm");
@@ -172,7 +172,7 @@ test("設定 API は Premium 限定・所有者限定・3モード検証・ダ�
   assert.equal(autoSaved.mode, "auto");
   assert.equal(autoSaved.effectiveMode, "auto");
 
-  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "standard", boardId: owner.boardId });
   const downgraded = await getInstructionLearningSetting(db, owner);
   assert.equal(downgraded.eligible, false);
   assert.equal(downgraded.mode, "auto");
@@ -277,7 +277,7 @@ test("validateExtractedSuggestions と validateAppliedInstruction はスコー�
 
 test("都度確認モードは修正依頼ありだけ方針抽出し、承認時に最新ルールへAI反映（連続承認・却下独立・失敗時枠返還）できる", async (t) => {
   const { db, owner, other, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" });
   const proj = await saveProject(db, owner, { name: "決済アプリ", color: "#205bda" });
 
@@ -438,7 +438,7 @@ test("都度確認モードは修正依頼ありだけ方針抽出し、承認�
 
 test("ボード単位1並列ロック・別枠更新の無競合リトライ・同枠外部競合フォールバック・自動反映取消を検証する", async (t) => {
   const { db, sqlite, owner, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "auto" });
   const proj = await saveProject(db, owner, { name: "モバイルアプリ", color: "#205bda" });
 
@@ -608,7 +608,7 @@ test("ボード単位1並列ロック・別枠更新の無競合リトライ・�
 
 test("Gemini 失敗時は AI コール枠を返還し、ダウングレードや設定 off では実行・承認しない", async (t) => {
   const { db, owner, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" });
 
   // Gemini 失敗 → 枠返還
@@ -620,7 +620,7 @@ test("Gemini 失敗時は AI コール枠を返還し、ダウングレードや
   assert.equal(await runInstructionLearningOnComplete(db, owner.boardId, failTaskId, failMock.env), "failed");
   assert.equal((await boardPlanOverview(db, owner.boardId)).usage.monthlyAiCalls, 0);
 
-  // confirm で提案を 1 件作ったあとに Pro へダウングレード
+  // confirm で提案を 1 件作ったあとに Standard へダウングレード
   const propTaskId = await completeTaskWithOptionalRejections(db, owner, ai, {
     title: "ダウングレード前提案",
     changeRequests: ["文言を整えてください"],
@@ -633,7 +633,7 @@ test("Gemini 失敗時は AI コール枠を返還し、ダウングレードや
   assert.equal(await runInstructionLearningOnComplete(db, owner.boardId, propTaskId, okMock.env), "proposed");
   const pending = (await listTodoNotices(db, owner, new Date())).find((n) => n.kind === "instruction_proposal")!;
 
-  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "standard", boardId: owner.boardId });
   // ダウングレード後は新規実行しない（ineligible）
   const downgradedTaskId = await completeTaskWithOptionalRejections(db, owner, ai, {
     title: "ダウングレード後タスク",
@@ -651,8 +651,8 @@ test("Gemini 失敗時は AI コール枠を返還し、ダウングレードや
   const rejectedAfterDowngrade = await decideInstructionProposal(db, owner, pending.proposalId, { decision: "reject" });
   assert.equal(rejectedAfterDowngrade.status, "rejected");
 
-  // Premium に戻して mode = off のときは disabled
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  // Pro に戻して mode = off のときは disabled
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "off" });
   const offTaskId = await completeTaskWithOptionalRejections(db, owner, ai, {
     title: "off設定タスク",
@@ -664,7 +664,7 @@ test("Gemini 失敗時は AI コール枠を返還し、ダウングレードや
 
 test("共有メンバーの修正依頼では自動学習を実行せず、所有者の修正依頼だけを学習対象にする", async (t) => {
   const { db, sqlite, owner, other, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "auto" });
   const proj = await saveProject(db, owner, { name: "共有案件", color: "#2563eb" });
   await updateInstructions(db, owner, { hook: "on_claim", version: 0, instructions: "所有者の非公開ボードルール" });
@@ -740,7 +740,7 @@ test("共有メンバーの修正依頼では自動学習を実行せず、所�
 
 test("loadInstructionSnapshots は全フックと版番号を1回の原子スナップショットで読み、途中更新による楽観ロック迂回を防ぐ", async (t) => {
   const { db, sqlite, owner, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "auto" });
   const initial = await updateInstructions(db, owner, { hook: "on_claim", version: 0, instructions: "元の重要なルール" });
 
@@ -800,7 +800,7 @@ test("loadInstructionSnapshots は全フックと版番号を1回の原子スナ
 
 test("decideInstructionProposal はエラー時に AI 利用枠を消費せず、ルール更新と提案状態更新を原子的に確定する", async (t) => {
   const { db, sqlite, owner, other, ai } = await fixture(t);
-  await updateBoardPlan(db, owner, { planId: "premium", boardId: owner.boardId });
+  await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
   await setInstructionLearningSetting(db, owner, { boardId: owner.boardId, mode: "confirm" });
   const proj = await saveProject(db, owner, { name: "原子性検証案件", color: "#2563eb" });
 

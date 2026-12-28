@@ -66,7 +66,7 @@ test("画面が狭く候補が多くても一覧をスクロールして保存�
     (
       await page.request.patch("/api/account/plan", {
         headers,
-        data: { planId: "premium" },
+        data: { planId: "pro" },
       })
     ).ok(),
   ).toBe(true);

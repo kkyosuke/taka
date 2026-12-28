@@ -171,7 +171,7 @@ test("利用規約第7版とプライバシーポリシー第8版が Apex 含む
   const { planCatalog } = await import("../../src/shared/plans.ts");
   const { REFUND_POLICY_SUMMARY } = await import("../../src/shared/tokushoho.ts");
   const terms = await document(db, "terms");
-  assert.equal(terms.version, 7);
+  assert.equal(terms.version, 8);
   assert.match(terms.body, /初めて有料プランを契約した日から6か月間/);
   assert.match(terms.body, /7か月目から通常料金で自動更新/);
   assert.match(terms.body, /割引終了の30日前.*メール/);
@@ -182,16 +182,16 @@ test("利用規約第7版とプライバシーポリシー第8版が Apex 含む
   assert.match(
     terms.body,
     new RegExp(
-      `通常価格 Pro：月額${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）`,
+      `通常価格 Standard：月額${planCatalog.standard.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Pro：月額${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）`,
     ),
   );
   assert.match(
     terms.body,
     new RegExp(
-      `30%OFFの特別割引（Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
+      `30%OFFの特別割引（Standard：月額${planCatalog.standard.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Apex：月額${planCatalog.apex.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`,
     ),
   );
-  assert.match(terms.body, /Pro・Premium・Apex間の切替・日割り精算あり/);
+  assert.match(terms.body, /Standard・Pro・Apex間の切替・日割り精算あり/);
   assert.match(terms.body, /リアルタイム音声会話/);
   assert.match(terms.body, /共有プロジェクトの閲覧・削除・停止・退出は継続/);
   assert.match(terms.body, /ログイン後の「プラン・お支払い」画面から手続きできます/);
@@ -199,6 +199,15 @@ test("利用規約第7版とプライバシーポリシー第8版が Apex 含む
   assert.ok(terms.body.includes(REFUND_POLICY_SUMMARY));
   assert.match(terms.body, /契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金（日割り精算を含む）は行いません/);
   assert.match(terms.body, /決済済みの請求期間分について、日割りを含む返金は法令上必要な場合や運営者起因の重複課金等を除き行いません/);
+
+  const termsV7 = await document(db, "terms", 7);
+  assert.equal(termsV7.version, 7);
+  assert.match(termsV7.body, /通常価格 Pro：月額600円（税込）、Premium：月額2,000円（税込）、Apex：月額6,000円（税込）/);
+  assert.match(termsV7.body, /契約した日から6か月間/);
+  assert.match(termsV7.body, /必要な同意手続きを経て、/);
+  assert.match(termsV7.body, /割引終了の30日前/);
+  assert.match(termsV7.body, /再申込には申込時の通常料金/);
+  assert.match(termsV7.body, /Pro・Premium・Apex間の切替・日割り精算あり/);
 
   const termsV6 = await document(db, "terms", 6);
   assert.match(termsV6.body, /30%OFFの特別割引（継続適用により Pro：月額420円.*Premium：月額1,400円/);
@@ -208,12 +217,13 @@ test("利用規約第7版とプライバシーポリシー第8版が Apex 含む
   assert.match(termsV5.body, /Apex：月額2,000円（税込）/);
   assert.match(termsV5.body, /50%OFFの特別割引.*Apex：月額1,000円（税込）/);
   assert.doesNotMatch(termsV5.body, /30%OFF/);
-  // Only the first paragraph of Article 3-3 changed. Keep its heading and
-  // the rest of the accepted terms byte-for-byte identical.
+  // Only the first paragraph of Article 3-3 changed in v6, and the pricing section in v7/v8.
   const pricingParagraph = /^ボードには既定で無料プランが適用されます。.*$/m;
   assert.equal(termsV6.body.replace(pricingParagraph, ""), termsV5.body.replace(pricingParagraph, ""));
   const pricingSection = /^ボードには既定で無料プランが適用されます。[^]*?(?=^有料プランの決済にはStripe社)/m;
-  assert.equal(terms.body.replace(pricingSection, ""), termsV6.body.replace(pricingSection, ""));
+  assert.equal(termsV7.body.replace(pricingSection, ""), termsV6.body.replace(pricingSection, ""));
+  const article33 = /^ボードには既定で無料プランが適用されます。[^]*?(?=^デジタルサービスの性質上)/m;
+  assert.equal(terms.body.replace(article33, ""), termsV7.body.replace(article33, ""));
   assert.doesNotMatch(terms.body, /50%OFF/);
 
   const termsV4 = await document(db, "terms", 4);
@@ -227,15 +237,21 @@ test("利用規約第7版とプライバシーポリシー第8版が Apex 含む
   assert.doesNotMatch(termsV3.body, /リリース記念特典/);
 
   const privacy = await document(db, "privacy");
-  assert.equal(privacy.version, 8);
+  assert.equal(privacy.version, 9);
+  assert.match(privacy.summary, /自動学習対象プランをProまたはApexプラン/);
   assert.match(privacy.body, /月間のリアルタイム音声会話時間/);
   assert.match(privacy.body, /共有プロジェクト数およびメンバー数/);
   assert.match(privacy.body, /Gemini Live API/);
-  assert.match(privacy.body, /PremiumまたはApexプラン/);
+  assert.match(privacy.body, /利用者がProまたはApexプラン/);
   assert.match(privacy.body, /4の6　修正依頼からの「AIへの指示」の学習/);
   assert.match(privacy.body, /Stripe Checkout、Stripe APIおよびStripe Customer Portal/);
   assert.match(privacy.body, /表示用のカードブランド・下4桁・有効期限や請求履歴・請求書情報は必要時にStripe APIから取得/);
   assert.match(privacy.body, /ログイン後の「プラン・お支払い」画面から、お支払い方法の更新は同画面の「カードを変更」（Stripe Customer Portal）/);
+
+  const privacyV8 = await document(db, "privacy", 8);
+  assert.equal(privacyV8.version, 8);
+  assert.match(privacyV8.body, /Gemini Live API/);
+  assert.match(privacyV8.body, /PremiumまたはApexプラン/);
 
   const privacyV7 = await document(db, "privacy", 7);
   assert.equal(privacyV7.version, 7);

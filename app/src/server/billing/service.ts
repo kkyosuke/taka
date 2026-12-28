@@ -222,7 +222,7 @@ export async function createBoardCheckout(
     forbidden();
   }
   if (!isPaidPlanId(input.planId)) {
-    bad("有料プラン（Pro・Premium・Apex）を選択してください。");
+    bad("有料プラン（Standard・Pro・Apex）を選択してください。");
   }
   const returnTarget = parseReturnTarget(input.returnTo);
   const resolved = resolveBillingConfig(env);
@@ -519,7 +519,7 @@ export async function updateBoardSubscription(
     bad("操作の指定が不正です。");
   }
   if (action === "change_plan" && !isPaidPlanId(input.planId)) {
-    bad("変更先の有料プラン（Pro・Premium・Apex）を選択してください。");
+    bad("変更先の有料プラン（Standard・Pro・Apex）を選択してください。");
   }
   if (action !== "change_plan" && input.planId !== undefined) {
     bad("この操作ではプランを指定できません。");
@@ -701,6 +701,7 @@ export async function updateBoardSubscription(
             planId: sql<typeof planCols.planId>`${planCols.planId}`.as("plan_id"),
             tier: sql<typeof planCols.tier>`${planCols.tier}`.as("tier"),
             planTier: sql<typeof planCols.planTier>`${planCols.planTier}`.as("plan_tier"),
+            planCode: sql<typeof planCols.planCode>`${planCols.planCode}`.as("plan_code"),
             updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
           })
           .from(boardBilling)
@@ -717,6 +718,7 @@ export async function updateBoardSubscription(
           planId: planCols.planId,
           tier: planCols.tier,
           planTier: planCols.planTier,
+          planCode: planCols.planCode,
           updatedAt: now,
         },
       }),
@@ -917,6 +919,7 @@ async function reconcileBoardWithStripe(
             planId: sql<typeof cols.planId>`${cols.planId}`.as("plan_id"),
             tier: sql<typeof cols.tier>`${cols.tier}`.as("tier"),
             planTier: sql<typeof cols.planTier>`${cols.planTier}`.as("plan_tier"),
+            planCode: sql<typeof cols.planCode>`${cols.planCode}`.as("plan_code"),
             updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
           })
           .from(boardBilling)
@@ -1650,6 +1653,7 @@ export async function processStripeWebhook(
             planId: sql<typeof planCols.planId>`${planCols.planId}`.as("plan_id"),
             tier: sql<typeof planCols.tier>`${planCols.tier}`.as("tier"),
             planTier: sql<typeof planCols.planTier>`${planCols.planTier}`.as("plan_tier"),
+            planCode: sql<typeof planCols.planCode>`${planCols.planCode}`.as("plan_code"),
             updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
           })
           .from(boardBilling)
@@ -1668,6 +1672,7 @@ export async function processStripeWebhook(
           planId: planCols.planId,
           tier: planCols.tier,
           planTier: planCols.planTier,
+          planCode: planCols.planCode,
           updatedAt: now,
         },
       }),

@@ -131,6 +131,7 @@ test("Drizzle スキーマの board_plan と instruction_revision が適用済�
   assert.ok(planChecks.includes("board_plan_id"), "board_plan_id CHECK");
   assert.ok(planChecks.includes("board_plan_tier"), "board_plan_tier CHECK matching 0055");
   assert.ok(planChecks.includes("board_plan_canonical_tier"), "board_plan_canonical_tier CHECK matching 0073");
+  assert.ok(planChecks.includes("board_plan_code"), "board_plan_code CHECK matching 0086");
 
   const instChecks = getTableConfig(instructionRevision).checks.map((c) => c.name);
   assert.ok(instChecks.includes("instruction_extra_hooks"), "instruction_extra_hooks CHECK matching 0059");

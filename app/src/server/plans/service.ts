@@ -29,32 +29,56 @@ export type BoardPlanOverview = Readonly<{
   plans: typeof planList;
 }>;
 
+function normalizeLegacyPlanTier(value: string | null | undefined): PlanId {
+  switch (value) {
+    case "apex":
+      return "apex";
+    case "premium":
+      return "pro";
+    case "pro":
+      return "standard";
+    default:
+      return "free";
+  }
+}
+
 export function planIdFromRow(
   row?: {
+    planCode?: string | null;
     planTier?: string | null;
     tier?: string | null;
     planId?: string | null;
   } | null,
 ): PlanId {
-  return resolvePlanId(row?.planTier ?? row?.tier ?? row?.planId);
+  if (row?.planCode !== undefined && row.planCode !== null) {
+    return resolvePlanId(row.planCode);
+  }
+  return normalizeLegacyPlanTier(row?.planTier ?? row?.tier ?? row?.planId);
 }
 
-// Preserves legacy CHECK constraints on `plan_id` (0054: free|pro) and
-// `tier` (0055: free|pro|premium) while writing the canonical `plan_tier` (0073).
+// Preserves legacy CHECK constraints on `plan_id` (0054: free|pro),
+// `tier` (0055: free|pro|premium), and `plan_tier` (0073: free|pro|premium|apex)
+// while writing the canonical `plan_code` (0086: free|standard|pro|apex).
 export function boardPlanWriteColumns(planId: PlanId): Readonly<{
   planId: "free" | "pro";
   tier: "free" | "pro" | "premium";
-  planTier: PlanId;
+  planTier: "free" | "pro" | "premium" | "apex";
+  planCode: PlanId;
 }> {
-  return {
-    planId: planId === "free" ? "free" : "pro",
-    tier: planId === "apex" ? "premium" : planId,
-    planTier: planId,
-  };
+  switch (planId) {
+    case "free":
+      return { planId: "free", tier: "free", planTier: "free", planCode: "free" };
+    case "standard":
+      return { planId: "pro", tier: "pro", planTier: "pro", planCode: "standard" };
+    case "pro":
+      return { planId: "pro", tier: "premium", planTier: "premium", planCode: "pro" };
+    case "apex":
+      return { planId: "pro", tier: "premium", planTier: "apex", planCode: "apex" };
+  }
 }
 
 export function boardPlanTierSql(boardId: SQL | string) {
-  return sql<string>`coalesce((SELECT coalesce(plan_tier, tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`;
+  return sql<string>`coalesce((SELECT coalesce(plan_code, CASE coalesce(plan_tier, tier, plan_id) WHEN 'apex' THEN 'apex' WHEN 'premium' THEN 'pro' WHEN 'pro' THEN 'standard' ELSE 'free' END) FROM board_plan WHERE board_id = ${boardId}), 'free')`;
 }
 
 // SQL expressions derived dynamically from planCatalog (SSOT) so atomic INSERT/UPDATE
@@ -166,6 +190,7 @@ export function boardPlanQuery(db: TaskDatabase, boardId: string) {
       planId: boardPlan.planId,
       tier: boardPlan.tier,
       planTier: boardPlan.planTier,
+      planCode: boardPlan.planCode,
     })
     .from(boardPlan)
     .where(eq(boardPlan.boardId, boardId));
@@ -182,6 +207,7 @@ export function boardPlanLiveUsageQuery(
       planId: boardPlan.planId,
       tier: boardPlan.tier,
       planTier: boardPlan.planTier,
+      planCode: boardPlan.planCode,
       monthlyLiveSeconds: effectiveMonthlyLiveSecondsSql(boardId, month, now.getTime()),
     })
     .from(board)
@@ -195,6 +221,7 @@ export function ownerPlanQuery(db: TaskDatabase, userId: string) {
       planId: boardPlan.planId,
       tier: boardPlan.tier,
       planTier: boardPlan.planTier,
+      planCode: boardPlan.planCode,
     })
     .from(board)
     .leftJoin(boardPlan, eq(boardPlan.boardId, board.id))
@@ -288,7 +315,8 @@ export async function updateBoardPlan(
           boardId: board.id,
           planId: sql<"free" | "pro">`${cols.planId}`.as("plan_id"),
           tier: sql<"free" | "pro" | "premium">`${cols.tier}`.as("tier"),
-          planTier: sql<PlanId>`${cols.planTier}`.as("plan_tier"),
+          planTier: sql<"free" | "pro" | "premium" | "apex">`${cols.planTier}`.as("plan_tier"),
+          planCode: sql<PlanId>`${cols.planCode}`.as("plan_code"),
           updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
         })
         .from(board)
@@ -307,10 +335,11 @@ export async function updateBoardPlan(
         planId: cols.planId,
         tier: cols.tier,
         planTier: cols.planTier,
+        planCode: cols.planCode,
         updatedAt: now,
       },
     })
-    .returning({ planTier: boardPlan.planTier });
+    .returning({ planCode: boardPlan.planCode });
   if (!saved) forbidden();
   return boardPlanOverview(db, actor.boardId, now);
 }

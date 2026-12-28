@@ -21,18 +21,19 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const readApp = (rel: string) => readFileSync(join(appDir, rel), "utf8");
 const D1_MAX_BIND_PARAMS = 100;
 
-function fixture(t: TestContext, planTier: "free" | "pro" | "premium" | "apex" = "premium") {
+function fixture(t: TestContext, planCode: "free" | "standard" | "pro" | "apex" = "pro") {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec(
     "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY, name TEXT, email TEXT, emailVerified INTEGER DEFAULT 1); INSERT INTO user VALUES('u-owner-a','Owner A','a@example.test',1),('u-member-b','Member B','b@example.test',1)",
   );
   migrateDomain(sqlite);
-  const planId = planTier === "free" ? "free" : "pro";
-  const tier = planTier === "apex" ? "premium" : planTier;
+  const planId = planCode === "free" ? "free" : "pro";
+  const tier = planCode === "free" ? "free" : planCode === "standard" ? "pro" : "premium";
+  const planTier = planCode === "standard" ? "pro" : planCode === "pro" ? "premium" : planCode;
   sqlite.exec(
     `INSERT INTO board VALUES ('board-a','u-owner-a',0),('board-b','u-member-b',0);
-     INSERT INTO board_plan(board_id,plan_id,tier,plan_tier,updated_at) VALUES ('board-a','${planId}','${tier}','${planTier}',0),('board-b','pro','premium','premium',0);
+     INSERT INTO board_plan(board_id,plan_id,tier,plan_tier,plan_code,updated_at) VALUES ('board-a','${planId}','${tier}','${planTier}','${planCode}',0),('board-b','pro','premium','premium','pro',0);
      INSERT INTO agent(id,board_id,name,created_at) VALUES('agent-a','board-a','Agent A',0),('agent-b','board-b','Agent B',0)`,
   );
   const db = localDatabase(sqlite);
@@ -147,37 +148,46 @@ test("2. boardPlanLimitSql は静的プラン定義をインライン化し、1 
     `boardPlanLimitSql must bind only boardId (expected 2 total params, got ${compiled.params.length})`,
   );
 
-  const expected: Array<["free" | "pro" | "premium" | "apex", number | null]> = [
-    ["free", 10],
-    ["pro", 30],
-    ["premium", null],
-    ["apex", null],
+  const expected: Array<["free" | "standard" | "pro" | "apex", number | null, number | null]> = [
+    ["free", 10, 30],
+    ["standard", null, 30],
+    ["pro", null, 150],
+    ["apex", null, 450],
   ];
-  for (const [tier, want] of expected) {
+  for (const [code, wantSched, wantAi] of expected) {
+    const legacyTier = code === "free" ? "free" : code === "standard" ? "pro" : "premium";
+    const legacyPlanTier = code === "standard" ? "pro" : code === "pro" ? "premium" : code;
     await db
       .insert(boardPlan)
       .values({
         boardId: ownerA.boardId,
-        planId: tier === "free" ? "free" : "pro",
-        tier: tier === "apex" ? "premium" : tier,
-        planTier: tier,
+        planId: code === "free" ? "free" : "pro",
+        tier: legacyTier,
+        planTier: legacyPlanTier,
+        planCode: code,
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
         target: boardPlan.boardId,
         set: {
-          planId: tier === "free" ? "free" : "pro",
-          tier: tier === "apex" ? "premium" : tier,
-          planTier: tier,
+          planId: code === "free" ? "free" : "pro",
+          tier: legacyTier,
+          planTier: legacyPlanTier,
+          planCode: code,
         },
       });
     const [row] = await db
-      .select({ limit: boardPlanLimitSql(ownerA.boardId, "monthlyScheduledTasksLimit") })
+      .select({
+        schedLimit: boardPlanLimitSql(ownerA.boardId, "monthlyScheduledTasksLimit"),
+        aiLimit: boardPlanLimitSql(ownerA.boardId, "monthlyAiCallsLimit"),
+      })
       .from(board)
       .where(eq(board.id, ownerA.boardId));
-    assert.equal(row?.limit ?? null, want, `Tier ${tier} must resolve monthlyScheduledTasksLimit=${want}`);
+    assert.equal(row?.schedLimit ?? null, wantSched, `Tier ${code} must resolve monthlyScheduledTasksLimit=${wantSched}`);
+    assert.equal(row?.aiLimit ?? null, wantAi, `Tier ${code} must resolve monthlyAiCallsLimit=${wantAi}`);
   }
   const [planCheck] = await ownerPlanQuery(db, ownerA.userId);
+  assert.equal(planCheck?.planCode, "apex");
   assert.equal(planCheck?.planTier, "apex");
 });
 

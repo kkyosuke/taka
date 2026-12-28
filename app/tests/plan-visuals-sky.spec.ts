@@ -6,7 +6,7 @@ import { setup, capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.226" } });
 
-async function setPlan(page: Page, planId: "free" | "pro" | "premium" | "apex", origin: string) {
+async function setPlan(page: Page, planId: "free" | "standard" | "pro" | "apex", origin: string) {
   const response = await page.request.patch("/api/account/plan", {
     headers: { origin },
     data: { planId },
@@ -20,7 +20,7 @@ async function evidenceShot(page: Page, name: string) {
   }
 }
 
-test("オーロラバッジリングは無料では非表示で、Pro・Premium・Apex でヘッダーとメニューに即時反映され PC/スマホ・写真・更新ドットと両立する", async ({ page }) => {
+test("オーロラバッジリングは無料では非表示で、Standard・Pro・Apex でヘッダーとメニューに即時反映され PC/スマホ・写真・更新ドットと両立する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { origin } = await setup(page, "plan-aurora-badge");
   await seedDisplay(page, { companion: "hayate", theme: "light", sky: "off" });
@@ -38,51 +38,51 @@ test("オーロラバッジリングは無料では非表示で、Pro・Premium�
   expect(freeBox.height).toBe(44);
   expect(await profile.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
 
-  // 2. Switch to Pro via in-board #plan UI -> updates data-plan immediately without reload.
+  // 2. Switch to Standard via in-board #plan UI -> updates data-plan immediately without reload.
   await profile.click();
   await page.locator('#settings-menu a[href="#plan"]').click();
   await expect(page.getByRole("button", { name: "プランを選択" })).toBeVisible();
   await page.getByRole("button", { name: "プランを選択" }).click();
-  await page.locator('.plan-dialog input[value="pro"]').check();
+  await page.locator('.plan-dialog input[value="standard"]').check();
   await page.locator('.plan-dialog button[type="submit"]').click();
-  await expect(body).toHaveAttribute("data-plan", "pro");
+  await expect(body).toHaveAttribute("data-plan", "standard");
   await expect(badge).toBeVisible();
 
   // #profile bounding box never shifts; ring uses cyan/blue aurora conic-gradient & rotates.
   expect(await profile.boundingBox()).toEqual(freeBox);
-  const proRing = await profile.evaluate((el) => {
+  const standardRing = await profile.evaluate((el) => {
     const style = getComputedStyle(el, "::before");
     return {
       bg: style.backgroundImage,
       anim: style.animationName,
     };
   });
-  expect(proRing.bg).toContain("conic-gradient");
-  expect(proRing.bg).toContain("rgb(6, 182, 212)");
-  expect(proRing.anim).toBe("profile-aurora-spin");
+  expect(standardRing.bg).toContain("conic-gradient");
+  expect(standardRing.bg).toContain("rgb(6, 182, 212)");
+  expect(standardRing.anim).toBe("profile-aurora-spin");
 
-  // Desktop 1280px check for Pro badge ring.
+  // Desktop 1280px check for Standard badge ring.
   await page.setViewportSize({ width: 1280, height: 820 });
-  await page.goto("/app?badge-pro-desktop#todo");
+  await page.goto("/app?badge-standard-desktop#todo");
+  await expect(body).toHaveAttribute("data-plan", "standard");
+  await expect(badge).toBeVisible();
+  await evidenceShot(page, "standard-badge-desktop-1280");
+
+  // 3. Upgrade to Pro via API and reload -> SSR /app injects data-plan="pro".
+  await setPlan(page, "pro", origin);
+  await page.reload();
   await expect(body).toHaveAttribute("data-plan", "pro");
   await expect(badge).toBeVisible();
-  await evidenceShot(page, "pro-badge-desktop-1280");
-
-  // 3. Upgrade to Premium via API and reload -> SSR /app injects data-plan="premium".
-  await setPlan(page, "premium", origin);
-  await page.reload();
-  await expect(body).toHaveAttribute("data-plan", "premium");
-  await expect(badge).toBeVisible();
-  const premRing = await profile.evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
-  expect(premRing).toContain("conic-gradient");
-  expect(premRing).toContain("rgb(52, 211, 153)");
+  const proRing = await profile.evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
+  expect(proRing).toContain("conic-gradient");
+  expect(proRing).toContain("rgb(52, 211, 153)");
 
   // Settings menu identity avatar also displays the aurora badge ring.
   await profile.click();
   const menu = page.locator("#settings-menu");
   await expect(menu.locator(".profile-avatar-frame .profile-plan-badge")).toBeVisible();
   await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
-  await evidenceShot(page, "premium-badge-menu-desktop-1280");
+  await evidenceShot(page, "pro-badge-menu-desktop-1280");
   await page.keyboard.press("Escape");
 
   // 3b. Upgrade to Apex via API and reload -> SSR /app injects data-plan="apex" with gold-prism aurora ring & crest.
@@ -149,15 +149,15 @@ test("オーロラバッジリングは無料では非表示で、Pro・Premium�
   await capture(page, "badge-downgraded-free");
 });
 
-test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛び立ち演出と動きを減らす設定を守る", async ({ page }) => {
+test("タップ反応と完了祝いは Standard・Pro・Apex で豪華になり、飛び立ち演出と動きを減らす設定を守る", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
   const { ask, origin } = await setup(page, "plan-motion-tiered");
   await seedDisplay(page, { companion: "hayate", theme: "light", sky: "off" });
 
-  // --- Pro: tap reaction & celebration ---
-  await setPlan(page, "pro", origin);
-  await ask("Proプランの確認事項");
-  await page.goto("/app?motion-pro#tasks");
+  // --- Standard: tap reaction & celebration ---
+  await setPlan(page, "standard", origin);
+  await ask("Standardプランの確認事項");
+  await page.goto("/app?motion-standard#tasks");
   await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
 
   // Verify Takeoff trail remains unchanged (exact 12 particles).
@@ -173,14 +173,14 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-trail-count", "12");
 
-  // Tap perched companion on Pro -> 8 stars burst, then auto-cleaned up.
+  // Tap perched companion on Standard -> 8 stars burst, then auto-cleaned up.
   await page.locator(".todo-perched-react").click();
-  const perchedBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='pro']");
+  const perchedBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='standard']");
   await expect(perchedBurst).toHaveCount(1);
   await expect(perchedBurst.locator("i.star")).toHaveCount(8);
   await expect(perchedBurst).toHaveCount(0);
 
-  // Reply to last question on Pro -> 2 celebrate rings + 32 burst pieces.
+  // Reply to last question on Standard -> 2 celebrate rings + 32 burst pieces.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const burst = document.querySelector(".todo-confetti");
@@ -194,27 +194,27 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
     }).observe(document.body, { childList: true, subtree: true });
   });
   const deck = page.locator("#cards .deck:not(.outgoing)");
-  await deck.locator("textarea").fill("Proで確認しました");
+  await deck.locator("textarea").fill("Standardで確認しました");
   await deck.locator("button[type=submit]").click();
-  const proConfetti = page.locator(".todo-confetti[data-plan='pro']");
-  await expect(proConfetti).toBeVisible();
-  await expect(proConfetti.locator("i.celebrate-ring")).toHaveCount(2);
-  await expect(proConfetti.locator("i")).toHaveCount(34);
-  await evidenceShot(page, "pro-celebrate-390");
+  const standardConfetti = page.locator(".todo-confetti[data-plan='standard']");
+  await expect(standardConfetti).toBeVisible();
+  await expect(standardConfetti.locator("i.celebrate-ring")).toHaveCount(2);
+  await expect(standardConfetti.locator("i")).toHaveCount(34);
+  await evidenceShot(page, "standard-celebrate-390");
   await page.evaluate(() => {
     for (const anim of document.getAnimations()) {
       if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
     }
   });
-  await expect(proConfetti).toHaveCount(0);
+  await expect(standardConfetti).toHaveCount(0);
 
-  // --- Premium: tap reaction & celebration ---
-  await setPlan(page, "premium", origin);
-  await ask("Premiumプランの確認事項");
-  await page.goto("/app?motion-premium#todo");
+  // --- Pro: tap reaction & celebration ---
+  await setPlan(page, "pro", origin);
+  await ask("Proプランの確認事項");
+  await page.goto("/app?motion-pro#todo");
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
 
-  // Tap perched companion on Premium -> smooth continuous 360deg spin without pausing upside down.
+  // Tap perched companion on Pro -> smooth continuous 360deg spin without pausing upside down.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const burst = document.querySelector(".todo-perched-react .todo-react-burst");
@@ -229,8 +229,8 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
     }).observe(document.body, { childList: true, subtree: true });
   });
   await page.locator(".todo-perched-react").click();
-  const perchedPremBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='premium']");
-  await expect(perchedPremBurst).toBeVisible();
+  const perchedProBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='pro']");
+  await expect(perchedProBurst).toBeVisible();
   const perchedSamples = await page.locator(".todo-perched-bird").evaluate((el) => {
     const hop = el.getAnimations().find((a) => a.id === "todo-companion-hop")!;
     const savedTime = hop.currentTime;
@@ -252,15 +252,15 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   }
   expect(perchedInvertedDeltas.length).toBeGreaterThanOrEqual(2);
   expect(Math.min(...perchedInvertedDeltas)).toBeGreaterThanOrEqual(12);
-  await evidenceShot(page, "premium-perched-tap-390");
+  await evidenceShot(page, "pro-perched-tap-390");
   await page.evaluate(() => {
     for (const anim of document.getAnimations()) {
       if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
     }
   });
-  await expect(perchedPremBurst).toHaveCount(0);
+  await expect(perchedProBurst).toHaveCount(0);
 
-  // Pause celebration on Premium to inspect aurora rings + 42 pieces + 720deg spin.
+  // Pause celebration on Pro to inspect aurora rings + 42 pieces + 720deg spin.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const burst = document.querySelector(".todo-confetti");
@@ -273,28 +273,28 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
       }
     }).observe(document.body, { childList: true, subtree: true });
   });
-  const premDeck = page.locator("#cards .deck:not(.outgoing)");
-  await premDeck.locator("textarea").fill("Premiumで承認します");
-  await premDeck.locator("button[type=submit]").click();
-  const premConfetti = page.locator(".todo-confetti[data-plan='premium']");
-  await expect(premConfetti).toBeVisible();
-  await expect(premConfetti.locator("i.celebrate-aurora-ring")).toHaveCount(3);
-  await expect(premConfetti.locator("i.aurora-star")).toHaveCount(14);
-  await expect(premConfetti.locator("i.feather")).toHaveCount(14);
-  const premSpin720 = await page.locator("#todo-greeting-replay svg").evaluate((el) => {
+  const proDeck = page.locator("#cards .deck:not(.outgoing)");
+  await proDeck.locator("textarea").fill("Proで承認します");
+  await proDeck.locator("button[type=submit]").click();
+  const proConfetti = page.locator(".todo-confetti[data-plan='pro']");
+  await expect(proConfetti).toBeVisible();
+  await expect(proConfetti.locator("i.celebrate-aurora-ring")).toHaveCount(3);
+  await expect(proConfetti.locator("i.aurora-star")).toHaveCount(14);
+  await expect(proConfetti.locator("i.feather")).toHaveCount(14);
+  const proSpin720 = await page.locator("#todo-greeting-replay svg").evaluate((el) => {
     const anim = el.getAnimations().find((a) => a.id === "todo-celebrate");
     return (anim?.effect as KeyframeEffect)?.getKeyframes().some((k) => String(k.transform).includes("720deg"));
   });
-  expect(premSpin720).toBe(true);
-  await evidenceShot(page, "premium-celebrate-390");
+  expect(proSpin720).toBe(true);
+  await evidenceShot(page, "pro-celebrate-390");
   await page.evaluate(() => {
     for (const anim of document.getAnimations()) {
       if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
     }
   });
-  await expect(premConfetti).toHaveCount(0);
+  await expect(proConfetti).toHaveCount(0);
 
-  // Tap empty Todo companion on Premium -> aurora ring + 14 sparkles, smooth continuous 360deg spin without pausing at 180deg.
+  // Tap empty Todo companion on Pro -> aurora ring + 14 sparkles, smooth continuous 360deg spin without pausing at 180deg.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const burst = document.querySelector(".todo-react-burst");
@@ -308,7 +308,7 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
     }).observe(document.body, { childList: true, subtree: true });
   });
   await page.locator("#todo-greeting-replay").click();
-  const tapBurst = page.locator("#todo-greeting-replay .todo-react-burst[data-plan='premium']");
+  const tapBurst = page.locator("#todo-greeting-replay .todo-react-burst[data-plan='pro']");
   await expect(tapBurst).toBeVisible();
   await expect(tapBurst.locator("i.react-aurora-ring")).toHaveCount(1);
   await expect(tapBurst.locator("i.aurora-star")).toHaveCount(7);
@@ -339,7 +339,7 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   }
   expect(invertedDeltas.length).toBeGreaterThanOrEqual(2);
   expect(Math.min(...invertedDeltas)).toBeGreaterThanOrEqual(12);
-  await evidenceShot(page, "premium-tap-390");
+  await evidenceShot(page, "pro-tap-390");
   await page.evaluate(() => {
     for (const anim of document.getAnimations()) {
       if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
@@ -436,7 +436,7 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
 test("時間帯と天気に応じた低確率の雲海・オーロラと、鷹テイストの通過モチーフ3種が表示され可読性と動き設定を守る", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { ask, origin } = await setup(page, "sky-rare-visitors");
-  await setPlan(page, "premium", origin);
+  await setPlan(page, "pro", origin);
   await seedDisplay(page, { companion: "hayate", theme: "auto", sky: "off" });
 
   // 1. Morning (06:30): low roll reveals Sea of Clouds + wing-plane, crested mini-hawks & winged Taka balloon.
