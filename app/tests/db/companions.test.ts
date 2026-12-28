@@ -72,8 +72,13 @@ test("背景を固定すると相棒を替えても維持し、未設定や未�
 
 test("相棒ごとに固有の Gemini Live 音声プリセットと試聴パラメータを持ち、不正な音声定義を拒否する", () => {
   assert.equal(hayate.voice.preset, "Puck");
-  assert.equal(nagi.voice.preset, "Charon");
-  assert.equal(akane.voice.preset, "Aoede");
+  assert.equal(nagi.voice.preset, "Achernar");
+  assert.equal(akane.voice.preset, "Zephyr");
+  assert.equal(catalog.resolve("retired").voice.preset, "Puck");
+  assert.match(nagi.voice.style, /柔らかい女性の声/);
+  assert.match(akane.voice.style, /親しみやすい女性の声/);
+  assert.deepEqual(catalog.options.map(({voice}) => [voice.previewPitch, voice.previewRate]),
+    [[1.06, 1.06], [1.1, 0.94], [1.22, 1.04]]);
   const presets = new Set(catalog.options.map((c) => c.voice.preset));
   assert.equal(presets.size, catalog.options.length);
   assert.throws(() =>

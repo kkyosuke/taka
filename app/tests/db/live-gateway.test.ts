@@ -91,6 +91,8 @@ const validEnv: LiveGatewayEnv & { TAKA_CRON_SECRET: string; BETTER_AUTH_URL: st
 test("Gemini Live プロトコル生成はモデル・音声・モダリティ・PCM 境界を検証する", () => {
   assert.equal(liveGatewayModel, "gemini-live-1");
   assert.equal(isValidLiveVoiceName("Puck"), true);
+  assert.equal(isValidLiveVoiceName("Achernar"), true);
+  assert.equal(isValidLiveVoiceName("Zephyr"), true);
   assert.equal(isValidLiveVoiceName("Charon"), true);
   assert.equal(isValidLiveVoiceName("Aoede"), true);
   assert.equal(isValidLiveVoiceName(""), false);

@@ -169,7 +169,7 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
       uid: "u",
       bid: "b-1",
       cid: "nagi",
-      vp: "Charon",
+      vp: "Achernar",
       gh: true,
       dur: 120,
       exp: now + LIVE_SESSION_TICKET_TTL_MS,
@@ -232,6 +232,12 @@ test("Live セッションチケットの署名と検証は改ざん・期限切
     fakeSecret,
   );
   assert.equal(verifyLiveTicket(mismatched, fakeSecret, now), undefined);
+
+  // A short-lived ticket issued before a voice change must not override the new catalog.
+  for (const [cid, vp] of [["nagi","Charon"],["akane","Aoede"]] as const) {
+    const old = signLiveTicket({ sid:"old", uid:"u", bid:"b-1", cid, vp, gh:false, dur:60, exp:now+10_000 }, fakeSecret);
+    assert.equal(verifyLiveTicket(old, fakeSecret, now), undefined);
+  }
 
   const invalidScreen = signLiveTicket(
     {
@@ -344,13 +350,13 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
   );
   assert.equal(nagiGrant.wsPath, liveWsPath);
   assert.equal(nagiGrant.companion.id, "nagi");
-  assert.equal(nagiGrant.companion.voicePreset, "Charon");
+  assert.equal(nagiGrant.companion.voicePreset, "Achernar");
   assert.equal(nagiGrant.maxDurationSec, 180);
   assert.equal(nagiGrant.monthlyLimitSec, 180);
   assert.equal(nagiGrant.remainingSec, 180);
   const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret, baseTime.getTime());
   assert.ok(decoded);
-  assert.equal(decoded.vp, "Charon");
+  assert.equal(decoded.vp, "Achernar");
   assert.equal(decoded.pid, ownedProject.id);
   assert.equal(decoded.workspace, true);
   assert.equal(decoded.dur, 180);
@@ -438,7 +444,7 @@ test("createLiveSession は認証・同意・相棒声正本・プロジェク�
     createLiveSession(
       db,
       actor,
-      { consent: true, companion: "hayate", voicePreset: "Aoede" },
+      { consent: true, companion: "hayate", voicePreset: "Zephyr" },
       liveEnv,
       fakeSecret,
     ),
@@ -572,7 +578,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       uid: actor.userId!,
       bid: actor.boardId,
       cid: "nagi",
-      vp: "Charon",
+      vp: "Achernar",
       sc: "Todo",
       gh: false,
       dur: 60,
@@ -587,14 +593,14 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
     },
   });
 
-  // Setup sent with Nagi's Charon voice, audio modality, BLOCKING tools, and transcriptions.
+  // Setup sent with Nagi's Achernar voice, audio modality, BLOCKING tools, and transcriptions.
   assert.equal(upstream.sent.length, 1);
   const setup = (upstream.sent[0] as { setup: Record<string, unknown> }).setup;
   assert.equal(setup.model, `models/${liveGatewayModel}`);
   assert.deepEqual(
     (setup.generationConfig as { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } } })
       .speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
-    "Charon",
+    "Achernar",
   );
   const toolDecls = (setup.tools as Array<{ functionDeclarations: Array<{ behavior?: string }> }>)[0]
     .functionDeclarations;
@@ -610,7 +616,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   // Complete setup -> client receives ready with companion voice metadata & ticket's plan duration.
   upstream.emitMessage({ setupComplete: {} });
   assert.equal(client.sent[0].type, "ready");
-  assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Charon");
+  assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Achernar");
   assert.equal(client.sent[0].maxDurationSec, 60);
 
   // Audio chunk after ready is relayed to upstream as 16kHz PCM via realtimeInput.audio.
@@ -798,7 +804,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   bridgeLiveSession({
     client: initIdleClient,
     upstream: initIdleUpstream,
-    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-init-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Zephyr", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -809,6 +815,10 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       initIdleOutcome = s.outcome;
     },
   });
+  const akaneSetup = initIdleUpstream.sent[0].setup as {
+    generationConfig: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } } };
+  };
+  assert.equal(akaneSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Zephyr");
   initIdleUpstream.emitMessage({ setupComplete: {} });
   const initAudioPump = setInterval(() => {
     initIdleClient.emitMessage({ type: "audio", data: "AAAA" });
@@ -826,7 +836,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   const idleSession = bridgeLiveSession({
     client: idleClient,
     upstream: idleUpstream,
-    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, dur: 60, exp: Date.now() + 60_000 },
+    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Zephyr", gh: false, dur: 60, exp: Date.now() + 60_000 },
     model: liveGatewayModel,
     toolsProfile,
     executeTool,
@@ -873,6 +883,8 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.equal(parseLiveClientMessage(JSON.stringify({ type: "close", pad: "a".repeat(LIVE_CLIENT_MAX_MESSAGE_BYTES) })), undefined);
   assert.equal(parseLiveClientMessage(JSON.stringify({ type: "text", text: "a".repeat(4001) })), undefined);
   assert.equal(parseLiveClientMessage("not-json"), undefined);
+  assert.match(buildLiveSystemInstruction(nagi), /穏やかで柔らかい女性の声/);
+  assert.match(buildLiveSystemInstruction(akane), /明るく親しみやすい女性の声/);
   assert.match(buildLiveSystemInstruction(akane, { screen: "Todo", projectScoped: true }), /アカネ/);
 });
 

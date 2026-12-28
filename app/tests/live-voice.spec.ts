@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedDisplay } from "./contrast";
+import { catalog } from "../src/shared/companions.ts";
 import { login } from "./task-client";
 import { DatabaseSync } from "node:sqlite";
 import { localDatabase } from "../src/server/db/local.ts";
@@ -157,6 +159,11 @@ async function installLiveVoiceMocks(page: Page) {
   });
 }
 
+function sessionCompanion(value: unknown) {
+  const {id, name, voice} = catalog.resolve(String(value));
+  return {id, name, voicePreset: voice.preset, voiceLabel: voice.label};
+}
+
 async function enableLiveVoiceRoutes(
   page: Page,
   options: {
@@ -199,13 +206,6 @@ async function enableLiveVoiceRoutes(
       });
       return;
     }
-    const presets: Record<string, { name: string; voicePreset: string; voiceLabel: string }> = {
-      hayate: { name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" },
-      nagi: { name: "ナギ", voicePreset: "Charon", voiceLabel: "穏やかで落ち着いた声" },
-      akane: { name: "アカネ", voicePreset: "Aoede", voiceLabel: "明るく軽やかな声" },
-    };
-    const cid = String(body.companion ?? "hayate");
-    const chosen = presets[cid] ?? presets.hayate;
     const maxDurationSec = options.liveVoicePolicy?.maxDurationSec ?? 180;
     const monthlyLimitSec =
       options.liveVoicePolicy !== undefined ? options.liveVoicePolicy.monthlyLimitSec : 180;
@@ -218,7 +218,7 @@ async function enableLiveVoiceRoutes(
         sessionId: "live-session-e2e",
         ticket: "e2e-ticket-token",
         wsPath: "/api/tasks/live",
-        companion: { id: cid, ...chosen },
+        companion: sessionCompanion(body.companion),
         maxDurationSec,
         idleTimeoutSec: 30,
         monthlyLimitSec,
@@ -427,19 +427,13 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
           },
         };
       }
-      const cid = String(body.companion ?? "hayate");
-      const meta = cid === "nagi"
-        ? { name: "ナギ", voicePreset: "Charon", voiceLabel: "穏やかで落ち着いた声" }
-        : cid === "akane"
-          ? { name: "アカネ", voicePreset: "Aoede", voiceLabel: "明るく軽やかな声" }
-          : { name: "ハヤテ", voicePreset: "Puck", voiceLabel: "爽やかでハキハキ" };
       return {
         status: 200,
         json: {
           sessionId: "live-pc-e2e",
           ticket: "e2e-pc-ticket",
           wsPath: "/api/tasks/live",
-          companion: { id: cid, ...meta },
+          companion: sessionCompanion(body.companion),
           maxDurationSec: 180,
           idleTimeoutSec: 30,
           monthlyLimitSec: 900,
@@ -533,6 +527,9 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   await expect(voiceCard.locator("[data-voice-title]")).toHaveText("ハヤテの声");
   await expect(voiceCard.locator("[data-voice-preset]")).toContainText("爽やかでハキハキ · Puck");
 
+  const preview = voiceCard.locator("[data-voice-preview]");
+  const latestSample = () => page.evaluate(() =>
+    (window as unknown as { __liveTest: { spokenUtterances: object[] } }).__liveTest.spokenUtterances.at(-1));
   // Preview speech synthesis for Hayate.
   await voiceCard.locator("[data-voice-preview]").click();
   await expect(voiceCard.locator("[data-voice-status]")).toContainText("ハヤテ（爽やかでハキハキ）のイメージを試聴中");
@@ -543,19 +540,35 @@ test("PC のヘッダーボタン起動、エラー時のフォールバック�
   expect(spoken.at(-1)?.lang).toBe("ja-JP");
   expect(spoken.at(-1)?.text).toContain("ハヤテです");
 
-  // Switch to Nagi -> voice card updates to Charon.
+  expect(await latestSample()).toMatchObject({pitch:1.06, rate:1.06});
+  // Switch to Nagi -> voice card updates to Achernar.
   const nextCompanion = page.getByRole("group", { name: "相棒キャラクター" }).getByRole("button", { name: "次のキャラクター" });
   await nextCompanion.click();
   await expect(voiceCard.locator("[data-voice-title]")).toHaveText("ナギの声");
-  await expect(voiceCard.locator("[data-voice-preset]")).toContainText("穏やかで落ち着いた声 · Charon");
+  await expect(voiceCard.locator("[data-voice-preset]")).toContainText("穏やかで柔らかい声 · Achernar");
   if (captureEvidence) {
     await page.screenshot({ path: `${evidenceDir}/companion-voice-settings-390.png` });
   }
 
-  // Switch to Akane -> voice card updates to Aoede.
+  await preview.scrollIntoViewIfNeeded();
+  await capture(page,"voice-settings-nagi-390");
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+  await preview.click();
+  expect(await latestSample()).toMatchObject({text:"ナギです。ひと休みしよう。", lang:"ja-JP", pitch:1.1, rate:0.94});
+  // Switch to Akane -> voice card updates to Zephyr.
   await nextCompanion.click();
   await expect(voiceCard.locator("[data-voice-title]")).toHaveText("アカネの声");
-  await expect(voiceCard.locator("[data-voice-preset]")).toContainText("明るく軽やかな声 · Aoede");
+  await expect(voiceCard.locator("[data-voice-preset]")).toContainText("明るく親しみやすい声 · Zephyr");
+  await preview.scrollIntoViewIfNeeded();
+  await capture(page,"voice-settings-akane-390");
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+  await preview.click();
+  expect(await latestSample()).toMatchObject({text:"アカネです。ひと息つこう！", lang:"ja-JP", pitch:1.22, rate:1.04});
+  await preview.click();
+  await page.evaluate(() => Object.defineProperty(window, "speechSynthesis", {value:undefined}));
+  await preview.click();
+  await expect(voiceCard.locator("[data-voice-status]")).toContainText("試聴に未対応");
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
 });
 
 test("通話中にタブが非表示（visibilitychange）になると自動で音声会話を停止しマイクと WebSocket を解放する", async ({
@@ -625,6 +638,53 @@ test("通話中にタブが非表示（visibilitychange）になると自動で�
 // hardware, the Upgrade transport and the provider's sequence of calls are simulated.
 interface TestLiveWindow {
   __liveTest: { sockets: { sent: string[]; emit(frame: unknown): void }[] };
+}
+
+for (const [id, name, preset, width] of [
+  ["nagi","ナギ","Achernar",320],
+  ["akane","アカネ","Zephyr",390],
+  ["nagi","ナギ","Achernar",1280],
+] as const) {
+  test("相棒の声を再接続でも維持する " + width, async ({page}) => {
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await seedDisplay(page,{companion:id,theme:width===320?"dark":"light",textSize:width===320?"largest":"standard"});
+    await installLiveVoiceMocks(page);
+    await enableLiveVoiceRoutes(page);
+    const grants: Record<string,unknown>[]=[];
+    page.on("request",r=>{if(r.url().endsWith("/api/tasks/live/session")) grants.push(r.postDataJSON());});
+    await login(page, "voice-choice-"+width+"@example.test");
+    const chat = await openHayate(page,false,name);
+    await chat.locator(".hayate-live-trigger").click();
+    const stage=chat.locator(".hayate-live-stage");
+    const pill=stage.locator(".hayate-live-voice-pill");
+    await expect(pill).toContainText(preset);
+    await expect(pill).toContainText(name);
+    expect(grants).toHaveLength(0);
+    expect(await stage.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    const start=stage.locator("[data-live-start]");
+    await expect(start).toBeInViewport();
+    const bounds = (await start.boundingBox())!;
+    expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
+    if (process.env.TAKA_SCREENSHOTS) console.log("live-start",width,bounds.width,bounds.height);
+    await capture(page,"voice-"+id+"-"+width);
+    for (const attempt of [0,1]) {
+      await (attempt===0?start:stage.locator("[data-live-retry]")).click();
+      await page.waitForFunction(i=>(window as unknown as TestLiveWindow).__liveTest.sockets.length>i,attempt);
+      expect(grants).toHaveLength(attempt+1);
+      expect(grants[attempt]).toMatchObject({companion:id,consent:true});
+      expect(grants[attempt]).not.toHaveProperty("voicePreset");
+      await page.evaluate(i=>(window as unknown as TestLiveWindow).__liveTest.sockets[i].emit({type:"ready",workspace:true,maxDurationSec:180}),attempt);
+      await expect(stage).toHaveAttribute("data-live-state","listening");
+      await expect(pill).toContainText(preset);
+      if (!attempt) {
+        await page.evaluate(()=>(window as unknown as TestLiveWindow).__liveTest.sockets[0].emit({type:"closed",reason:"idle_timeout"}));
+        await expect(stage).toHaveAttribute("data-live-state","ended");
+      }
+    }
+    await stage.locator("[data-live-end]").click();
+    await expect(stage).toBeHidden();
+  });
 }
 
 async function workspaceSession(page: Page, name: string, width: number, draft = false) {
