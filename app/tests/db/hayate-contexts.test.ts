@@ -296,3 +296,12 @@ test("ハヤテに聞く入力欄の「＋」と「＠」は44pxのタップ領�
     /\.hayate-ask form \.hayate-context-button\s*\{[^}]*width:\s*var\(--ask-leading-size\);[^}]*min-width:\s*var\(--ask-leading-size\);[^}]*margin-inline-start:\s*calc\(var\(--ask-gap\)\s*\*\s*-1\);/s,
   );
 });
+
+test("入力欄の@には件数を重ねず、読み上げ名とドックの件数を維持する", () => {
+  const js = readFileSync("public/live/hayate-contexts.js", "utf8");
+  const css = readFileSync("public/live/hayate.css", "utf8");
+  assert.doesNotMatch(js, /hayate-context-count|triggerBtn\.append/);
+  assert.doesNotMatch(css, /hayate-context-count/);
+  assert.ok(js.includes("コンテキストを追加（現在${count}件）"));
+  assert.ok(js.includes("コンテキストを管理・追加（現在${totalCount}件）"));
+});
