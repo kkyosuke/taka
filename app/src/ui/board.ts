@@ -11,6 +11,11 @@ import {
 import { snapshotEligibility } from "../shared/dependency-eligibility.ts";
 import { instructionLearningModeMeta } from "../shared/instruction-learning.ts";
 import { instructionHookMeta } from "@taka/mcp/instruction-hooks";
+import {
+  mcpPromptCatalog,
+  mcpResourceCatalog,
+  mcpResourceTemplateCatalog,
+} from "@taka/mcp/capabilities";
 import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedule-values";
 import {
   composeTaskStartAt,
@@ -27,6 +32,11 @@ Object.assign(window, {
   updateAgentGuide,
   taskStatuses: statuses,
   instructionHooks: instructionHookMeta,
+  takaMcpCapabilities: Object.freeze({
+    prompts: mcpPromptCatalog,
+    resources: mcpResourceCatalog,
+    resourceTemplates: mcpResourceTemplateCatalog,
+  }),
   instructionLearningModes: instructionLearningModeMeta,
   snapshotEligibility,
   awaitsAgentResume,

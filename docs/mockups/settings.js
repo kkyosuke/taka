@@ -578,6 +578,57 @@ const preferences = (() => {
         ${agent.work.length ? "disabled" : ""}>${glyph("trash")}エージェントを削除</button>
     </section>`;
   }
+  function mcpCapabilitiesSection() {
+    const taskApi = `<div class="mcp-capabilities-group">
+          <h4>タスク API の URL</h4>
+          <div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div>
+        </div>`;
+    const caps = window.takaMcpCapabilities;
+    if (!caps || (!caps.prompts?.length && !caps.resources?.length && !caps.resourceTemplates?.length)) {
+      return `<details><summary>タスク API の URL</summary><div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div></details>`;
+    }
+    const promptItems = (caps.prompts || [])
+      .map(
+        (p) => `<div class="mcp-cap-item" data-mcp-prompt="${escape(p.name)}">
+          <div class="mcp-cap-meta">
+            <code class="mcp-cap-code">/${escape(p.name)}</code>
+            <span class="mcp-cap-title">${escape(p.title)}</span>
+            <span class="mcp-cap-desc">${escape(p.description)}</span>
+          </div>
+          <button type="button" class="mcp-cap-copy" data-action="copy-mcp-cap" data-copy-value="/${escape(p.name)}" aria-label="${escape(p.name)} をコピー" title="${escape(p.name)} をコピー">${glyph("copy")}</button>
+        </div>`,
+      )
+      .join("");
+    const resourceItems = [...(caps.resources || []), ...(caps.resourceTemplates || [])]
+      .map((r) => {
+        const uri = r.uri || r.uriTemplate;
+        return `<div class="mcp-cap-item" data-mcp-resource="${escape(uri)}">
+          <div class="mcp-cap-meta">
+            <code class="mcp-cap-code">${escape(uri)}</code>
+            <span class="mcp-cap-title">${escape(r.title)}</span>
+            <span class="mcp-cap-desc">${escape(r.description)}</span>
+          </div>
+          <button type="button" class="mcp-cap-copy" data-action="copy-mcp-cap" data-copy-value="${escape(uri)}" aria-label="${escape(uri)} をコピー" title="${escape(uri)} をコピー">${glyph("copy")}</button>
+        </div>`;
+      })
+      .join("");
+    return `<details class="mcp-capabilities" data-mcp-capabilities>
+      <summary>定型プロンプト・API 詳細</summary>
+      <div class="mcp-capabilities-body">
+        <p class="s-note">スキル機能を持たない MCP クライアントでも、次の定型プロンプト（Prompts）と参照リソース（Resources）を直接利用できます。</p>
+        <div class="mcp-capabilities-group">
+          <h4>定型プロンプト（Prompts）</h4>
+          ${promptItems}
+        </div>
+        <div class="mcp-capabilities-group">
+          <h4>参照リソース（Resources）</h4>
+          ${resourceItems}
+        </div>
+        ${taskApi}
+        <p class="s-note" id="mcp-cap-status" role="status"></p>
+      </div>
+    </details>`;
+  }
   function mcpView(i) {
     const agent = agents[i];
     if (live) {
@@ -615,7 +666,7 @@ const preferences = (() => {
         <div id="key-result" role="status"></div>
         <button class="s-primary" data-action="issue" data-agent-id="${agent.id}">${agent.active ? "API キーを再発行" : "API キーを発行"}</button>
         ${agent.active ? `<button class="s-danger" data-action="revoke" data-agent-id="${agent.id}">API キーを失効</button>` : ""}
-        <details><summary>タスク API の URL</summary><div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div></details>
+        ${mcpCapabilitiesSection()}
         ${deletionSection(agent)}`;
     }
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
@@ -2260,6 +2311,18 @@ const preferences = (() => {
       } catch {
         window.getSelection().selectAllChildren(url);
         status.textContent = "選択された内容をコピーしてください。";
+      }
+    }
+    if (action === "copy-mcp-cap") {
+      const value = button.dataset.copyValue || "";
+      const code = button.closest(".mcp-cap-item")?.querySelector("code");
+      const status = get("#mcp-cap-status");
+      try {
+        await navigator.clipboard.writeText(value);
+        if (status) status.textContent = `${value} をコピーしました。`;
+      } catch {
+        if (code) window.getSelection().selectAllChildren(code);
+        if (status) status.textContent = "選択された内容をコピーしてください。";
       }
     }
     if (action === "logout")

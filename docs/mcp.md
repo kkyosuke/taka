@@ -251,6 +251,31 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 
 Web の「依頼する」で登録した通常の単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
 
+## MCP Prompts・Resources
+
+スキル機能を持たない MCP クライアントでも標準手順と読み取り専用の状態参照を利用できるよう、MCP 標準の **Prompts** と **Resources** を提供しています（定義の正本は `mcp/src/capabilities.ts`）。
+
+### 定型プロンプト（Prompts）
+
+| 名前 | 引数 | 用途 |
+| --- | --- | --- |
+| `taka_patrol` | `focus`（任意：`all` / `replies` / `assigned`） | 自分宛ての返信・引き継ぎ・再開・停滞・着手可能タスクを優先順に 1 回巡回する |
+| `taka_morning_brief` | `project_id`（任意） | 状態を変更せず、返信待ち・期限超過・停滞・今日の定期タスクを棚卸しする |
+| `taka_triage_intake` | `limit`（任意：`1`〜`20`） | 未割当のざっくり依頼と過去実績を確認し、根拠がある候補のみ振り分ける |
+| `taka_review_ready` | `task_id`（必須：ID または `#番号`） | 最新状態と `before_review` 指示を確認し、構造化レポートで確認依頼を整える |
+
+### 参照リソース（Resources）
+
+| URI / テンプレート | 用途 |
+| --- | --- |
+| `taka://instructions/active` | 適用中のボード全体ルール（`on_claim`）と共通運用ガイド（JSON） |
+| `taka://pending-actions` | 自分宛ての対応待ち一覧と `agent_inbox`（JSON） |
+| `taka://projects` | 所有および参加中の共有プロジェクト一覧と共有役割（JSON） |
+| `taka://schedules/active` | 有効な定期予定と次回実行日時・ワークフロー構成（JSON） |
+| `taka://tasks/{task_id}` | タスク ID または正の整数番号で取得する最新詳細・履歴（JSON） |
+
+いずれも接続中エージェントの権限・共有プロジェクト役割・利用同意の範囲内でのみ読み取り専用データを返します。
+
 ## 短い作業内容と報告を書く
 
 - `create_task` / `update_task` の `brief: {goal, work, done}` は、目的（100文字）、作業（160文字）、完了条件（100文字）を各1行で指定する。従来の `description` と同時に送らない。

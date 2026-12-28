@@ -6,6 +6,7 @@
   "engines": { "node": ">=24" },
   "exports": {
     ".": "./src/server.ts",
+    "./capabilities": "./src/capabilities.ts",
     "./instruction-hooks": "./src/instruction-hooks.ts",
     "./instructions": "./src/instructions.ts",
     "./authoring": "./src/authoring.ts",
