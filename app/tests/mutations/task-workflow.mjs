@@ -10,7 +10,7 @@ export default {
     // 1. One-off workflow runWorkflow coalescing & step spawning in service.ts
     [
       "service",
-      "kind === \"claim\" && (current.scheduleId || current.workflow?.steps?.length) ? id : null;",
+      "kind === \"claim\" && (current.scheduleId || countWorkflowLanes(current.workflow) > 0) ? id : null;",
       "kind === \"claim\" && current.scheduleId ? id : null;",
     ],
     [
@@ -46,7 +46,7 @@ export default {
     ],
     [
       "service",
-      "(stepAgentIds.some((id) => id !== effectiveAgentId) ||\n      prior?.step_agent_ids?.some((id) => id && id !== effectiveAgentId))",
+      "(stepAgentIds.some((id) => id !== effectiveAgentId) ||\n      workflowAgentIds(prior).some((id) => id !== effectiveAgentId))",
       "(stepAgentIds.some((id) => id !== effectiveAgentId))",
     ],
     [
@@ -77,7 +77,7 @@ export default {
     ],
     [
       "service",
-      "if (current.workflow?.steps?.length)\n      throw new TaskError(409, \"子タスクの実行順が設定されているため、人担当に変更できません。\");",
+      "if (countWorkflowLanes(current.workflow) > 0)\n      throw new TaskError(409, \"子タスクの実行順が設定されているため、人担当に変更できません。\");",
       "",
     ],
     [
@@ -108,7 +108,7 @@ export default {
     ],
     [
       "detail",
-      "const regularChildIds = task.runWorkflow?.steps?.length\n    ? task.childIds.filter((id) => !Number.isInteger(items.get(id)?.raw?.flowStep))\n    : task.childIds;",
+      "const regularChildIds = hasWorkflow\n    ? task.childIds.filter((id) => !Number.isInteger(items.get(id)?.raw?.flowStep))\n    : task.childIds;",
       "const regularChildIds = task.childIds;",
     ],
     [

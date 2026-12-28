@@ -85,6 +85,8 @@ export const task = sqliteTable(
     workflow: text("workflow", { mode: "json" }).$type<TaskWorkflow>(),
     tagRevision: text("tag_revision"),
     startAt: integer("start_at", { mode: "timestamp_ms" }),
+    flowStage: integer("flow_stage"),
+    flowLane: integer("flow_lane"),
   },
   (t) => [
     foreignKey({
@@ -107,6 +109,9 @@ export const task = sqliteTable(
       ],
     }),
     uniqueIndex("task_flow_step_uidx").on(t.parentId,t.flowStep),
+    uniqueIndex("task_flow_stage_lane_uidx")
+      .on(t.parentId, t.flowStage, t.flowLane)
+      .where(sql`${t.flowStage} IS NOT NULL`),
     index("task_parent_idx").on(t.parentId),
     index("task_duplicate_idx").on(t.boardId, t.duplicateOf),
     uniqueIndex("task_retry_uidx").on(t.retryOf),

@@ -144,11 +144,11 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
       <fieldset><legend>先行タスク</legend><small>すべて完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
-    ${task?.quickRequest || task?.assignedToOwner ? "" : `<details class="task-workflow"${(task?.workflow?.steps?.length || task?.runWorkflow?.steps?.length || draft?.detailed?.workflow?.steps?.length) ? " open" : ""}${parentId ? " hidden" : ""}>
+    ${task?.quickRequest || task?.assignedToOwner ? "" : `<details class="task-workflow"${(task?.workflow?.steps?.length || task?.workflow?.stages?.length || task?.runWorkflow?.steps?.length || task?.runWorkflow?.stages?.length || draft?.detailed?.workflow?.steps?.length || draft?.detailed?.workflow?.stages?.length) ? " open" : ""}${parentId ? " hidden" : ""}>
       <summary>${icon("M4 6h16M4 12h10M4 18h14")}子タスクの実行順<span class="workflow-count" hidden></span>${arrow}</summary>
       <fieldset class="plan-steps">
         <legend class="sr-only">子タスクの実行順</legend>
-        <small>親タスクの着手後に上から順に子タスクを自動作成します。開始タイミングは親の着手日（日本時間）基準です（時刻省略時は 00:00）。</small>
+        <small>親タスクの着手後に上から順に子タスクを自動作成します。「＋ 並列を追加」で同ステージの並列分岐（すべて完了で次へ）も設定できます（時刻省略時は 00:00）。</small>
         <ol></ol>
         <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
         <small data-step-count aria-live="polite"></small>
@@ -234,15 +234,22 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   const initialWorkflow = task
     ? (task.workflow ?? task.runWorkflow ?? null)
     : (draft?.detailed?.workflow ?? null);
-  const workflowStepRows = () =>
-    workflowDetails ? Array.from(workflowDetails.querySelectorAll(".plan-steps li")) : [];
+  const workflowStageRows = () =>
+    workflowDetails ? Array.from(workflowDetails.querySelectorAll(".plan-steps > ol > li")) : [];
+  const workflowLaneEls = () =>
+    workflowDetails ? Array.from(workflowDetails.querySelectorAll(".plan-steps .step-lane")) : [];
   function readWorkflowDraft() {
     if (!workflowDetails || workflowDetails.hidden) return null;
-    const stepRows = workflowStepRows();
-    if (!stepRows.length) return null;
-    const steps = stepRows.map((row) => row.querySelector("[name=step]")?.value ?? "");
-    const targets = stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
-    const { stepStarts } = collectAndValidateStepStarts(stepRows);
+    const stageRows = workflowStageRows();
+    if (!stageRows.length) return null;
+    if (typeof collectWorkflowStages === "function") {
+      const collected = collectWorkflowStages(stageRows);
+      if (collected.workflow) return collected.workflow;
+    }
+    const lanes = workflowLaneEls();
+    const steps = lanes.map((el) => el.querySelector("[name=step]")?.value ?? "");
+    const targets = lanes.map((el) => el.querySelector("[name=stepAgent]")?.value || null);
+    const { stepStarts } = collectAndValidateStepStarts(lanes);
     return {
       steps,
       ...(targets.some(Boolean) ? { step_agent_ids: targets } : {}),
@@ -251,7 +258,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   }
   function syncWorkflowCount() {
     if (!workflowDetails || !workflowCount) return;
-    const total = workflowStepRows().length;
+    const total = workflowLaneEls().length;
     workflowCount.hidden = !total;
     workflowCount.textContent = total ? total + "件" : "";
   }
@@ -264,15 +271,17 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       }
       return;
     }
-    const stepRows = workflowStepRows();
-    if (!stepRows.length) {
+    const stageRows = workflowStageRows();
+    if (!stageRows.length) {
       if (error.textContent.startsWith("子タスク")) {
         error.textContent = "";
         error.hidden = true;
       }
       return;
     }
-    const check = collectAndValidateStepStarts(stepRows);
+    const check = typeof collectWorkflowStages === "function"
+      ? collectWorkflowStages(stageRows)
+      : collectAndValidateStepStarts(workflowLaneEls());
     if (check.error) {
       error.textContent = check.error;
       error.hidden = false;
@@ -293,9 +302,9 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     for (const input of workflowDetails.querySelectorAll("[name=step], [name=stepDay]")) {
       input.disabled = disabled;
     }
-    for (const row of workflowStepRows()) {
-      const day = row.querySelector("[name=stepDay]");
-      const clock = row.querySelector("[name=stepClock]");
+    for (const lane of workflowLaneEls()) {
+      const day = lane.querySelector("[name=stepDay]");
+      const clock = lane.querySelector("[name=stepClock]");
       if (clock) {
         const hasDay = Boolean(day?.value);
         clock.hidden = !hasDay;
@@ -580,11 +589,12 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       return;
     }
     const allowWorkflow = Boolean(workflowDetails && !workflowDetails.hidden);
-    const stepRows = allowWorkflow ? workflowStepRows() : [];
+    const stageRows = allowWorkflow ? workflowStageRows() : [];
+    const laneEls = allowWorkflow ? workflowLaneEls() : [];
     let workflowPayload;
-    if (stepRows.length) {
-      for (const row of stepRows) {
-        const stepInput = row.querySelector("[name=step]");
+    if (stageRows.length) {
+      for (const lane of laneEls) {
+        const stepInput = lane.querySelector("[name=step]");
         if (!stepInput?.value.trim()) {
           if (workflowDetails) workflowDetails.open = true;
           stepInput?.setCustomValidity("作業名を入力してください");
@@ -592,20 +602,15 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
           return;
         }
       }
-      const validated = collectAndValidateStepStarts(stepRows);
-      if (validated.error) {
+      const collected = collectWorkflowStages(stageRows);
+      if (collected.error) {
         if (workflowDetails) workflowDetails.open = true;
-        error.textContent = validated.error;
+        error.textContent = collected.error;
         error.hidden = false;
-        validated.focusEl?.focus();
+        collected.focusEl?.focus();
         return;
       }
-      const targets = stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
-      workflowPayload = {
-        steps: stepRows.map((row) => row.querySelector("[name=step]").value.trim()),
-        ...(targets.some(Boolean) ? { step_agent_ids: targets } : {}),
-        ...(validated.stepStarts.some(Boolean) ? { step_starts: validated.stepStarts } : {}),
-      };
+      workflowPayload = collected.workflow;
     } else if (task && (task.workflow || task.runWorkflow)) {
       workflowPayload = null;
     }
@@ -748,7 +753,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
             assignee.onchange?.();
           }
           if (workflowDetails && planStepsApi) {
-            if (tpl.workflow?.steps?.length) {
+            if (tpl.workflow?.steps?.length || tpl.workflow?.stages?.length) {
               planStepsApi.replaceSteps(tpl.workflow);
               workflowDetails.open = true;
             } else {
@@ -768,13 +773,24 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     templateSaveBtn.onclick = () => {
       const proj = selectedProject();
       const wfDraft = readWorkflowDraft();
-      const validWf = wfDraft?.steps?.length && wfDraft.steps.every((s) => s.trim())
+      const validWf = wfDraft?.stages?.length && wfDraft.stages.every((st) => st.lanes?.length && st.lanes.every((l) => l.title?.trim()))
         ? {
-            steps: wfDraft.steps.map((s) => s.trim()),
-            ...(wfDraft.step_agent_ids?.length ? { step_agent_ids: wfDraft.step_agent_ids } : {}),
-            ...(wfDraft.step_starts?.length ? { step_starts: wfDraft.step_starts } : {}),
+            stages: wfDraft.stages.map((st) => ({
+              lanes: st.lanes.map((l) => ({
+                title: l.title.trim(),
+                ...(l.agent_id ? { agent_id: l.agent_id } : {}),
+                ...(l.start ? { start: l.start } : {}),
+              })),
+              ...(st.merge ? { merge: st.merge } : {}),
+            })),
           }
-        : null;
+        : wfDraft?.steps?.length && wfDraft.steps.every((s) => s.trim())
+          ? {
+              steps: wfDraft.steps.map((s) => s.trim()),
+              ...(wfDraft.step_agent_ids?.length ? { step_agent_ids: wfDraft.step_agent_ids } : {}),
+              ...(wfDraft.step_starts?.length ? { step_starts: wfDraft.step_starts } : {}),
+            }
+          : null;
       const agentVal = assignee?.value || "";
       const assignedAgentId = agentVal && !isHumanAssigneeValue(agentVal) ? agentVal : null;
       openSaveTemplateDialog({
@@ -808,13 +824,22 @@ function openTemplatePicker({ onApply }) {
   let scopeFilter = "all";
   let query = "";
 
+  const workflowTitles = (wf) =>
+    wf?.stages?.length
+      ? wf.stages.flatMap((st) => st.lanes.map((l) => l.title))
+      : (wf?.steps ?? []);
+  const workflowPreview = (wf) =>
+    wf?.stages?.length
+      ? wf.stages.map((st) => st.lanes.length > 1 ? `[${st.lanes.map((l) => l.title).join(" ∥ ")}]` : st.lanes[0]?.title || "").join(" → ")
+      : (wf?.steps ?? []).join(" → ");
+
   function render() {
     const q = query.trim().toLocaleLowerCase();
     const filtered = allItems.filter((item) => {
       if (scopeFilter === "personal" && item.shared) return false;
       if (scopeFilter === "shared" && !item.shared) return false;
       if (!q) return true;
-      const hay = [item.name, item.title, item.description, item.projectName, ...(item.workflow?.steps ?? [])]
+      const hay = [item.name, item.title, item.description, item.projectName, ...workflowTitles(item.workflow)]
         .filter(Boolean)
         .join(" ")
         .toLocaleLowerCase();
@@ -861,10 +886,11 @@ function openTemplatePicker({ onApply }) {
         projBadge.textContent = item.projectName;
         badges.append(projBadge);
       }
-      if (item.workflow?.steps?.length) {
+      const wfTitles = workflowTitles(item.workflow);
+      if (wfTitles.length) {
         const stepBadge = document.createElement("span");
         stepBadge.className = "template-pill is-workflow";
-        stepBadge.textContent = `${item.workflow.steps.length}工程`;
+        stepBadge.textContent = `${wfTitles.length}工程`;
         badges.append(stepBadge);
       }
       if (item.priority === "high") {
@@ -888,10 +914,10 @@ function openTemplatePicker({ onApply }) {
         desc.textContent = item.description.length > 120 ? item.description.slice(0, 120) + "…" : item.description;
         card.append(desc);
       }
-      if (item.workflow?.steps?.length) {
+      if (wfTitles.length) {
         const flowPreview = document.createElement("p");
         flowPreview.className = "template-card-flow";
-        flowPreview.textContent = item.workflow.steps.join(" → ");
+        flowPreview.textContent = workflowPreview(item.workflow);
         card.append(flowPreview);
       }
 
@@ -1012,7 +1038,12 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
   const box = workDialog(editing ? "レシピを編集" : "レシピとして保存");
   box.classList.add("template-save-dialog");
   const body = box.querySelector(".work-body");
-  const stepCount = seed.workflow?.steps?.length ?? 0;
+  const stepCount = seed.workflow?.stages?.length
+    ? seed.workflow.stages.reduce((sum, st) => sum + (st.lanes?.length ?? 0), 0)
+    : (seed.workflow?.steps?.length ?? 0);
+  const stepSummary = seed.workflow?.stages?.length
+    ? seed.workflow.stages.map((st) => st.lanes.length > 1 ? `[${st.lanes.map((l) => l.title).join(" ∥ ")}]` : st.lanes[0]?.title || "").join(" → ")
+    : (seed.workflow?.steps ?? []).join(" → ");
   const tagCount = seed.tagIds?.length ?? 0;
   body.innerHTML = `<form class="template-save-form">
     <label>レシピ名 <small class="required-mark" aria-hidden="true">必須</small>
@@ -1030,7 +1061,7 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
     </label>` : ""}
     ${stepCount ? `<label class="template-check-row">
       <input type="checkbox" name="includeWorkflow" checked>
-      <span>ワークフロー工程（${stepCount}工程：${escapeHtml(seed.workflow.steps.join(" → "))}）を含める</span>
+      <span>ワークフロー工程（${stepCount}工程：${escapeHtml(stepSummary)}）を含める</span>
     </label>` : ""}
     ${tagCount ? `<label class="template-check-row">
       <input type="checkbox" name="includeTags" checked>
@@ -1072,7 +1103,7 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
       shared,
       tagIds: includeTags && seed.projectId ? (seed.tagIds ?? []) : [],
       assignedAgentId: seed.assignedAgentId || null,
-      workflow: includeWorkflow && seed.workflow?.steps?.length ? seed.workflow : null,
+      workflow: includeWorkflow && stepCount ? seed.workflow : null,
     };
     form.inert = true;
     alertEl.hidden = true;

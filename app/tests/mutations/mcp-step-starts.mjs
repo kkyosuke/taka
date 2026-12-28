@@ -5,26 +5,26 @@ export default {
   cases: [
     [
       "schedules",
-      "const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, input.workflow));",
+      "const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, normalizedInputWorkflow));",
       "const preservesStepDelegations = false;",
       "mcp-step-starts",
     ],
     [
       "schedules",
-      "if (prev.steps.length !== next.steps.length) return false;",
-      "if (false && prev.steps.length !== next.steps.length) return false;",
+      "if (prevStages.length !== nextStages.length) return false;",
+      "if (false && prevStages.length !== nextStages.length) return false;",
       "mcp-step-starts",
     ],
     [
       "schedules",
-      "if (prev.steps[i] !== next.steps[i]) return false;",
-      "if (false && prev.steps[i] !== next.steps[i]) return false;",
+      "if (pLanes[l]!.title !== nLanes[l]!.title) return false;",
+      "if (false && pLanes[l]!.title !== nLanes[l]!.title) return false;",
       "mcp-step-starts",
     ],
     [
       "schedules",
-      "if ((prev.step_agent_ids?.[i] ?? null) !== (next.step_agent_ids?.[i] ?? null)) return false;",
-      "if (false && (prev.step_agent_ids?.[i] ?? null) !== (next.step_agent_ids?.[i] ?? null)) return false;",
+      "if ((pLanes[l]!.agent_id ?? null) !== (nLanes[l]!.agent_id ?? null)) return false;",
+      "if (false && (pLanes[l]!.agent_id ?? null) !== (nLanes[l]!.agent_id ?? null)) return false;",
       "mcp-step-starts",
     ],
     [

@@ -769,3 +769,148 @@ body .reply .review-decision .revision-draft button:first-child {
     display:none;
   }
 }
+
+/* Parallel workflow stages (Fan-out / Fan-in) — editor & W02 DAG view */
+.plan-steps .step-stage-body { flex:1; min-width:0; display:grid; gap:6px; }
+.plan-steps .step-stage-meta:not([hidden]) { display:flex; align-items:center; gap:6px; }
+.plan-steps .step-parallel-badge {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:999px;
+  font-size:11px; font-weight:700; background:#e7efff; color:#1848b8;
+}
+.plan-steps .step-lanes { display:grid; gap:6px; min-width:0; }
+.plan-steps .step-lane { display:flex; align-items:flex-start; gap:4px; min-width:0; }
+.plan-steps li.is-parallel-stage .step-stage-body {
+  padding:8px; border-radius:12px; border:1px solid #cdddfa; background:#f7faff;
+}
+.plan-steps li.is-parallel-stage .step-lane {
+  padding:6px; border-radius:10px; border:1px solid #dbe7fa; background:#fff;
+}
+.plan-form .plan-steps .step-lane-remove,
+.request-composer .plan-steps .step-lane-remove {
+  flex:none; min-width:36px; width:36px; min-height:44px; padding:0;
+  background:transparent; color:#aa3645; font-size:18px; border-radius:10px;
+}
+.plan-steps .step-lane-remove[hidden],
+.plan-steps li > [data-remove][hidden] { display:none; }
+.plan-steps .step-stage-actions { display:flex; align-items:center; justify-content:flex-start; }
+.plan-form .plan-steps .step-parallel-add,
+.request-composer .plan-steps .step-parallel-add {
+  width:auto; min-height:36px; padding:4px 11px; border-radius:999px;
+  font-size:12px; font-weight:700; background:#edf3ff; color:#1a49ba;
+  border:1px solid #d1e0fb; white-space:nowrap;
+}
+.plan-form .plan-steps .step-parallel-add:hover:enabled,
+.request-composer .plan-steps .step-parallel-add:hover:enabled {
+  background:#e1ecff; border-color:#b2cbf8;
+}
+.detail-workflow-mode {
+  padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;
+  background:#ece8ff; color:#4f35a6; white-space:nowrap;
+}
+.detail-workflow-dag {
+  display:grid; gap:4px; padding:12px; border-radius:12px;
+  border:1px solid var(--edge,#dce7f8);
+  background-color:#f8fbff;
+  background-image:radial-gradient(rgba(32, 88, 219, 0.14) 1px, transparent 1px);
+  background-size:16px 16px;
+}
+.dag-stage { display:grid; gap:6px; min-width:0; }
+.dag-stage-head { display:flex; align-items:center; gap:6px; }
+.dag-stage-label { font-size:11px; font-weight:750; color:var(--soft,#496082); letter-spacing:0.02em; }
+.dag-parallel-tag {
+  padding:1px 7px; border-radius:999px; font-size:11px; font-weight:700;
+  background:#e6efff; color:#1949ba;
+}
+.dag-lanes {
+  display:grid; gap:8px; min-width:0;
+  grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.dag-node {
+  display:grid; gap:5px; min-width:0; padding:10px 11px; border-radius:12px;
+  border:1px solid #d6e3f7; background:#fff; text-decoration:none; color:inherit;
+  box-shadow:0 1px 2px rgba(20, 44, 84, 0.04);
+  transition:border-color 140ms ease, background-color 140ms ease;
+}
+a.dag-node:is(:hover, :focus-visible) { border-color:#7ea7f0; background:#f5f9ff; }
+.dag-node.is-unspawned { background:#f5f7fb; border-style:dashed; border-color:#c8d5e8; }
+.dag-node[data-step-state="completed"] { border-color:#9edbc8; background:#f4fcf9; }
+.dag-node[data-step-state="in_progress"] { border-color:#9abaf8; background:#f4f8ff; }
+.dag-node[data-step-state="waiting_for_input"] { border-color:#f0c68c; background:#fffaf2; }
+.dag-node[data-step-state="cancelled"] { border-color:#ebb4bc; background:#fff6f7; }
+.dag-node-top { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; }
+.dag-node .detail-workflow-num { width:auto; min-width:28px; height:24px; padding:0 7px; border-radius:999px; font-size:11px; }
+.dag-node .detail-workflow-title { font-size:13.5px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
+.dag-bridge { display:grid; justify-items:center; gap:2px; padding:2px 0; }
+.dag-connector { display:block; width:min(100%, 240px); height:24px; fill:none; stroke:#9ab6e5; stroke-width:2; stroke-linecap:round; }
+.dag-bridge.is-linear .dag-connector { width:40px; height:18px; }
+.dag-gate-pill {
+  display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px;
+  font-size:11.5px; font-weight:700; border:1px solid transparent; text-align:center;
+}
+.dag-gate-pill.is-waiting { background:#fff7e6; border-color:#f0cf92; color:#864b08; }
+.dag-gate-pill.is-merged { background:#e7f8f2; border-color:#9edbc8; color:#0d6a52; }
+.dag-gate-pill.is-split { background:#eaf1ff; border-color:#bfd4fa; color:#1949ba; }
+.dag-gate-pill.is-cancelled { background:#fdecee; border-color:#efb8c0; color:#a42533; }
+.plan-flow.is-parallel-plan .plan-flow-lane { display:grid; gap:2px; padding:6px 8px; border-radius:10px; border:1px solid #dbe6f8; background:#f8fbff; }
+.plan-flow.is-parallel-plan .plan-stage-parallel { font-size:11.5px; font-weight:700; color:#1b4bbd; }
+@media (max-width:800px) {
+  body:has(> #mobile-sky[data-light=night]) .plan-steps li.is-parallel-stage .step-stage-body {
+    background:rgba(255, 255, 255, 0.05); border-color:rgba(136, 174, 232, 0.3);
+  }
+  body:has(> #mobile-sky[data-light=night]) .plan-steps li.is-parallel-stage .step-lane {
+    background:#142238; border-color:rgba(136, 174, 232, 0.25);
+  }
+  body:has(> #mobile-sky[data-light=night]) .plan-steps .step-parallel-badge,
+  body:has(> #mobile-sky[data-light=night]) .dag-parallel-tag {
+    background:rgba(92, 152, 255, 0.24); color:#cfe2ff;
+  }
+  body:has(> #mobile-sky[data-light=night]) .plan-form .plan-steps .step-parallel-add,
+  body:has(> #mobile-sky[data-light=night]) .request-composer .plan-steps .step-parallel-add {
+    background:rgba(92, 152, 255, 0.2); border-color:rgba(136, 174, 232, 0.36); color:#d8e8ff;
+  }
+  body:has(> #mobile-sky[data-light=night]) .detail-workflow-mode {
+    background:rgba(155, 134, 255, 0.24); color:#e1d9ff;
+  }
+  body:has(> #mobile-sky[data-light=night]) .detail-workflow-dag {
+    background-color:#0f1b2e; border-color:rgba(136, 174, 232, 0.28);
+    background-image:radial-gradient(rgba(148, 184, 245, 0.16) 1px, transparent 1px);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-stage-label { color:#b3c8e6; }
+  body:has(> #mobile-sky[data-light=night]) .dag-node {
+    background:#15243c; border-color:rgba(136, 174, 232, 0.3); color:#eef4ff;
+  }
+  body:has(> #mobile-sky[data-light=night]) a.dag-node:is(:hover, :focus-visible) {
+    background:#1b2e4d; border-color:rgba(138, 182, 250, 0.62);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node.is-unspawned {
+    background:rgba(255, 255, 255, 0.05); border-color:rgba(136, 174, 232, 0.28);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node[data-step-state="completed"] {
+    background:rgba(30, 148, 112, 0.16); border-color:rgba(92, 214, 172, 0.42);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node[data-step-state="in_progress"] {
+    background:rgba(66, 132, 245, 0.18); border-color:rgba(128, 178, 255, 0.48);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node[data-step-state="waiting_for_input"] {
+    background:rgba(218, 145, 42, 0.18); border-color:rgba(246, 194, 112, 0.45);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node[data-step-state="cancelled"] {
+    background:rgba(224, 82, 102, 0.16); border-color:rgba(245, 136, 152, 0.42);
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-node .detail-workflow-title { color:#e6f0ff; }
+  body:has(> #mobile-sky[data-light=night]) a.dag-node .detail-workflow-title { color:#a8ccff; }
+  body:has(> #mobile-sky[data-light=night]) .dag-node .detail-workflow-meta { color:#b6cae6; }
+  body:has(> #mobile-sky[data-light=night]) .dag-connector { stroke:rgba(148, 184, 245, 0.48); }
+  body:has(> #mobile-sky[data-light=night]) .dag-gate-pill.is-waiting {
+    background:rgba(218, 145, 42, 0.22); border-color:rgba(246, 194, 112, 0.44); color:#ffd89e;
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-gate-pill.is-merged {
+    background:rgba(36, 174, 128, 0.22); border-color:rgba(104, 224, 180, 0.44); color:#b2f5dc;
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-gate-pill.is-split {
+    background:rgba(82, 144, 255, 0.22); border-color:rgba(136, 184, 255, 0.42); color:#cbe0ff;
+  }
+  body:has(> #mobile-sky[data-light=night]) .dag-gate-pill.is-cancelled {
+    background:rgba(228, 86, 104, 0.22); border-color:rgba(245, 142, 156, 0.42); color:#ffc7cf;
+  }
+}

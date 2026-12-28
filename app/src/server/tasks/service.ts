@@ -33,7 +33,15 @@ import {
   type StructuredBrief,
 } from "@taka/mcp/authoring";
 import { isReviewQuestion } from "@taka/mcp/reply-options";
-import { taskWorkflowSchema, type ScheduleWorkflow, type TaskWorkflow } from "@taka/mcp/schedules";
+import {
+  countWorkflowLanes,
+  normalizeWorkflowStages,
+  taskWorkflowSchema,
+  workflowAgentIds,
+  workflowLaneStepIndex,
+  type ScheduleWorkflow,
+  type TaskWorkflow,
+} from "@taka/mcp/schedules";
 import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
@@ -150,6 +158,12 @@ function parseRunWorkflow(raw: unknown): RunWorkflow | null {
 }
 
 function normalizeTaskWorkflow(parsed: TaskWorkflow): TaskWorkflow {
+  if (parsed.stages?.length) {
+    return {
+      steps: [],
+      stages: normalizeWorkflowStages(parsed),
+    };
+  }
   const hasAgents = parsed.step_agent_ids?.some((id) => id !== null);
   const hasStarts = parsed.step_starts?.some((s) => s !== null);
   return {
@@ -186,11 +200,7 @@ async function resolveTaskWorkflowWrite(
     }
     workflow = normalizeTaskWorkflow(parsed.data);
   }
-  const stepAgentIds = [
-    ...new Set(
-      (workflow?.step_agent_ids ?? []).filter((id): id is string => id !== null),
-    ),
-  ];
+  const stepAgentIds = workflowAgentIds(workflow);
   let delegationGuard: SQL | undefined;
   let stepGuard: SQL | undefined;
   const effectiveAgentId = options.agentId;
@@ -202,7 +212,7 @@ async function resolveTaskWorkflowWrite(
     effectiveAgentId &&
     !preservesStepDelegations &&
     (stepAgentIds.some((id) => id !== effectiveAgentId) ||
-      prior?.step_agent_ids?.some((id) => id && id !== effectiveAgentId))
+      workflowAgentIds(prior).some((id) => id !== effectiveAgentId))
   ) {
     const permission = stepPermission(db, boardId, effectiveAgentId);
     if (!(await permission).length) forbidden();
@@ -399,6 +409,8 @@ export function listTasksQuery(
       stepStartAt: task.stepStartAt,
       startAt: task.startAt,
       flowStep: task.flowStep,
+      flowStage: task.flowStage,
+      flowLane: task.flowLane,
       workflow: task.workflow,
       projectId: task.projectId,
       projectName: sql<string | null>`${project.name}`.as("project_name"),
@@ -2198,7 +2210,7 @@ async function migrateOwnTaskToSharedProject(
     if (nextParentId !== null) {
       bad("子タスクの実行順が設定されているタスクはサブタスクにできません。");
     }
-    if (rawTask.workflow.step_agent_ids?.some((stepAgentId) => stepAgentId !== null)) {
+    if (workflowAgentIds(rawTask.workflow).length > 0) {
       bad("子タスクの担当 AI を共有プロジェクトの AI に変更してから移動してください。");
     }
   }
@@ -2460,6 +2472,8 @@ async function migrateOwnTaskToSharedProject(
           workflow: sql<TaskWorkflow | null>`${nextWorkflow ? JSON.stringify(nextWorkflow) : null}`.as("workflow"),
           tagRevision: sql<string | null>`${tags ? tags.revision : null}`.as("tag_revision"),
           startAt: sql<Date | null>`${nextStartAt ? nextStartAt.getTime() : null}`.as("start_at"),
+          flowStage: sql<number | null>`NULL`.as("flow_stage"),
+          flowLane: sql<number | null>`NULL`.as("flow_lane"),
         })
         .from(board)
         .where(and(eq(board.id, targetBoardId), sql`changes() = 1`)),
@@ -3046,7 +3060,7 @@ export async function assignTask(
     if (current.parentId) bad("サブタスクは人担当にできません。");
     if (current.childIds.length)
       throw new TaskError(409, "サブタスクがあるため、人担当に変更できません。");
-    if (current.workflow?.steps?.length)
+    if (countWorkflowLanes(current.workflow) > 0)
       throw new TaskError(409, "子タスクの実行順が設定されているため、人担当に変更できません。");
     const resolvedHuman = requestedUserId
       ? await resolveAssignableUser(db, targetBoardId, taskAccess.projectId, requestedUserId)
@@ -3460,22 +3474,40 @@ export async function recordEvent(
   const eventId = randomUUID();
   const occurredAt = now;
   let stepParent: string | null =
-    kind === "claim" && (current.scheduleId || current.workflow?.steps?.length) ? id : null;
+    kind === "claim" && (current.scheduleId || countWorkflowLanes(current.workflow) > 0) ? id : null;
   let currentFlowStep: number | null = stepParent ? -1 : null;
+  let currentFlowStage: number | null = null;
   if (kind === "complete") {
     const [rawSelf] = await db
-      .select({ parentId: task.parentId, flowStep: task.flowStep })
+      .select({
+        parentId: task.parentId,
+        flowStep: task.flowStep,
+        flowStage: task.flowStage,
+      })
       .from(task)
       .where(and(eq(task.id, id), eq(task.boardId, targetBoardId)))
       .limit(1);
     if (rawSelf?.parentId && rawSelf.flowStep !== null) {
       stepParent = rawSelf.parentId;
       currentFlowStep = rawSelf.flowStep;
+      currentFlowStage = rawSelf.flowStage;
     }
   }
+  type StageLaneSpawn = {
+    flatStepIndex: number;
+    stageIndex: number;
+    laneIndex: number;
+    title: string;
+    agentId: string | null;
+    stepStartAt: Date | null;
+    prevStageIndex: number | null;
+    expectedPrevCount: number;
+  };
   let stepStartAt: Date | null = null;
   let oneOffStepIndex: number | null = null;
   let isScheduledStep = false;
+  let usesStages = false;
+  const stageLaneSpawns: StageLaneSpawn[] = [];
   if (stepParent && currentFlowStep !== null) {
     const [stepMeta] = await db
       .select({
@@ -3501,22 +3533,48 @@ export async function recordEvent(
       .where(and(eq(task.id, stepParent), eq(task.boardId, targetBoardId)))
       .limit(1);
     const effectiveWorkflow = stepMeta?.revisionWorkflow ?? stepMeta?.taskWorkflow ?? null;
-    const nextStepIndex = kind === "claim" ? 0 : currentFlowStep + 1;
-    isScheduledStep = Boolean(stepMeta?.scheduleId);
-    if (!isScheduledStep && stepMeta?.taskWorkflow?.steps && nextStepIndex < stepMeta.taskWorkflow.steps.length) {
-      oneOffStepIndex = nextStepIndex;
-    }
     const baseTime =
       stepMeta?.scheduledAt ??
       (kind === "claim" ? occurredAt : (stepMeta?.parentClaimedAt ?? null));
-    if (baseTime && effectiveWorkflow?.step_starts) {
-      const startSpec = effectiveWorkflow.step_starts[nextStepIndex];
-      if (startSpec) {
-        stepStartAt = resolveStepStartAt(
-          baseTime.getTime(),
-          stepMeta?.timeZone ?? "Asia/Tokyo",
-          startSpec,
-        );
+    const tz = stepMeta?.timeZone ?? "Asia/Tokyo";
+    isScheduledStep = Boolean(stepMeta?.scheduleId);
+    if (effectiveWorkflow?.stages?.length) {
+      usesStages = true;
+      const stages = normalizeWorkflowStages(effectiveWorkflow);
+      const targetStageIndex =
+        kind === "claim" ? 0 : currentFlowStage !== null ? currentFlowStage + 1 : -1;
+      if (targetStageIndex >= 0 && targetStageIndex < stages.length) {
+        const prevStageIndex = kind === "claim" ? null : currentFlowStage!;
+        const expectedPrevCount =
+          prevStageIndex !== null ? stages[prevStageIndex]!.lanes.length : 0;
+        const nextStage = stages[targetStageIndex]!;
+        nextStage.lanes.forEach((lane, laneIndex) => {
+          const laneStartAt =
+            baseTime && lane.start
+              ? resolveStepStartAt(baseTime.getTime(), tz, lane.start)
+              : null;
+          stageLaneSpawns.push({
+            flatStepIndex: workflowLaneStepIndex(stages, targetStageIndex, laneIndex),
+            stageIndex: targetStageIndex,
+            laneIndex,
+            title: lane.title,
+            agentId: lane.agent_id ?? null,
+            stepStartAt: laneStartAt,
+            prevStageIndex,
+            expectedPrevCount,
+          });
+        });
+      }
+    } else {
+      const nextStepIndex = kind === "claim" ? 0 : currentFlowStep + 1;
+      if (!isScheduledStep && stepMeta?.taskWorkflow?.steps && nextStepIndex < stepMeta.taskWorkflow.steps.length) {
+        oneOffStepIndex = nextStepIndex;
+      }
+      if (baseTime && effectiveWorkflow?.step_starts) {
+        const startSpec = effectiveWorkflow.step_starts[nextStepIndex];
+        if (startSpec) {
+          stepStartAt = resolveStepStartAt(baseTime.getTime(), tz, startSpec);
+        }
       }
     }
   }
@@ -3586,10 +3644,119 @@ export async function recordEvent(
       reviewDecision: reply?.reviewDecision,
       artifactUrl: reviewed ? null : artifactUrl,
     });
-  // For one-off workflows, spawn the next step atomically inside the same batch as task_event
+  // For parallel stage workflows (both one-off and scheduled with steps=[] so 0030 trigger is a no-op),
+  // spawn all lanes of stage 0 on claim, and atomically verify AND-merge completion of stage S
+  // before spawning all lanes of stage S+1 on complete.
+  const parallelStageSpawns =
+    stepParent && usesStages && stageLaneSpawns.length
+      ? stageLaneSpawns.map((lane) =>
+          db.insert(task).select(
+            db
+              .select({
+                id: sql<string>`${randomUUID()}`.as("id"),
+                boardId: task.boardId,
+                projectId: task.projectId,
+                priority: sql<"normal">`'normal'`.as("priority"),
+                dueOn: sql<string | null>`NULL`.as("due_on"),
+                flowStep: sql<number | null>`${lane.flatStepIndex}`.as("flow_step"),
+                parentId: task.id,
+                dependencyIds: sql<string[]>`'[]'`.as("dependency_ids"),
+                cancelledAt: sql<Date | null>`NULL`.as("cancelled_at"),
+                retryOf: sql<string | null>`NULL`.as("retry_of"),
+                title: sql<string>`${lane.title}`.as("title"),
+                description: task.description,
+                structuredBrief: sql<StructuredBrief | null>`NULL`.as("structured_brief"),
+                createdAt: sql<Date>`${occurredAt.getTime()}`.as("created_at"),
+                createdBy: sql<string | null>`${effectiveAgentId}`.as("created_by"),
+                assignedAgentId: lane.agentId
+                  ? sql<string | null>`(
+                      SELECT a.id FROM agent a
+                      WHERE a.board_id = task.board_id
+                        AND a.disabled_at IS NULL
+                        AND a.id = ${lane.agentId}
+                        AND a.source_agent_id IS NULL
+                        AND ${proxyRowValidSql("a", sql`task.board_id`, sql`task.project_id`)}
+                    )`.as("assigned_agent_id")
+                  : sql<string | null>`(
+                      SELECT a.id FROM task_event pilot
+                      JOIN agent a ON a.board_id = task.board_id
+                        AND a.disabled_at IS NULL
+                        AND a.id = pilot.agent_id
+                        AND ${proxyRowValidSql("a", sql`task.board_id`, sql`task.project_id`)}
+                      WHERE pilot.task_id = task.id AND pilot.sequence = 1
+                    )`.as("assigned_agent_id"),
+                assignedToOwner: sql<boolean>`0`.as("assigned_to_owner"),
+                ownerCompletedAt: sql<Date | null>`NULL`.as("owner_completed_at"),
+                ownerCompletionNote: sql<string | null>`NULL`.as("owner_completion_note"),
+                assignedAt: sql<Date | null>`NULL`.as("assigned_at"),
+                assignmentVersion: sql<number>`0`.as("assignment_version"),
+                duplicateOf: sql<string | null>`NULL`.as("duplicate_of"),
+                duplicateVersion: sql<number>`0`.as("duplicate_version"),
+                requestId: sql<string | null>`NULL`.as("request_id"),
+                intake: sql<boolean>`0`.as("intake"),
+                intakeRoutingReason: sql<string | null>`NULL`.as("intake_routing_reason"),
+                hayateUntil: sql<Date | null>`NULL`.as("hayate_until"),
+                hayateDecision: sql<HayateDecision | null>`NULL`.as("hayate_decision"),
+                quickRequest: sql<boolean>`0`.as("quick_request"),
+                quickProjectLocked: sql<boolean>`0`.as("quick_project_locked"),
+                quickProjectReason: sql<string | null>`NULL`.as("quick_project_reason"),
+                requestUpdatedAt: sql<Date | null>`NULL`.as("request_updated_at"),
+                scheduleId: sql<string | null>`NULL`.as("schedule_id"),
+                revisionAt: sql<Date | null>`NULL`.as("revision_at"),
+                scheduledAt: sql<Date | null>`NULL`.as("scheduled_at"),
+                stepStartAt: sql<Date | null>`${lane.stepStartAt ? lane.stepStartAt.getTime() : null}`.as("step_start_at"),
+                requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
+                assignedUserId: sql<string | null>`NULL`.as("assigned_user_id"),
+                workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
+                tagRevision: sql<string | null>`NULL`.as("tag_revision"),
+                startAt: sql<Date | null>`NULL`.as("start_at"),
+                flowStage: sql<number | null>`${lane.stageIndex}`.as("flow_stage"),
+                flowLane: sql<number | null>`${lane.laneIndex}`.as("flow_lane"),
+              })
+              .from(task)
+              .where(
+                and(
+                  eq(task.id, stepParent),
+                  eq(task.boardId, targetBoardId),
+                  isNull(task.cancelledAt),
+                  sql`NOT EXISTS (
+                    SELECT 1 FROM task existing
+                    WHERE existing.parent_id = task.id
+                      AND existing.board_id = task.board_id
+                      AND existing.flow_stage = ${lane.stageIndex}
+                      AND existing.flow_lane = ${lane.laneIndex}
+                  )`,
+                  ...(lane.prevStageIndex !== null
+                    ? [
+                        sql`(
+                          SELECT count(*) FROM task sibling
+                          WHERE sibling.parent_id = task.id
+                            AND sibling.board_id = task.board_id
+                            AND sibling.flow_stage = ${lane.prevStageIndex}
+                            AND sibling.cancelled_at IS NULL
+                            AND EXISTS (
+                              SELECT 1 FROM task_event se
+                              WHERE se.task_id = sibling.id AND se.kind = 'complete'
+                            )
+                        ) = ${lane.expectedPrevCount}`,
+                        sql`NOT EXISTS (
+                          SELECT 1 FROM task sibling
+                          WHERE sibling.parent_id = task.id
+                            AND sibling.board_id = task.board_id
+                            AND sibling.flow_stage = ${lane.prevStageIndex}
+                            AND sibling.cancelled_at IS NOT NULL
+                        )`,
+                      ]
+                    : []),
+                ),
+              ),
+          ),
+        )
+      : [];
+  // For sequential one-off workflows, spawn the next step atomically inside the same batch as task_event
   // (keeping D1 migration 0083 100% additive with no trigger replacement).
-  // For scheduled runs, schedule_step_next spawns the row and assignStep resolves overrides + step_start_at.
-  const spawnOneOffStep = stepParent && oneOffStepIndex !== null
+  // For sequential scheduled runs, schedule_step_next spawns the row and assignStep resolves overrides + step_start_at.
+  const spawnOneOffStep = !usesStages && stepParent && oneOffStepIndex !== null
     ? db.insert(task).select(
         db
           .select({
@@ -3642,6 +3809,8 @@ export async function recordEvent(
             workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
             tagRevision: sql<string | null>`NULL`.as("tag_revision"),
             startAt: sql<Date | null>`NULL`.as("start_at"),
+            flowStage: sql<number | null>`NULL`.as("flow_stage"),
+            flowLane: sql<number | null>`NULL`.as("flow_lane"),
           })
           .from(task)
           .where(
@@ -3656,7 +3825,7 @@ export async function recordEvent(
           ),
       )
     : undefined;
-  const assignStep = spawnOneOffStep ?? (stepParent && isScheduledStep
+  const assignStep = spawnOneOffStep ?? (!usesStages && stepParent && isScheduledStep
     ? db.update(task).set({
         assignedAgentId: sql`(
           SELECT a.id FROM task p
@@ -3674,6 +3843,11 @@ export async function recordEvent(
         eq(task.flowStep, kind === "claim" ? 0 : sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
       ))
     : undefined);
+  const postEventSteps = parallelStageSpawns.length
+    ? parallelStageSpawns
+    : assignStep
+      ? [assignStep]
+      : [];
   // When the board owner muted push for this project, prevent the push_question
   // trigger from clobbering an unsent question push from another unmuted project.
   // Verify the mute state and subscription snapshot atomically inside INSERT and
@@ -3753,14 +3927,14 @@ export async function recordEvent(
     );
     if (image) {
       await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
-    } else if (resumeInsert && assignStep) {
-      // Atomically record resume + complete (and step assignment) so DB triggers
+    } else if (resumeInsert && postEventSteps.length) {
+      // Atomically record resume + complete (and step spawning/assignment) so DB triggers
       // validate completion_review without requiring an extra round-trip.
-      await db.batch([resumeInsert, insert, assignStep]);
+      await db.batch([resumeInsert, insert, ...postEventSteps]);
     } else if (resumeInsert) {
       await db.batch([resumeInsert, insert]);
-    } else if (assignStep) {
-      await db.batch([insert, assignStep]);
+    } else if (postEventSteps.length) {
+      await db.batch([insert, ...postEventSteps]);
     } else if (restoreMutedPush.length) {
       await db.batch([insert, ...restoreMutedPush]);
     } else {

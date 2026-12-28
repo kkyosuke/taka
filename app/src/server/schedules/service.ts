@@ -4,15 +4,20 @@ import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authorin
 import {
   ALL_WEEKDAYS_MASK,
   WORKDAY_WEEKDAYS,
+  countWorkflowLanes,
   createScheduleSchema,
   maskToWeekdays,
+  normalizeWorkflowStages,
   scheduleFieldsSchema,
   updateScheduleSchema,
+  validateStageStarts,
   validateStepStarts,
   weekdaysToMask,
+  workflowAgentIds,
   type ScheduleChange,
   type ScheduleWorkflow,
   type TaskWorkflow,
+  type WorkflowLike,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, type TaskDatabase } from "../db/queries.ts";
@@ -375,13 +380,20 @@ export function summarizeScheduleRows(
 }
 
 export function sameStepDelegations(
-  prev: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
-  next: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
+  prev: WorkflowLike,
+  next: WorkflowLike,
 ): boolean {
-  if (prev.steps.length !== next.steps.length) return false;
-  for (let i = 0; i < prev.steps.length; i++) {
-    if (prev.steps[i] !== next.steps[i]) return false;
-    if ((prev.step_agent_ids?.[i] ?? null) !== (next.step_agent_ids?.[i] ?? null)) return false;
+  const prevStages = normalizeWorkflowStages(prev);
+  const nextStages = normalizeWorkflowStages(next);
+  if (prevStages.length !== nextStages.length) return false;
+  for (let s = 0; s < prevStages.length; s++) {
+    const pLanes = prevStages[s]!.lanes;
+    const nLanes = nextStages[s]!.lanes;
+    if (pLanes.length !== nLanes.length) return false;
+    for (let l = 0; l < pLanes.length; l++) {
+      if (pLanes[l]!.title !== nLanes[l]!.title) return false;
+      if ((pLanes[l]!.agent_id ?? null) !== (nLanes[l]!.agent_id ?? null)) return false;
+    }
   }
   return true;
 }
@@ -624,6 +636,8 @@ function children(
             workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
             tagRevision: sql<string | null>`NULL`.as("tag_revision"),
             startAt: sql<Date | null>`NULL`.as("start_at"),
+            flowStage: sql<number | null>`NULL`.as("flow_stage"),
+            flowLane: sql<number | null>`NULL`.as("flow_lane"),
           })
           .from(board)
           .where(
@@ -889,20 +903,30 @@ export async function saveSchedule(
     structuredBrief = brief.data;
     description = briefText(brief.data);
   }
-  const effectiveWorkflow = input.workflow ?? prior?.workflow ?? null;
-  if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)
+  const normalizedInputWorkflow: ScheduleWorkflow | undefined = input.workflow
+    ? input.workflow.stages?.length
+      ? {
+          overlap: input.workflow.overlap,
+          depends_on: input.workflow.depends_on,
+          steps: [],
+          stages: normalizeWorkflowStages(input.workflow),
+        }
+      : input.workflow
+    : undefined;
+  const effectiveWorkflow = normalizedInputWorkflow ?? prior?.workflow ?? null;
+  if (assigneeKind === "owner" && countWorkflowLanes(effectiveWorkflow) > 0)
     bad("自分担当の定期タスクでは子タスクの実行順は設定できません。");
   let delegationGuard: SQL | undefined;
   let stepGuard: SQL | undefined;
-  if (input.workflow) {
-    const ids = [...new Set(input.workflow.step_agent_ids?.filter((id): id is string => id !== null))];
+  if (normalizedInputWorkflow) {
+    const ids = workflowAgentIds(normalizedInputWorkflow);
     // Replacing the entire workflow can also remove an existing delegation.
     // Timing-only updates omit workflow and preserve the stored assignments.
-    // Preserving the exact steps and step_agent_ids lets an assigned agent update
-    // step_starts / overlap / depends_on without needing assignScheduleSteps permission.
-    const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, input.workflow));
+    // Preserving the exact steps/stages and agent assignments lets an assigned agent update
+    // step_starts / lane.start / overlap / depends_on without needing assignScheduleSteps permission.
+    const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, normalizedInputWorkflow));
     if (effectiveAgentId && !preservesStepDelegations && (ids.some(id => id !== effectiveAgentId) ||
-      prior?.workflow?.step_agent_ids?.some(id => id && id !== effectiveAgentId))) {
+      workflowAgentIds(prior?.workflow).some(id => id !== effectiveAgentId))) {
       const permission = stepPermission(db, boardId, effectiveAgentId);
       if (!(await permission).length) forbidden();
       delegationGuard = exists(permission);
@@ -929,7 +953,10 @@ export async function saveSchedule(
   }
   const rule = input.rule;
   const timing = scheduleTiming(rule, prior);
-  if (effectiveWorkflow?.step_starts) {
+  if (effectiveWorkflow?.stages?.length) {
+    const stageStartError = validateStageStarts(effectiveWorkflow.stages, timing);
+    if (stageStartError) bad(stageStartError);
+  } else if (effectiveWorkflow?.step_starts) {
     if (effectiveWorkflow.step_starts.length !== effectiveWorkflow.steps.length)
       bad("子タスクの開始タイミングの件数が工程数と一致していません。");
     const stepStartError = validateStepStarts(effectiveWorkflow.step_starts, timing);

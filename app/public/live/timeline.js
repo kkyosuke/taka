@@ -20,16 +20,37 @@ function formatStepStart(start) {
   return `${day} ${pad(start.hour ?? 0)}:${pad(start.minute ?? 0)}〜`;
 }
 
+function workflowStagesOf(flow) {
+  if (!flow) return [];
+  if (typeof window !== "undefined" && typeof window.takaScheduleValidation?.normalizeWorkflowStages === "function") {
+    return window.takaScheduleValidation.normalizeWorkflowStages(flow);
+  }
+  if (Array.isArray(flow.stages) && flow.stages.length) return flow.stages;
+  return (flow.steps ?? []).map((title, i) => ({
+    lanes: [{
+      title,
+      ...(flow.step_agent_ids?.[i] ? { agent_id: flow.step_agent_ids[i] } : {}),
+      ...(flow.step_starts?.[i] ? { start: flow.step_starts[i] } : {}),
+    }],
+    merge: "all",
+  }));
+}
+
 // Resolve against the board snapshot. A later schedule edit cannot rename
 // ungenerated steps of a run that has already started.
 function attachRunSteps(rows) {
   const byId = new Map(rows.map(row => [row.id, row]));
   const children = new Map();
+  const childrenByStageLane = new Map();
   for (const child of rows) {
-    const {parentId, flowStep} = child.raw;
+    const {parentId, flowStep, flowStage, flowLane} = child.raw;
     if (!parentId || !Number.isInteger(flowStep)) continue;
     if (!children.has(parentId)) children.set(parentId, new Map());
     children.get(parentId).set(flowStep, child);
+    if (Number.isInteger(flowStage) && Number.isInteger(flowLane)) {
+      if (!childrenByStageLane.has(parentId)) childrenByStageLane.set(parentId, new Map());
+      childrenByStageLane.get(parentId).set(`${flowStage}:${flowLane}`, child);
+    }
   }
   for (const row of rows) {
     const flow = row.raw.runWorkflow;
@@ -40,55 +61,82 @@ function attachRunSteps(rows) {
       task: byId.get(id),
       fallback: "参照できません",
     }));
+    const stages = workflowStagesOf(flow);
+    const hasParallel = stages.some(s => s.lanes.length > 1);
     let chainStopped = row.k === 4 || row.raw?.status === "cancelled";
-    flow.steps.forEach((name, index) => {
-      const task = children.get(row.id)?.get(index);
-      if (task && (task.k === 4 || task.raw?.status === "cancelled")) chainStopped = true;
-      const startSpec = flow.step_starts?.[index];
-      const startLabel = task?.raw.stepStartAt && typeof formatTime === "function"
-        ? formatTime(task.raw.stepStartAt) + "〜"
-        : formatStepStart(startSpec);
-      const waitingBadge = task?.raw && typeof waitingReason === "function"
-        ? (waitingReason(task.raw)?.[0] || "")
-        : "";
-      row.stops.push({
-        label: "工程 " + (index + 1),
-        task,
-        ...(startLabel && { startLabel }),
-        ...(waitingBadge && { waitingBadge }),
-        fallback: name + (startLabel ? " · " + startLabel : "") + (chainStopped ? " · 中止" : " · 未生成"),
+    let flatIndex = 0;
+    stages.forEach((stage, stageIndex) => {
+      let stageCancelled = false;
+      stage.lanes.forEach((lane, laneIndex) => {
+        const index = flatIndex++;
+        const task = childrenByStageLane.get(row.id)?.get(`${stageIndex}:${laneIndex}`) ?? children.get(row.id)?.get(index);
+        if (task && (task.k === 4 || task.raw?.status === "cancelled")) stageCancelled = true;
+        const startLabel = task?.raw.stepStartAt && typeof formatTime === "function"
+          ? formatTime(task.raw.stepStartAt) + "〜"
+          : formatStepStart(lane.start);
+        const waitingBadge = task?.raw && typeof waitingReason === "function"
+          ? (waitingReason(task.raw)?.[0] || "")
+          : "";
+        const label = hasParallel && stage.lanes.length > 1
+          ? `工程 ${stageIndex + 1}-${laneIndex + 1}`
+          : `工程 ${hasParallel ? stageIndex + 1 : index + 1}`;
+        row.stops.push({
+          label,
+          task,
+          ...(startLabel && { startLabel }),
+          ...(waitingBadge && { waitingBadge }),
+          fallback: lane.title + (startLabel ? " · " + startLabel : "") + (chainStopped ? " · 中止" : " · 未生成"),
+        });
       });
+      if (stageCancelled) chainStopped = true;
     });
   }
 }
 
 function planPreview(flow, agents = []) {
   if (!flow) return "";
-  // These conditions gate the parent run. Child tasks always follow array order.
+  // These conditions gate the parent run. Stages execute top-to-bottom; lanes within a stage run in parallel with AND merge.
   const conditions = [
     flow.depends_on?.length && `先行タスク${flow.depends_on.length}件の完了を待つ`,
     flow.overlap === "serial" && "前回の完了を待つ",
   ].filter(Boolean);
   const start = conditions.length
     ? `<p class="plan-start"><b>開始条件</b> ${conditions.join("、")}</p>` : "";
-  if (!flow.steps.length) return start;
-  function stepAgent(index) {
-    const id = flow.step_agent_ids?.[index];
+  const stages = workflowStagesOf(flow);
+  if (!stages.length) return start;
+  const hasParallel = stages.some(s => s.lanes.length > 1);
+  function laneAgent(id) {
     if (!id) return "";
     return `<small class="step-agent">担当 · ${escapeHtml(agents.find(a => a.id === id)?.name ?? "削除済みのAI")}</small>`;
   }
-  function stepStart(index) {
-    const label = formatStepStart(flow.step_starts?.[index]);
+  function laneStart(startSpec) {
+    const label = formatStepStart(startSpec);
     if (!label) return "";
     return `<small class="step-start-meta">開始 · ${escapeHtml(label)}</small>`;
   }
-  return `${start}<section class="plan-flow" aria-labelledby="plan-flow-title">
+  if (!hasParallel) {
+    return `${start}<section class="plan-flow" aria-labelledby="plan-flow-title">
+      <div class="plan-flow-heading"><h2 id="plan-flow-title">実行フロー</h2>
+        ${stages.length > 1 ? "<span>順番に実行</span>" : ""}
+      </div>
+      <ol role="list">${stages.map((stage, index) => {
+        const lane = stage.lanes[0];
+        const startMeta = laneStart(lane.start);
+        return `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><div class="step-item"><div class="step-row"><strong>${escapeHtml(lane.title)}</strong>${laneAgent(lane.agent_id)}</div>${startMeta}</div></li>`;
+      }).join("")}</ol>
+    </section>`;
+  }
+  return `${start}<section class="plan-flow is-parallel-plan" aria-labelledby="plan-flow-title">
     <div class="plan-flow-heading"><h2 id="plan-flow-title">実行フロー</h2>
-      ${flow.steps.length > 1 ? "<span>順番に実行</span>" : ""}
+      <span>並列分岐・すべて完了で次へ</span>
     </div>
-    <ol role="list">${flow.steps.map((name, index) => {
-      const startMeta = stepStart(index);
-      return `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><div class="step-item"><div class="step-row"><strong>${escapeHtml(name)}</strong>${stepAgent(index)}</div>${startMeta}</div></li>`;
+    <ol role="list">${stages.map((stage, stageIdx) => {
+      const parallel = stage.lanes.length > 1;
+      const laneHtml = stage.lanes.map((lane) => {
+        const startMeta = laneStart(lane.start);
+        return `<div class="plan-flow-lane"><div class="step-row"><strong>${escapeHtml(lane.title)}</strong>${laneAgent(lane.agent_id)}</div>${startMeta}</div>`;
+      }).join("");
+      return `<li${parallel ? ' class="is-parallel-stage"' : ""}><span aria-hidden="true">${String(stageIdx + 1).padStart(2, "0")}</span><div class="step-item">${parallel ? `<small class="plan-stage-parallel">${stage.lanes.length}件並列 · すべて完了で次へ</small>` : ""}${laneHtml}</div></li>`;
     }).join("")}</ol>
   </section>`;
 }
