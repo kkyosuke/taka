@@ -1538,3 +1538,196 @@ test("単発タスク開始日時: create_task / update_task の start_at 検証
   assert.match(getTool.description, /単発タスクに startAt がある場合も/);
 });
 
+test("MCP Prompts・Resources: 一覧・取得・引数検証・タスク番号解決・エラー秘匿を検証する", async () => {
+  // 1. initialize exposes prompts & resources capabilities and documents them
+  const initRes = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  });
+  const initJson = await initRes.json();
+  assert.ok(initJson.result.capabilities.prompts);
+  assert.ok(initJson.result.capabilities.resources);
+  assert.match(initJson.result.instructions, /MCP Prompts（taka_patrol/);
+  assert.match(initJson.result.instructions, /MCP Resources（taka:\/\/instructions\/active/);
+
+  // 2. prompts/list returns all 4 standardized prompts
+  const promptListRes = await post({ method: "prompts/list", params: {} });
+  assert.equal(promptListRes.status, 200);
+  const promptListJson = await promptListRes.json();
+  const promptNames = promptListJson.result.prompts.map((p: { name: string }) => p.name);
+  assert.deepEqual(promptNames, [
+    "taka_patrol",
+    "taka_morning_brief",
+    "taka_triage_intake",
+    "taka_review_ready",
+  ]);
+
+  // 3. prompts/get with default & explicit valid args
+  const patrolAll = await (await post({ method: "prompts/get", params: { name: "taka_patrol", arguments: {} } })).json();
+  assert.equal(patrolAll.result.messages[0].role, "user");
+  assert.match(patrolAll.result.messages[0].content.text, /get_pending_actions/);
+  assert.match(patrolAll.result.messages[0].content.text, /assigned_only=true/);
+
+  const patrolReplies = await (await post({
+    method: "prompts/get",
+    params: { name: "taka_patrol", arguments: { focus: "replies" } },
+  })).json();
+  assert.match(patrolReplies.result.messages[0].content.text, /pending_reply/);
+  assert.match(patrolReplies.result.messages[0].content.text, /handoff \/ restarted/);
+
+  const patrolAssigned = await (await post({
+    method: "prompts/get",
+    params: { name: "taka_patrol", arguments: { focus: "assigned" } },
+  })).json();
+  assert.match(patrolAssigned.result.messages[0].content.text, /着手可能タスク（scheduled_overdue \/ assigned_overdue \/ assigned_ready）を優先/);
+
+  const briefProject = await (await post({
+    method: "prompts/get",
+    params: { name: "taka_morning_brief", arguments: { project_id: "proj-1" } },
+  })).json();
+  assert.match(briefProject.result.messages[0].content.text, /project_id="proj-1"/);
+  assert.match(briefProject.result.messages[0].content.text, /書き込みツールは呼び出さない/);
+
+  const triageLimit = await (await post({
+    method: "prompts/get",
+    params: { name: "taka_triage_intake", arguments: { limit: "5" } },
+  })).json();
+  assert.match(triageLimit.result.messages[0].content.text, /先頭 5 件/);
+  assert.match(triageLimit.result.messages[0].content.text, /route_intake/);
+
+  const reviewReady = await (await post({
+    method: "prompts/get",
+    params: { name: "taka_review_ready", arguments: { task_id: "#42" } },
+  })).json();
+  assert.match(reviewReady.result.messages[0].content.text, /task_id="#42"/);
+  assert.match(reviewReady.result.messages[0].content.text, /question_type="review"/);
+
+  // 4. prompts/get rejects invalid arguments
+  for (const invalid of [
+    { name: "taka_patrol", arguments: { focus: "invalid" } },
+    { name: "taka_triage_intake", arguments: { limit: "0" } },
+    { name: "taka_triage_intake", arguments: { limit: "21" } },
+    { name: "taka_review_ready", arguments: {} },
+    { name: "taka_review_ready", arguments: { task_id: "bad id with spaces" } },
+    { name: "taka_morning_brief", arguments: { project_id: "bad\0id" } },
+  ]) {
+    const errRes = await (await post({ method: "prompts/get", params: invalid })).json();
+    assert.ok(errRes.error, `expected error for prompt ${invalid.name}`);
+  }
+
+  // 5. resources/list & resources/templates/list
+  const resList = await (await post({ method: "resources/list", params: {} })).json();
+  assert.deepEqual(
+    resList.result.resources.map((r: { uri: string }) => r.uri),
+    [
+      "taka://instructions/active",
+      "taka://pending-actions",
+      "taka://projects",
+      "taka://schedules/active",
+    ],
+  );
+  const tplList = await (await post({ method: "resources/templates/list", params: {} })).json();
+  assert.deepEqual(
+    tplList.result.resourceTemplates.map((r: { uriTemplate: string }) => r.uriTemplate),
+    ["taka://tasks/{task_id}"],
+  );
+
+  // 6. resources/read for all static resources & task template (ID + numeric + scheduled + hook)
+  const calls: string[] = [];
+  const richBackend: TaskOperations = {
+    ...tasks,
+    getInstructions: async (scope) => {
+      calls.push("instructions:" + JSON.stringify(scope));
+      return { version: 3, instructions: "ルール本文", can_update: false };
+    },
+    pendingActions: async (page) => {
+      calls.push(`pending:${page.limit}:${page.offset}`);
+      return {
+        actions: [{ id: "t1", reason: "pending_reply", scheduleId: null }],
+        nextOffset: null,
+        agent_inbox: { has_pending_replies: true, has_pending_actions: true },
+      };
+    },
+    projects: async () => [{ id: "p1", name: "開発", shared: true, role: "viewer" }],
+    schedules: async (enabled) => {
+      calls.push("schedules:" + String(enabled));
+      return [{ id: "s1", enabled: true }];
+    },
+    get: async (lookup) => {
+      calls.push("get:" + lookup);
+      if (lookup === "missing") throw Object.assign(new Error("SECRET_SQL_404"), { status: 404 });
+      if (lookup === "boom") throw new Error("SECRET_INTERNAL_STACK");
+      return {
+        id: lookup === "#42" ? "task-42" : lookup,
+        taskOrigin: lookup === "sched-1" ? "scheduled_occurrence" : "one_off",
+        status: "waiting_for_input",
+        latestKind: "reply",
+        isAssignee: true,
+        paused: false,
+        projectId: "p1",
+      };
+    },
+    appliedInstructions: async (hook, target) => ({
+      hook,
+      label: "再開するとき",
+      version: 3,
+      board: "全体ルール",
+      ...(target?.projectId ? { project: "プロジェクトルール", project_id: target.projectId } : {}),
+      note: "作業の参考にしてください。",
+    }),
+    errorStatus: (err) => (err as { status?: number })?.status ?? 500,
+  };
+
+  const instRes = await (await post({ method: "resources/read", params: { uri: "taka://instructions/active" } }, richBackend)).json();
+  const instBody = JSON.parse(instRes.result.contents[0].text);
+  assert.equal(instRes.result.contents[0].mimeType, "application/json");
+  assert.equal(instBody.version, 3);
+  assert.match(instBody.common, /get_pending_actions/);
+
+  const pendRes = await (await post({ method: "resources/read", params: { uri: "taka://pending-actions" } }, richBackend)).json();
+  const pendBody = JSON.parse(pendRes.result.contents[0].text);
+  assert.equal(pendBody.actions.length, 1);
+  assert.equal(pendBody.actions[0].id, "t1");
+  assert.ok(calls.includes("pending:20:0"));
+
+  const projRes = await (await post({ method: "resources/read", params: { uri: "taka://projects" } }, richBackend)).json();
+  assert.deepEqual(JSON.parse(projRes.result.contents[0].text), {
+    projects: [{ id: "p1", name: "開発", shared: true, role: "viewer" }],
+  });
+
+  const schedRes = await (await post({ method: "resources/read", params: { uri: "taka://schedules/active" } }, richBackend)).json();
+  assert.deepEqual(JSON.parse(schedRes.result.contents[0].text), {
+    schedules: [{ id: "s1", enabled: true }],
+  });
+  assert.ok(calls.includes("schedules:true"));
+
+  // Task template by positive number normalizes to "#42" and attaches appliedInstructions
+  const taskNumRes = await (await post({ method: "resources/read", params: { uri: "taka://tasks/42" } }, richBackend)).json();
+  const taskNumBody = JSON.parse(taskNumRes.result.contents[0].text);
+  assert.equal(taskNumBody.id, "task-42");
+  assert.equal(taskNumBody.appliedInstructions?.hook, "on_resume");
+  assert.equal(taskNumBody.appliedInstructions?.project_id, "p1");
+  assert.ok(calls.includes("get:#42"));
+
+  // Task template for scheduled occurrence includes scheduledRunGuidance
+  const taskSchedRes = await (await post({ method: "resources/read", params: { uri: "taka://tasks/sched-1" } }, richBackend)).json();
+  const taskSchedBody = JSON.parse(taskSchedRes.result.contents[0].text);
+  assert.match(taskSchedBody.scheduledRunGuidance, /今回の実行回だけを処理/);
+
+  // 7. Invalid task_id and backend errors never leak secrets
+  const badIdRes = await (await post({ method: "resources/read", params: { uri: "taka://tasks/invalid%20id" } }, richBackend)).json();
+  assert.ok(badIdRes.error);
+  assert.match(badIdRes.error.message, /task_id の形式を確認/);
+
+  const notFoundRes = await (await post({ method: "resources/read", params: { uri: "taka://tasks/missing" } }, richBackend)).json();
+  assert.ok(notFoundRes.error);
+  assert.match(notFoundRes.error.message, /対象がありません/);
+  assert.doesNotMatch(notFoundRes.error.message, /SECRET_SQL_404/);
+
+  const err500Res = await (await post({ method: "resources/read", params: { uri: "taka://tasks/boom" } }, richBackend)).json();
+  assert.ok(err500Res.error);
+  assert.match(err500Res.error.message, /リソースを取得できませんでした/);
+  assert.doesNotMatch(err500Res.error.message, /SECRET_INTERNAL_STACK/);
+});
+
+
