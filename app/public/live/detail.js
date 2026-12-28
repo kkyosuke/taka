@@ -704,6 +704,9 @@ function taskControls(task) {
   );
   const action = (command, glyph, short, full) =>
     '<button type="button" data-command="' + command + '" aria-label="' + full + '">' + detailActionLabel(glyph, short, full) + '</button>';
+  const saveRecipe = !task.quickRequest && typeof openSaveTemplateDialog === "function"
+    ? action("save-template", "file", "レシピ保存", "レシピとして保存")
+    : "";
   return `<section class="task-actions" aria-label="タスクの管理">
     <div class="task-buttons">
     ${
@@ -714,6 +717,7 @@ function taskControls(task) {
         : `${(task.scheduleId && task.status === "pending") || futureStepStart || task.assignedToOwner ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
     ${action("cancel", "stop", "中止", "中止する")}`
     }
+    ${saveRecipe}
     </div><p role="alert" hidden></p></section>`;
 }
 
@@ -725,6 +729,38 @@ function bindTaskActions(task) {
     if (command === "child") {
       const modal = dialog.parentElement;
       return liveBoard.edit(null, task.id, modal?.openTaskDetail ? saved => modal.openTaskDetail(saved.id) : undefined);
+    }
+    if (command === "save-template" && typeof openSaveTemplateDialog === "function") {
+      const wf = task.workflow ?? task.runWorkflow ?? null;
+      const cleanWorkflow = wf?.steps?.length
+        ? {
+            steps: [...wf.steps],
+            ...(wf.step_agent_ids?.length ? { step_agent_ids: [...wf.step_agent_ids] } : {}),
+            ...(wf.step_starts?.length ? { step_starts: [...wf.step_starts] } : {}),
+          }
+        : null;
+      openSaveTemplateDialog({
+        name: (task.title || "").slice(0, 60),
+        title: task.title || "",
+        description: task.description || "",
+        priority: task.priority || "normal",
+        projectId: task.projectId || null,
+        projectName: task.projectName || null,
+        shared: Boolean(task.sharedProject),
+        canShare: Boolean(task.projectId && task.canEdit !== false),
+        tagIds: (task.tags ?? []).map((t) => t.id),
+        assignedAgentId: task.assignedToOwner ? null : (task.assignedAgentId || null),
+        workflow: cleanWorkflow,
+      }, {
+        onSaved: (name) => {
+          const message = actions.querySelector('[role="alert"]');
+          if (message) {
+            message.hidden = false;
+            message.textContent = `レシピ「${name}」を保存しました。`;
+          }
+        },
+      });
+      return;
     }
     const executeCommand = async () => {
       try {

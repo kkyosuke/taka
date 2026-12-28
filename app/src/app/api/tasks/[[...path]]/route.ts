@@ -268,6 +268,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "templates") {
       if (path.length === 1 && method === "GET") return json(await templates(db, actor));
       if (path.length === 1 && method === "POST") return json(await templates(db, actor, await parseBody(request)), 201);
+      if (path.length === 2 && method === "PATCH") return json(await templates(db, actor, await parseBody(request), undefined, action));
       if (path.length === 2 && method === "DELETE") return json(await templates(db, actor, undefined, action));
       missing();
     }

@@ -118,6 +118,10 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
     </header>`}
     <div data-detailed-fields>
+    ${!task && !parentId ? `<div class="template-bar" role="region" aria-label="テンプレートレシピ">
+      <button type="button" class="template-bar-open" data-open-templates aria-haspopup="dialog">${icon("M5 4h14v16H5zM9 8h6M9 12h6M9 16h4")}<span>レシピから入力</span></button>
+      <button type="button" class="template-bar-save" data-save-template-draft aria-haspopup="dialog"><span>この内容をレシピ保存</span></button>
+    </div><p class="template-bar-status" role="status" aria-live="polite"></p>` : ""}
     <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd || task ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
@@ -303,8 +307,9 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       error.hidden = true;
     }
   }
+  let planStepsApi = null;
   if (workflowDetails && typeof setupPlanSteps === "function") {
-    setupPlanSteps(
+    planStepsApi = setupPlanSteps(
       form,
       initialWorkflow ?? { steps: [] },
       () => liveBoard.availableAgents(projectId.value).filter((a) => !a.proxyProjectId),
@@ -713,6 +718,377 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       error.hidden = false;
     }
   };
+  const templateOpenBtn = form.querySelector("[data-open-templates]");
+  const templateSaveBtn = form.querySelector("[data-save-template-draft]");
+  const templateStatus = form.querySelector(".template-bar-status");
+  if (templateOpenBtn) {
+    templateOpenBtn.onclick = () => {
+      openTemplatePicker({
+        onApply: (tpl) => {
+          title.value = tpl.title || (tpl.quick ? tpl.name : "");
+          description.value = tpl.description || "";
+          if (tpl.priority && [...form.elements.priority.options].some((o) => o.value === tpl.priority)) {
+            form.elements.priority.value = tpl.priority;
+            form.elements.priority.syncChoice?.();
+          }
+          if (tpl.projectId && [...projectId.options].some((o) => o.value === tpl.projectId)) {
+            projectId.value = tpl.projectId;
+            projectId.syncChoice?.();
+            projectId.dispatchEvent(new Event("change"));
+          } else if (!tpl.projectId && [...projectId.options].some((o) => o.value === "")) {
+            projectId.value = "";
+            projectId.syncChoice?.();
+            projectId.dispatchEvent(new Event("change"));
+          }
+          showTagChoices(tagPicker, selectedProject(), tpl.tagIds || []);
+          if (assignee && tpl.assignedAgentId && [...assignee.options].some((o) => o.value === tpl.assignedAgentId)) {
+            assignee.value = tpl.assignedAgentId;
+            manualAssignee = true;
+            assignee.syncChoice?.();
+            assignee.onchange?.();
+          }
+          if (workflowDetails && planStepsApi) {
+            if (tpl.workflow?.steps?.length) {
+              planStepsApi.replaceSteps(tpl.workflow);
+              workflowDetails.open = true;
+            } else {
+              planStepsApi.replaceSteps({ steps: [] });
+            }
+            syncWorkflowAvailability();
+            syncWorkflowLiveValidation();
+          }
+          if (templateStatus) templateStatus.textContent = `レシピ「${tpl.name}」を反映しました。`;
+          if (draft) rememberDraft();
+          title.focus({ preventScroll: true });
+        },
+      });
+    };
+  }
+  if (templateSaveBtn) {
+    templateSaveBtn.onclick = () => {
+      const proj = selectedProject();
+      const wfDraft = readWorkflowDraft();
+      const validWf = wfDraft?.steps?.length && wfDraft.steps.every((s) => s.trim())
+        ? {
+            steps: wfDraft.steps.map((s) => s.trim()),
+            ...(wfDraft.step_agent_ids?.length ? { step_agent_ids: wfDraft.step_agent_ids } : {}),
+            ...(wfDraft.step_starts?.length ? { step_starts: wfDraft.step_starts } : {}),
+          }
+        : null;
+      const agentVal = assignee?.value || "";
+      const assignedAgentId = agentVal && !isHumanAssigneeValue(agentVal) ? agentVal : null;
+      openSaveTemplateDialog({
+        name: title.value.trim().slice(0, 60),
+        title: title.value.trim(),
+        description: description.value,
+        priority: form.elements.priority.value || "normal",
+        projectId: proj?.id || null,
+        projectName: proj?.name || null,
+        shared: Boolean(proj?.shared),
+        canShare: Boolean(proj && proj.canEditTasks !== false),
+        tagIds: selectedTagIds(tagPicker),
+        assignedAgentId,
+        workflow: validWf,
+      }, {
+        onSaved: (savedName) => {
+          if (templateStatus) templateStatus.textContent = `レシピ「${savedName}」を保存しました。`;
+        },
+      });
+    };
+  }
   mountBoardChoices(form, projects);
   if (!createHost) editor.showModal();
+}
+
+function openTemplatePicker({ onApply }) {
+  const box = workDialog("テンプレート（定型レシピ）");
+  box.classList.add("template-picker-dialog");
+  const body = box.querySelector(".work-body");
+  let allItems = [];
+  let scopeFilter = "all";
+  let query = "";
+
+  function render() {
+    const q = query.trim().toLocaleLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (scopeFilter === "personal" && item.shared) return false;
+      if (scopeFilter === "shared" && !item.shared) return false;
+      if (!q) return true;
+      const hay = [item.name, item.title, item.description, item.projectName, ...(item.workflow?.steps ?? [])]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase();
+      return hay.includes(q);
+    });
+
+    const host = body.querySelector(".template-list-host");
+    const countEl = body.querySelector(".template-picker-count");
+    if (countEl) countEl.textContent = `${filtered.length}件`;
+    if (!host) return;
+    host.replaceChildren();
+
+    if (!filtered.length) {
+      const empty = document.createElement("p");
+      empty.className = "template-empty";
+      empty.textContent = allItems.length
+        ? "条件に一致するレシピはありません。"
+        : "まだ保存済みのレシピはありません。作成画面やタスク詳細の「レシピ保存」から登録できます。";
+      host.append(empty);
+      return;
+    }
+
+    for (const item of filtered) {
+      const card = document.createElement("article");
+      card.className = "template-card";
+      card.dataset.templateId = item.id;
+
+      const head = document.createElement("div");
+      head.className = "template-card-head";
+      const titleEl = document.createElement("strong");
+      titleEl.className = "template-card-name";
+      titleEl.textContent = item.name;
+      head.append(titleEl);
+
+      const badges = document.createElement("div");
+      badges.className = "template-card-badges";
+      const scopeBadge = document.createElement("span");
+      scopeBadge.className = "template-pill " + (item.shared ? "is-shared" : "is-personal");
+      scopeBadge.textContent = item.shared ? "共有" : "個人";
+      badges.append(scopeBadge);
+      if (item.projectName) {
+        const projBadge = document.createElement("span");
+        projBadge.className = "template-pill";
+        projBadge.textContent = item.projectName;
+        badges.append(projBadge);
+      }
+      if (item.workflow?.steps?.length) {
+        const stepBadge = document.createElement("span");
+        stepBadge.className = "template-pill is-workflow";
+        stepBadge.textContent = `${item.workflow.steps.length}工程`;
+        badges.append(stepBadge);
+      }
+      if (item.priority === "high") {
+        const prioBadge = document.createElement("span");
+        prioBadge.className = "template-pill is-high";
+        prioBadge.textContent = "優先度 高";
+        badges.append(prioBadge);
+      }
+      head.append(badges);
+      card.append(head);
+
+      if (item.title && item.title !== item.name) {
+        const subTitle = document.createElement("p");
+        subTitle.className = "template-card-title";
+        subTitle.textContent = item.title;
+        card.append(subTitle);
+      }
+      if (item.description) {
+        const desc = document.createElement("p");
+        desc.className = "template-card-desc";
+        desc.textContent = item.description.length > 120 ? item.description.slice(0, 120) + "…" : item.description;
+        card.append(desc);
+      }
+      if (item.workflow?.steps?.length) {
+        const flowPreview = document.createElement("p");
+        flowPreview.className = "template-card-flow";
+        flowPreview.textContent = item.workflow.steps.join(" → ");
+        card.append(flowPreview);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "template-card-actions";
+      const useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "s-primary template-use-btn";
+      useBtn.textContent = "このレシピを使う";
+      useBtn.onclick = () => {
+        box.close();
+        onApply?.(item);
+      };
+      actions.append(useBtn);
+
+      if (item.canManage) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "detail-utility-quiet template-edit-btn";
+        editBtn.textContent = "編集";
+        editBtn.onclick = () => {
+          openSaveTemplateDialog({
+            id: item.id,
+            name: item.name,
+            title: item.title || item.name,
+            description: item.description || "",
+            priority: item.priority || "normal",
+            projectId: item.projectId,
+            projectName: item.projectName,
+            shared: item.shared,
+            canShare: Boolean(item.projectId),
+            tagIds: item.tagIds || [],
+            assignedAgentId: item.assignedAgentId,
+            workflow: item.workflow,
+          }, {
+            onSaved: (_name, updatedList) => {
+              if (Array.isArray(updatedList)) {
+                allItems = updatedList;
+                render();
+              } else {
+                void fetchTemplates();
+              }
+            },
+          });
+        };
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "detail-utility-quiet template-delete-btn";
+        delBtn.textContent = "削除";
+        delBtn.onclick = async () => {
+          if (!window.confirm(`レシピ「${item.name}」を削除しますか？`)) return;
+          delBtn.disabled = true;
+          try {
+            const res = await liveBoard.api("templates/" + encodeURIComponent(item.id), "DELETE");
+            allItems = res.templates ?? [];
+            render();
+          } catch (err) {
+            const alertEl = body.querySelector(".template-picker-alert");
+            if (alertEl) {
+              alertEl.textContent = err.message;
+              alertEl.hidden = false;
+            }
+            delBtn.disabled = false;
+          }
+        };
+        actions.append(editBtn, delBtn);
+      }
+      card.append(actions);
+      host.append(card);
+    }
+  }
+
+  function buildChrome() {
+    body.innerHTML = `<div class="template-picker-controls">
+      <input type="search" class="template-search" placeholder="レシピ名・タイトル・工程で検索…" aria-label="レシピを検索">
+      <div class="template-scope-tabs" role="group" aria-label="レシピの種別">
+        <button type="button" class="template-scope-btn" data-scope="all" aria-pressed="true">すべて</button>
+        <button type="button" class="template-scope-btn" data-scope="personal" aria-pressed="false">個人</button>
+        <button type="button" class="template-scope-btn" data-scope="shared" aria-pressed="false">共有</button>
+        <span class="template-picker-count">0件</span>
+      </div>
+    </div>
+    <p class="template-picker-alert" role="alert" hidden></p>
+    <div class="template-list-host"></div>`;
+    const searchInput = body.querySelector(".template-search");
+    searchInput.oninput = () => {
+      query = searchInput.value;
+      render();
+    };
+    for (const btn of body.querySelectorAll(".template-scope-btn")) {
+      btn.onclick = () => {
+        scopeFilter = btn.dataset.scope;
+        for (const other of body.querySelectorAll(".template-scope-btn")) {
+          other.setAttribute("aria-pressed", String(other === btn));
+        }
+        render();
+      };
+    }
+  }
+
+  async function fetchTemplates() {
+    try {
+      const data = await liveBoard.api("templates", "GET");
+      if (!box.open) return;
+      allItems = data.templates ?? [];
+      buildChrome();
+      render();
+    } catch (err) {
+      if (!box.open) return;
+      body.innerHTML = `<p role="alert">${escapeHtml(err.message || "テンプレートを取得できませんでした。")}</p>`;
+    }
+  }
+  void fetchTemplates();
+}
+
+function openSaveTemplateDialog(seed, { onSaved } = {}) {
+  const editing = Boolean(seed.id);
+  const box = workDialog(editing ? "レシピを編集" : "レシピとして保存");
+  box.classList.add("template-save-dialog");
+  const body = box.querySelector(".work-body");
+  const stepCount = seed.workflow?.steps?.length ?? 0;
+  const tagCount = seed.tagIds?.length ?? 0;
+  body.innerHTML = `<form class="template-save-form">
+    <label>レシピ名 <small class="required-mark" aria-hidden="true">必須</small>
+      <input name="name" required maxlength="60" placeholder="例：週次リリース確認" autocomplete="off">
+    </label>
+    <label>タスクのタイトル <small class="required-mark" aria-hidden="true">必須</small>
+      <input name="title" required maxlength="160" placeholder="タスク作成時に入るタイトル">
+    </label>
+    <label>作業内容
+      <textarea name="description" rows="4" maxlength="10000" placeholder="目的・手順・完了条件など"></textarea>
+    </label>
+    ${seed.canShare && seed.projectId ? `<label class="template-check-row">
+      <input type="checkbox" name="shared"${seed.shared ? " checked" : ""}>
+      <span>プロジェクト「${escapeHtml(seed.projectName || "共有プロジェクト")}」で共有する</span>
+    </label>` : ""}
+    ${stepCount ? `<label class="template-check-row">
+      <input type="checkbox" name="includeWorkflow" checked>
+      <span>ワークフロー工程（${stepCount}工程：${escapeHtml(seed.workflow.steps.join(" → "))}）を含める</span>
+    </label>` : ""}
+    ${tagCount ? `<label class="template-check-row">
+      <input type="checkbox" name="includeTags" checked>
+      <span>設定中のタグ（${tagCount}件）を含める</span>
+    </label>` : ""}
+    <p role="alert" hidden></p>
+    <div class="template-save-actions">
+      <button type="button" class="detail-utility-quiet" data-cancel-save>キャンセル</button>
+      <button type="submit" class="s-primary">${editing ? "変更を保存" : "レシピを保存"}</button>
+    </div>
+  </form>`;
+  const form = body.querySelector("form");
+  form.elements.name.value = seed.name || "";
+  form.elements.title.value = seed.title || "";
+  form.elements.description.value = seed.description || "";
+  const alertEl = form.querySelector('[role="alert"]');
+  const submitBtn = form.querySelector('[type="submit"]');
+  form.querySelector("[data-cancel-save]").onclick = () => box.close();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (form.inert) return;
+    const name = form.elements.name.value.trim();
+    const titleVal = form.elements.title.value.trim();
+    if (!name || !titleVal) {
+      alertEl.textContent = "レシピ名とタイトルを入力してください。";
+      alertEl.hidden = false;
+      return;
+    }
+    const includeWorkflow = !stepCount || Boolean(form.elements.includeWorkflow?.checked);
+    const includeTags = !tagCount || Boolean(form.elements.includeTags?.checked);
+    const shared = Boolean(form.elements.shared?.checked);
+    const payload = {
+      name,
+      quick: false,
+      title: titleVal,
+      description: form.elements.description.value,
+      priority: seed.priority || "normal",
+      projectId: seed.projectId || null,
+      shared,
+      tagIds: includeTags && seed.projectId ? (seed.tagIds ?? []) : [],
+      assignedAgentId: seed.assignedAgentId || null,
+      workflow: includeWorkflow && seed.workflow?.steps?.length ? seed.workflow : null,
+    };
+    form.inert = true;
+    alertEl.hidden = true;
+    window.takaLoading?.setButtonBusy(submitBtn, true);
+    try {
+      const res = editing
+        ? await liveBoard.api("templates/" + encodeURIComponent(seed.id), "PATCH", payload)
+        : await liveBoard.api("templates", "POST", payload);
+      box.close();
+      onSaved?.(name, res.templates);
+    } catch (err) {
+      alertEl.textContent = err.message;
+      alertEl.hidden = false;
+      form.inert = false;
+      window.takaLoading?.setButtonBusy(submitBtn, false);
+    }
+  };
+  form.elements.name.focus({ preventScroll: true });
 }
