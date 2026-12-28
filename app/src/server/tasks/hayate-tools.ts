@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { replyOptionsSchema, validQuestion } from "@taka/mcp/reply-options";
-import { statuses, priorities } from "@taka/mcp/task-values";
+import { isValidTaskStartAt, parseTaskStartAt, priorities, statuses, validateStartAtAgainstDueOn } from "@taka/mcp/task-values";
 import { and, desc, eq, lte } from "drizzle-orm";
 import { z } from "zod";
 import { hayateGroups, morningGroups } from "../../shared/hayate-groups.ts";
@@ -41,6 +41,21 @@ const number = z.int().min(1).describe("タスクの #番号");
 const day = line(10).refine(v => {
   try { dayStart(v); return true; } catch { return false; }
 });
+const plan = {
+  startAt: line(64).refine(isValidTaskStartAt).nullable().optional()
+    .describe("開始日時。日本時間 YYYY-MM-DD または YYYY-MM-DDTHH:mm。解除はnull、指定なしは省略"),
+  dueOn: day.nullable().optional().describe("期限日。日本時間 YYYY-MM-DD。解除はnull、指定なしは省略"),
+  priority: z.enum(priorities).optional().describe("指定された優先度"),
+};
+const editFields = {
+  number: number.optional().describe("編集対象の選択済みタスク番号。複数選択時は必須"),
+  title: line(160).optional().describe("変更後のタイトル"),
+  description: z.string().trim().max(3000).refine(v => !v.includes("\0")).optional().describe("変更後の概要全文"),
+  ...plan,
+};
+function validPlan({ startAt, dueOn }: { startAt?: string | null; dueOn?: string | null }) {
+  return !validateStartAtAgainstDueOn(startAt ? parseTaskStartAt(startAt) : null, dueOn);
+}
 const groups = Object.keys(hayateGroups({ tasks: [], today: "2000-01-01" }));
 const conditions = {
   number: number.optional(),
@@ -91,12 +106,17 @@ const schemas = {
     action: z.enum(["assign", "handoff", "reply", "pause", "restart", "edit", "child"]),
     agent: line(160).optional().describe("利用者が明示した担当名"),
     message: z.string().trim().min(1).max(5000).optional().describe("返信案または引き継ぎメモ。判断は含めない"),
-  }).describe("選択した既存タスクの操作案を1件提示。更新・返信・承認は実行しない。"),
+    ...editFields,
+  }).refine(p => p.action === "edit"
+    ? !p.agent && !p.message && validPlan(p)
+    : !Object.keys(editFields).some(key => key in p))
+    .describe("選択した既存タスクの操作案を1件提示。edit だけに対象番号と変更する項目を含める。更新・返信・承認は実行しない。"),
   propose_task: z.strictObject({
     title: line(160).describe("対象と変更を示す一行のタイトル"),
     description: z.string().trim().min(1).max(3000).refine(v => !v.includes("\0"))
       .describe("会話から分かる対象、要望と完了時の状態を、担当者に伝わる概要にまとめる"),
-  }).describe("やってほしいことを受け付けて確認カードを表示する。登録はしない。"),
+    ...plan,
+  }).refine(validPlan).describe("やってほしいことを受け付けて確認カードを表示する。登録はしない。"),
 };
 
 type Name = keyof typeof schemas;
@@ -264,11 +284,11 @@ export function withWorkspaceViews(tools: ReturnType<typeof buildProfile>) {
   return profile(declarations.filter(d => tools.allows(d.name) || workspaceView(d.name)));
 }
 
-// The model cannot name another target or provide an approval decision.
-export function withTaskAction(tools: ReturnType<typeof buildProfile>, count: number) {
+// Only workspace clients can review a single edit within a larger selection.
+export function withTaskAction(tools: ReturnType<typeof buildProfile>, count: number, workspace = false) {
   if (!count) return tools;
   const action = count === 1 ? "propose_action" : "propose_bulk";
-  return profile(declarations.filter(d => tools.allows(d.name) || d.name === action));
+  return profile(declarations.filter(d => tools.allows(d.name) || d.name === action || (workspace && d.name === "propose_action")));
 }
 
 function profile(selected: readonly (typeof declarations)[number][]) {
@@ -470,6 +490,7 @@ export function boardTools(
 
   const browserItem = (t: Item) => ({
     id: t.id, ...publicItem(t), artifactCount: t.artifactCount,
+    canEditRequest: availableTaskActions(t, now).includes("edit"),
     latestKind: t.latestKind, controlKind: t.controlKind, paused: t.paused,
     stalled: t.stalled, resumeOverdue: t.resumeOverdue,
     scheduledAt: t.scheduledAt, stepStartAt: t.stepStartAt, startAt: t.startAt,
@@ -477,7 +498,7 @@ export function boardTools(
     ...(t.hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
     assignedToOwner: t.assignedToOwner,
   });
-  function liveView(label: string, items: Item[], filter: Filter = {}) {
+  function liveView(label: string, items: readonly Item[], filter: Filter = {}) {
     return {
       label, tool: "search_tasks" as const, filter, offset: 0, total: items.length,
       counts: [], segments: undefined, more: false, moreGroups: false, items: items.map(browserItem),
@@ -490,18 +511,7 @@ export function boardTools(
       taskIds: readonly string[];
       resolvedInstructions?: readonly { readonly kind: "instruction" | "instruction_overview" }[];
     },
-    attachedTasks?: readonly Pick<
-      Item,
-      | "status"
-      | "canEdit"
-      | "canReply"
-      | "requestUpdatedAt"
-      | "latestKind"
-      | "paused"
-      | "assignedToOwner"
-      | "scheduleId"
-      | "stepStartAt"
-    >[],
+    attachedTasks?: readonly Item[],
   ) {
     // Gemini may omit the args object for an empty search or count.
     const { name, args = {} } = call;
@@ -536,17 +546,21 @@ export function boardTools(
       if (date < "2000-01-01" || date > "2100-12-31") return;
       return { card: { tool: name, date } as const };
     }
-    if (live && (name === "get_selected_tasks" || name === "propose_action" || name === "propose_bulk")) {
+    if ((live && name === "get_selected_tasks") || name === "propose_action" || name === "propose_bulk") {
       const params = parse(name, args);
       if (!params) return;
-      const scoped = new Map((await tasks()).map(t => [t.id, t]));
-      const selected: Item[] = [];
-      for (const id of live.taskIds) {
-        const item = scoped.get(id);
-        if (!item) return { data: { error: "selection_unavailable" } };
-        selected.push(item);
+      let selected = attachedTasks ?? [];
+      if (live) {
+        const scoped = new Map((await tasks()).map(t => [t.id, t]));
+        const items: Item[] = [];
+        for (const id of live.taskIds) {
+          const item = scoped.get(id);
+          if (!item) return { data: { error: "selection_unavailable" } };
+          items.push(item);
+        }
+        selected = items;
       }
-      if (name === "get_selected_tasks") {
+      if (live && name === "get_selected_tasks") {
         const instructions = live.resolvedInstructions ?? [];
         return {
           data: {
@@ -562,10 +576,38 @@ export function boardTools(
               : "タスクを選択してください。",
         };
       }
+      if (!("action" in params)) return;
+      if (params.action === "edit") {
+        // Numbers can repeat across boards. Narrow the actual selection only
+        // when it identifies one task, and keep the full Live selection for race checks.
+        const matches = params.number === undefined ? selected : selected.filter(t => t.number === params.number);
+        const task = matches[0];
+        if (matches.length !== 1 || !task) return { data: { error: "select_tasks_first" } };
+        if (!availableTaskActions(task, now).includes("edit") || !task.requestUpdatedAt ||
+            (projectId && task.projectId !== projectId) ||
+            (params.startAt !== undefined && (task.scheduleId || task.flowStep != null))) {
+          return { data: { error: "action_unavailable" } };
+        }
+        return {
+          card: {
+            tool: "propose_action", ...params, requestVersion: task.requestUpdatedAt.getTime(),
+            ...(live && { taskIds: [...live.taskIds] }),
+          } as const,
+          data: { displayed: true, requiresUserConfirmation: true, numbers: [task.number] },
+        };
+      }
+      if (!live) {
+        const proposal = params;
+        if (attachedTasks) {
+          if (name === "propose_action" ? attachedTasks.length !== 1 : attachedTasks.length < 2) return;
+          if (!attachedTasks.every((item) => availableTaskActions(item, now).includes(proposal.action))) return;
+        }
+        return { card: { tool: name, ...proposal } as const };
+      }
       if (name === "propose_action" ? selected.length !== 1 : selected.length < 2)
         return { data: { error: "select_tasks_first" } };
       const task = selected[0]!;
-      const reply = "action" in params && params.action === "reply";
+      const reply = params.action === "reply";
       if (
         reply &&
         (task.status !== "waiting_for_input" ||
@@ -574,12 +616,8 @@ export function boardTools(
           task.canReply === false)
       )
         return { data: { error: "question_unavailable" } };
-      if ("action" in params) {
-        const allowed = name === "propose_action"
-          ? availableTaskActions(task, now).includes(params.action)
-          : selected.every((item) => availableTaskActions(item, now).includes(params.action));
-        if (!allowed) return { data: { error: "action_unavailable" } };
-      }
+      const allowed = selected.every((item) => availableTaskActions(item, now).includes(params.action));
+      if (!allowed) return { data: { error: "action_unavailable" } };
       return {
         card: {
           tool: name, ...params, taskIds: [...live.taskIds],
@@ -588,24 +626,15 @@ export function boardTools(
         data: { displayed: true, requiresUserConfirmation: true, numbers: selected.map(t => t.number) },
       };
     }
-    if (name === "propose_action" || name === "propose_bulk") {
-      const proposal = parse(name, args);
-      if (!proposal) return;
-      if (attachedTasks) {
-        if (name === "propose_action" ? attachedTasks.length !== 1 : attachedTasks.length < 2) return;
-        if (!attachedTasks.every((item) => availableTaskActions(item, now).includes(proposal.action))) return;
-      }
-      return { card: { tool: name, ...proposal } as const };
-    }
     if (name === "propose_task") {
       const proposal = parse(name, args);
       // Already-open clients still display quickText in their confirmation card.
-      return proposal && { card: { tool: name, ...proposal, quickText: proposal.title + "\n" + proposal.description } };
+      return proposal && { card: { tool: name, ...proposal, quickText: proposal.title + "\n" + proposal.description } as const };
     }
     if (name === "ask_user") {
       const prompt = parse(name, args);
       if (!prompt || !validQuestion(prompt.options ? "choice" : "text", prompt.options)) return;
-      return { card: { tool: name, ...prompt } };
+      return { card: { tool: name, ...prompt } as const };
     }
     if (name === "get_task") {
       const request = parse(name, args);
@@ -613,10 +642,11 @@ export function boardTools(
       const n = request.number;
       if (!details.has(n)) details.set(n, await readDetail(n));
       const data = details.get(n)!;
-      if (live) {
+      if (live || attachedTasks?.some(t => t.number === n)) {
         const item = (await tasks()).find(t => t.number === n);
         return {
           data, view: liveView("タスク詳細", item ? [item] : [], { number: n }),
+          explain: !live,
           message: item ? "#" + n + " の状況を確認しました。" : "指定のタスクは見つかりません。",
         };
       }

@@ -95,7 +95,17 @@ function showTagChoices(host, project, selected = []) {
     });
   };
 }
-function editRequest(projects, task, parentId, createHost, onSaved) {
+function validateRequestStartInputs({ startDate, startTime, dueOn }) {
+  const start = window.takaTaskStart;
+  const composed = start.compose(startDate.value, startTime.value);
+  if (composed.error) {
+    return { error: composed.error, focusEl: startDate.value ? startTime : startDate };
+  }
+  const error = start.validateAgainstDueOn(start.parse(composed.value), dueOn.value);
+  return { value: composed.value, error, focusEl: error ? startDate : null };
+}
+
+function editRequest(projects, task, parentId, createHost, onSaved, suggestion) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const seeded = !task && !parentId && !createHost ? pendingIntakeDraft : null;
@@ -168,8 +178,13 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   const { title, description, projectId } = form.elements;
   const error = form.querySelector('[role="alert"]');
   const attempts = draft?.attempts ?? new Map();
-  title.value = task?.title ?? draft?.detailed?.title ?? seeded?.title ?? "";
-  description.value = task?.description ?? draft?.detailed?.description ?? seeded?.description ?? "";
+  if (suggestion) {
+    editor.querySelector("#request-heading").textContent = "#" + suggestion.number + " " + suggestion.heading;
+    form.querySelector("button[type=submit]").textContent = "変更を確定";
+  }
+  const initial = suggestion ? { ...task, ...suggestion.changes } : task;
+  title.value = initial?.title ?? draft?.detailed?.title ?? seeded?.title ?? "";
+  description.value = initial?.description ?? draft?.detailed?.description ?? seeded?.description ?? "";
   const parentRow = parentId ? rows.find((r) => r.id === parentId) : null;
   const lockedSharedProjectId = task?.sharedProject
     ? task.projectId
@@ -211,10 +226,10 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   });
   for (const [key, label] of Object.entries(priorityLabels))
     form.elements.priority.add(new Option(label, key));
-  form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
-  form.elements.dueOn.value = task?.dueOn ?? draft?.detailed?.dueOn ?? "";
+  form.elements.priority.value = initial?.priority ?? draft?.detailed?.priority ?? "normal";
+  form.elements.dueOn.value = initial?.dueOn ?? draft?.detailed?.dueOn ?? "";
   const initialStart = task
-    ? (window.takaTaskStart?.formatJstParts(task.startAt) ?? { date: "", time: "" })
+    ? window.takaTaskStart.formatJstParts(initial.startAt)
     : {
         date: draft?.detailed?.startDate ?? "",
         time: draft?.detailed?.startTime ?? "",
@@ -627,35 +642,15 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     };
   }
   syncWorkflowAvailability();
-  function validateStartInputs() {
-    const startDateEl = form.elements.startDate;
-    const startTimeEl = form.elements.startTime;
-    const dueOnEl = form.elements.dueOn;
-    const composed = window.takaTaskStart
-      ? window.takaTaskStart.compose(startDateEl.value, startTimeEl.value)
-      : startDateEl.value
-        ? { value: `${startDateEl.value}T${startTimeEl.value || "00:00"}:00+09:00` }
-        : startTimeEl.value
-          ? { value: null, error: "開始時刻を指定する場合は開始日も入力してください。" }
-          : { value: null };
-    if (composed.error) {
-      return {
-        value: null,
-        error: composed.error,
-        focusEl: !startDateEl.value ? startDateEl : startTimeEl,
-      };
-    }
-    if (composed.value && dueOnEl.value && window.takaTaskStart) {
-      const rangeError = window.takaTaskStart.validateAgainstDueOn(
-        window.takaTaskStart.parse(composed.value),
-        dueOnEl.value,
-      );
-      if (rangeError) return { value: null, error: rangeError, focusEl: startDateEl };
-    }
-    return { value: composed.value, error: null, focusEl: null };
-  }
+  // Compare links and workflow with the controls the person actually saw.
+  // Some dependencies may not be available in the current board view.
+  const beforeEdit = suggestion && {
+    title: task.title, description: task.description ?? "", priority: task.priority,
+    dueOn: task.dueOn ?? null, projectId: projectId.value || null,
+    parentId: form.elements.parentId.value || null, dependencyIds: deps(), workflow: readWorkflowDraft(),
+  };
   function syncStartLiveValidation() {
-    const check = validateStartInputs();
+    const check = validateRequestStartInputs(form.elements);
     if (check.error) {
       error.textContent = check.error;
       error.hidden = false;
@@ -668,6 +663,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     el.addEventListener("input", syncStartLiveValidation);
     el.addEventListener("change", syncStartLiveValidation);
   }
+  if (suggestion) syncStartLiveValidation();
   function rememberDraft() {
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
@@ -689,7 +685,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       title.reportValidity();
       return;
     }
-    const startCheck = validateStartInputs();
+    const startCheck = validateRequestStartInputs(form.elements);
     if (startCheck.error) {
       error.textContent = startCheck.error;
       error.hidden = false;
@@ -742,6 +738,23 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
         ? {}
         : { projectId: projectId.value || null }),
     };
+    if (beforeEdit) {
+      for (const [key, value] of Object.entries(beforeEdit)) {
+        if (JSON.stringify(payload[key]) === JSON.stringify(value)) delete payload[key];
+      }
+      // Keep the exact stored time if the minute-resolution inputs did not change.
+      const original = window.takaTaskStart.formatJstParts(task.startAt);
+      if (original.date === form.elements.startDate.value && original.time === form.elements.startTime.value)
+        delete payload.startAt;
+      if (!Object.keys(payload).length) {
+        form.inert = false;
+        error.textContent = "変更する内容を入力してください。";
+        error.hidden = false;
+        error.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      window.takaLoading.setButtonBusy(form.querySelector("button[type=submit]"), true);
+    }
     try {
       const attachment = await drawing?.prepare();
       if (assignee?.value === "__owner__") payload.assignedToOwner = true;
@@ -824,12 +837,14 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       }
     } catch (cause) {
       form.inert = false;
+      if (suggestion) window.takaLoading.setButtonBusy(form.querySelector("button[type=submit]"), false);
       error.textContent =
         cause instanceof TypeError
           ? task ? "通信に失敗しました。接続を確認してもう一度お試しください。"
             : "通信に失敗しました。同じ内容で再送できます。内容を変更すると別の依頼になります。"
           : cause.message;
       error.hidden = false;
+      if (suggestion) error.scrollIntoView({ block: "nearest" });
     }
   };
   const templateOpenBtn = form.querySelector("[data-open-templates]");

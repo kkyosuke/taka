@@ -33,6 +33,8 @@ export default {
     ["relay", "if (!freshAccess || freshAccess.boardId !== sharedProject.boardId) {\n          return { data: { error: \"project_unavailable\" } };\n        }", "if (false) {\n          return { data: { error: \"project_unavailable\" } };\n        }"],
     ["relay", "if (\n          !canEditProjectTasks(freshAccess.role) &&\n          (call.name === \"propose_task\" || call.name === \"propose_action\" || call.name === \"propose_bulk\")\n        ) {\n          return { data: { error: \"action_unavailable\" } };\n        }", "if (false) {\n          return { data: { error: \"action_unavailable\" } };\n        }"],
     // client helpers
+    ["actionsClient", "matches.length === 1 ? matches[0] : null", "matches[0] ?? null"],
+    ["actionsClient", "if (!Object.hasOwn(proposal, key)) continue;", "if (proposal[key] == null) continue;"],
     ["liveClient", "setState(\"ended\");\n        render();", "setState(\"idle\");"],
     ["liveClient", "if (myGen !== generation || state === \"idle\" || state === \"error\" || state === \"ended\") return;\n      if (!isReady) {", "if (myGen !== generation || state === \"idle\" || state === \"error\") return;\n      if (!isReady) {"],
     ["contextsClient", "if (task.status === \"in_progress\" && task.paused) return \"一時停止中\";", "if (false) return \"一時停止中\";"],

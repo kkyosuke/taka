@@ -177,20 +177,26 @@ test("ハヤテのタスク案は概要のスクロールを優先し、上に�
     await swipe(page,body,up);
     await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
     await body.evaluate(el=>{el.style.removeProperty("max-height");});
-    await swipe(page,body,[28,57]);
-    await swipe(page,body,[22,92,35]);
-    await swipe(page,body,up,undefined,true);
+    // The middle of the body now falls on a date control. Only a gesture
+    // starting on the brief should submit, never a drag across a form field.
+    const brief = body.locator(".hayate-task-snapshot dd").last();
+    await swipe(page,brief,[28,57]);
+    await swipe(page,brief,[22,92,35]);
+    await swipe(page,brief,up,undefined,true);
+    await swipe(page,body.locator("[name=startDate]"),up,async()=>{
+      await expect(modal).not.toHaveAttribute("data-send-swipe","armed");
+    });
     await swipe(page,create,up);
     await expect(create).toBeEnabled();
     expect(posts).toBe(0);
-    await swipe(page,body,up,async()=>{
+    await swipe(page,brief,up,async()=>{
       await expect(modal).toHaveAttribute("data-send-swipe","armed",{timeout:2000});
       await capture(page,"proposal-swipe-390");
       expect(posts).toBe(0);
     });
     await expect(create).toBeDisabled();
     await expect(modal.locator(".hayate-delivery")).toBeVisible();
-    await swipe(page,body,up);
+    await swipe(page,brief,up);
     await expect.poll(()=>posts).toBe(1);
   } finally { gate.resolve(); }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
