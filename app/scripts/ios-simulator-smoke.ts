@@ -299,7 +299,7 @@ export async function runSmokeAgainstDriver({
         window.addEventListener("error", (e) => errors.push(e.message || "error"));
         const deadline = Date.now() + 15000;
         const poll = () => {
-          const input = document.querySelector('input[type="email"]');
+          const input = document.querySelector('input[autocomplete="username"], input[type="email"]');
           if (input) {
             done({
               userAgent: navigator.userAgent,

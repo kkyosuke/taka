@@ -13,5 +13,6 @@ export default {
     ["smoke", "if (board.minInputFontSize < 16) {", "if (board.minInputFontSize < 12) {"],
     ["smoke", "if (board.pushStatusLabel !== \"追加が必要\" || !board.pushStatusText.includes(\"ホーム画面に追加\")) {", "if (false) {"],
     ["smoke", "await client.deleteSession(sessionId);", ""],
+    ["smoke", "document.querySelector('input[autocomplete=\"username\"], input[type=\"email\"]')", "document.querySelector('input[type=\"email\"]')"],
   ],
 };

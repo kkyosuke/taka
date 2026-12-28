@@ -264,6 +264,11 @@ test("runSmokeAgainstDriver は W3C WebDriver セッション作成・ナビゲ�
     },
   });
   assert.equal(requests.filter((r) => r.method === "DELETE" && r.url === "/session/sim-session-1").length, 1);
+  const loginExec = requests.find(
+    (r) => r.method === "POST" && r.url === "/session/sim-session-1/execute/async",
+  );
+  const loginScript = (loginExec?.body as { script?: string } | undefined)?.script ?? "";
+  assert.match(loginScript, /input\[autocomplete="username"\]/);
 
   // Even when a WebDriver step errors mid-way, DELETE /session MUST still be called.
   requests.length = 0;
