@@ -4,6 +4,8 @@ const hayateContextMax = 5;
 const hayateContextIcons = {
   instruction: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 19h14"/></svg>`,
   task: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12l2 2 4-4"/></svg>`,
+  image: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 19"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   at: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>`,
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>`,
   chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
@@ -795,7 +797,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
   else void renderInstructionDetail(item);
 }
 
-// Result selection lasts for this conversation. Explicit @ references are one-shot.
+// Result selection lasts for this conversation. Explicit @ references also persist until removed.
 function hayatePinTask(items, task, toggle = false) {
   const key = hayateContextKey(task);
   const selected = items.some(item => item.pinned && hayateContextKey(item) === key);
@@ -805,36 +807,98 @@ function hayatePinTask(items, task, toggle = false) {
   return [{ ...task, pinned: true }, ...keep];
 }
 
-// Manages composer inline context blocks + "@ / button" picker popover.
-function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, getProjectName, onOpenModal }) {
-  const inlineList = form.querySelector(".hayate-context-inline");
+// Automatically remembers a task created in this conversation so follow-up edits work without manual re-attachment.
+function hayateRememberCreatedTask(items, task) {
+  if (!task || task.kind !== "task" || !task.taskId) return null;
+  const key = hayateContextKey(task);
+  const existing = items.find(item => hayateContextKey(item) === key);
+  if (existing) {
+    const rest = items.filter(item => hayateContextKey(item) !== key);
+    return [{ ...existing, ...task, sent: true, autoCreated: true }, ...rest];
+  }
+  const entry = { ...task, sent: true, autoCreated: true };
+  if (items.length < hayateContextMax) {
+    return [entry, ...items];
+  }
+  const replaceIdx = items.findLastIndex(item => item.autoCreated);
+  if (replaceIdx >= 0) {
+    const next = items.filter((_, idx) => idx !== replaceIdx);
+    return [entry, ...next];
+  }
+  return null;
+}
+
+// Manages shared context dock (tasks, AI instructions, images) + unified context sheet across Text & Live.
+function hayateContextDraft({
+  dialog,
+  form,
+  field,
+  dock,
+  getBoardId,
+  getProjectId,
+  getProjectName,
+  getImages,
+  openImagePicker,
+  clearImages,
+  getRecentTaskIds,
+  isLiveActive,
+  isLiveConnected,
+  onOpenModal,
+}) {
+  const host = dock || form;
+  const inlineList = host.querySelector(".hayate-context-inline");
+  const dockImages = dock?.querySelector(".hayate-dock-images") || null;
+  const dockAddBtn = dock?.querySelector(".hayate-dock-add") || null;
+  const dockCountEl = dock?.querySelector(".hayate-dock-count") || null;
+  const dockEmptyEl = dock?.querySelector(".hayate-dock-empty") || null;
   const triggerBtn = form.querySelector(".hayate-context-button");
   const errorEl = form.querySelector(".hayate-attach-error");
   const picker = document.createElement("div");
   picker.className = "hayate-context-picker";
   picker.setAttribute("role", "dialog");
-  picker.setAttribute("aria-label", "コンテキストを追加");
+  picker.setAttribute("aria-label", "コンテキストを管理・追加");
   picker.hidden = true;
   picker.innerHTML = `<div class="hayate-ctx-picker-head">
-      <div class="hayate-ctx-picker-tabs" role="tablist" aria-label="コンテキストの種類">
-        <button type="button" role="tab" data-tab="task" aria-selected="true">${hayateContextIcons.task}<span>タスク</span></button>
-        <button type="button" role="tab" data-tab="instruction" aria-selected="false">${hayateContextIcons.instruction}<span>AIへの指示</span></button>
+      <div class="hayate-ctx-picker-title-wrap">
+        <strong class="hayate-ctx-picker-title">この会話のコンテキスト</strong>
+        <small class="hayate-ctx-picker-counts"></small>
       </div>
       <button type="button" class="hayate-ctx-picker-close" aria-label="閉じる">${hayateContextIcons.close}</button>
     </div>
+    <div class="hayate-ctx-active-section" hidden>
+      <div class="hayate-ctx-active-head">
+        <span>参照中（外すまで維持）</span>
+        <button type="button" class="hayate-ctx-clear-all">すべて外す</button>
+      </div>
+      <div class="hayate-ctx-active-list" role="list" aria-label="参照中のコンテキスト"></div>
+      <button type="button" class="hayate-ctx-active-bulk" hidden></button>
+    </div>
+    <div class="hayate-ctx-picker-tabs" role="tablist" aria-label="コンテキストの種類">
+      <button type="button" role="tab" data-tab="task" aria-selected="true">${hayateContextIcons.task}<span>タスク</span></button>
+      <button type="button" role="tab" data-tab="image" aria-selected="false">${hayateContextIcons.image}<span>画像</span></button>
+      <button type="button" role="tab" data-tab="instruction" aria-selected="false">${hayateContextIcons.instruction}<span>AIへの指示</span></button>
+    </div>
     <input type="search" class="hayate-ctx-picker-search" aria-label="コンテキストを検索" placeholder="番号やタイトルで絞り込む" autocomplete="off">
     <div class="hayate-ctx-picker-list" role="listbox" aria-label="追加できるコンテキスト"></div>`;
-  form.append(picker);
+  dialog.append(picker);
 
+  const countsEl = picker.querySelector(".hayate-ctx-picker-counts");
+  const activeSection = picker.querySelector(".hayate-ctx-active-section");
+  const activeList = picker.querySelector(".hayate-ctx-active-list");
+  const clearAllBtn = picker.querySelector(".hayate-ctx-clear-all");
+  const activeBulkBtn = picker.querySelector(".hayate-ctx-active-bulk");
   const searchInput = picker.querySelector(".hayate-ctx-picker-search");
   const listEl = picker.querySelector(".hayate-ctx-picker-list");
   const tabs = [...picker.querySelectorAll("[role=tab]")];
   const closePickerBtn = picker.querySelector(".hayate-ctx-picker-close");
 
   const items = [];
+  const createdTaskIds = new Set();
   let locked = false;
   let activeTab = "task";
   let openedByAt = false;
+  let manageMode = false;
+  let returnFocusEl = null;
   let activeIndex = 0;
 
   const changed = () => form.dispatchEvent(new Event("hayate:contexts"));
@@ -843,9 +907,74 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     errorEl.textContent = msg;
     errorEl.hidden = !msg;
   };
+  const announce = (msg) => {
+    const feedback = dialog.querySelector(".hayate-pick-feedback");
+    if (feedback) feedback.textContent = msg;
+  };
+
+  function imageStateLabel(img, liveMode) {
+    if (liveMode) return "テキスト参照";
+    return img.sent ? "共有済" : "次に送信";
+  }
+
+  function createImageChip(img, liveMode) {
+    const chip = document.createElement("span");
+    chip.className = "hayate-ctx-chip hayate-ctx-image-chip";
+    chip.setAttribute("role", "listitem");
+    chip.dataset.kind = "image";
+    chip.dataset.imageId = img.id;
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "hayate-ctx-open";
+    const stateLabel = imageStateLabel(img, liveMode);
+    openBtn.setAttribute("aria-label", `${img.name}（${stateLabel}）を開く`);
+    openBtn.title = `${img.name}（${stateLabel}）`;
+    openBtn.disabled = locked || !img.loaded || img.attempted;
+
+    const thumb = document.createElement("span");
+    thumb.className = "hayate-ctx-thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    if (img.url) {
+      const pic = document.createElement("img");
+      pic.src = img.url;
+      pic.alt = "";
+      thumb.append(pic);
+    } else {
+      thumb.innerHTML = hayateContextIcons.image;
+    }
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "hayate-ctx-label";
+    labelEl.textContent = img.name;
+
+    const metaEl = document.createElement("span");
+    metaEl.className = "hayate-ctx-meta";
+    metaEl.textContent = stateLabel;
+
+    openBtn.append(thumb, labelEl, metaEl);
+    openBtn.onclick = () => img.openEdit?.();
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "hayate-ctx-remove";
+    removeBtn.setAttribute("aria-label", `${img.name} をコンテキストから外す`);
+    removeBtn.title = "外す";
+    removeBtn.disabled = locked;
+    removeBtn.innerHTML = hayateContextIcons.close;
+    removeBtn.onclick = event => {
+      event.stopPropagation();
+      img.remove?.();
+    };
+
+    chip.append(openBtn, removeBtn);
+    return chip;
+  }
 
   function updateTriggerState() {
     const count = items.length;
+    const images = getImages?.() || [];
+    const totalCount = count + images.length;
     triggerBtn.dataset.count = count ? String(count) : "";
     let badge = triggerBtn.querySelector(".hayate-context-count");
     if (count > 0) {
@@ -863,19 +992,67 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       "aria-label",
       count ? `コンテキストを追加（現在${count}件）` : "コンテキストを追加",
     );
+    if (dockAddBtn) {
+      dockAddBtn.disabled = locked;
+      dockAddBtn.dataset.count = totalCount ? String(totalCount) : "";
+      if (dockCountEl) dockCountEl.textContent = totalCount > 0 ? String(totalCount) : "追加";
+      dockAddBtn.setAttribute(
+        "aria-label",
+        totalCount ? `コンテキストを管理・追加（現在${totalCount}件）` : "コンテキストを追加",
+      );
+    }
+    const liveCtxBtn = dialog.querySelector("[data-live-context]");
+    if (liveCtxBtn) {
+      liveCtxBtn.setAttribute("aria-expanded", String(!picker.hidden));
+      let liveBadge = liveCtxBtn.querySelector(".hayate-live-ctx-count");
+      if (totalCount > 0) {
+        if (!liveBadge) {
+          liveBadge = document.createElement("span");
+          liveBadge.className = "hayate-live-ctx-count";
+          liveBadge.setAttribute("aria-hidden", "true");
+          liveCtxBtn.append(liveBadge);
+        }
+        liveBadge.textContent = String(totalCount);
+      } else {
+        liveBadge?.remove();
+      }
+    }
+  }
+
+  function renderDockImages() {
+    const images = getImages?.() || [];
+    const liveActive = Boolean(isLiveActive?.());
+    const liveConnected = Boolean(isLiveConnected?.());
+    const visibleImages = liveActive ? images : images.filter(img => img.sent && img.hiddenInComposer);
+    if (dockImages) {
+      dockImages.replaceChildren();
+      dockImages.hidden = !visibleImages.length;
+      for (const img of visibleImages) {
+        dockImages.append(createImageChip(img, liveActive));
+      }
+    }
+    if (dock) {
+      const hasAnyVisible = items.length > 0 || visibleImages.length > 0;
+      const showDock = hasAnyVisible || liveConnected;
+      dock.hidden = !showDock;
+      dock.toggleAttribute("data-empty", !hasAnyVisible);
+      dock.toggleAttribute("data-has-bulk", items.filter(item => item.kind === "task").length > 1);
+      if (dockEmptyEl) dockEmptyEl.hidden = hasAnyVisible;
+    }
+    updateTriggerState();
   }
 
   function renderChips(addedKey = null) {
     inlineList.replaceChildren();
     inlineList.hidden = !items.length;
-    const selected = items.filter(item => item.pinned);
-    if (selected.length > 1) {
+    const taskItems = items.filter(item => item.kind === "task");
+    if (taskItems.length > 1) {
       const bulk = document.createElement("button");
       bulk.type = "button";
       bulk.className = "hayate-bulk";
-      bulk.textContent = selected.length + "件をまとめて操作";
+      bulk.textContent = taskItems.length + "件をまとめて操作";
       bulk.disabled = locked;
-      bulk.onclick = () => openHayateBulk(dialog, selected);
+      bulk.onclick = () => openHayateBulk(dialog, taskItems);
       inlineList.append(bulk);
     }
     for (const item of items) {
@@ -888,6 +1065,9 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         chip.dataset.pinned = "";
         chip.querySelector(".hayate-ctx-meta").textContent = "相談中";
         chip.querySelector(".hayate-ctx-open").setAttribute("aria-label", "相談中のタスクを表示 " + hayateContextChipTitle(item));
+      } else if (item.autoCreated) {
+        chip.dataset.autoCreated = "";
+        chip.querySelector(".hayate-ctx-meta").textContent = "作成済";
       }
       if (locked) {
         chip.querySelectorAll("button").forEach(btn => { btn.disabled = true; });
@@ -898,11 +1078,15 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       }
       inlineList.append(chip);
     }
-    updateTriggerState();
+    renderDockImages();
+    if (!picker.hidden) {
+      renderActiveSection();
+      renderPickerList();
+    }
     changed();
   }
 
-  function add(item, { silent = false } = {}) {
+  function add(item, { silent = false, sent = false, autoCreated = false } = {}) {
     if (!item || locked) return null;
     const key = hayateContextKey(item);
     const existingIndex = items.findIndex(entry => hayateContextKey(entry) === key);
@@ -921,7 +1105,7 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       return null;
     }
     showError("");
-    items.push(item);
+    items.push({ ...item, sent, ...(autoCreated ? { autoCreated: true } : {}) });
     renderChips(silent ? null : key);
     return inlineList.querySelector(`[data-ctx-key="${CSS.escape(key)}"]`);
   }
@@ -941,19 +1125,35 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       items.splice(currentIndex, 1);
       showError("");
       renderChips();
-      if (!picker.hidden) renderPickerList();
       if (focusBack) {
-        // Removing a pinned result must not activate the software keyboard.
-        const next = removed.pinned ? inlineList.querySelector(".hayate-ctx-remove") : items.length && field;
-        (next || triggerBtn).focus({ preventScroll: true });
+        if (!picker.hidden) {
+          closePickerBtn.focus({ preventScroll: true });
+        } else if (isLiveActive?.()) {
+          (inlineList.querySelector(".hayate-ctx-remove") || dockAddBtn || dialog.querySelector("[data-live-context]"))?.focus({ preventScroll: true });
+        } else {
+          // Removing a pinned result must not activate the software keyboard.
+          const next = removed.pinned ? inlineList.querySelector(".hayate-ctx-remove") : items.length && field;
+          (next || triggerBtn).focus({ preventScroll: true });
+        }
       }
     };
-    if (!removed.pinned && chipEl && !reducedMotion.matches) {
+    if (!removed.pinned && chipEl && !reducedMotion.matches && picker.hidden) {
       chipEl.classList.add("is-leaving");
       setTimeout(finalize, 140);
     } else {
       finalize();
     }
+  }
+
+  function clearAll() {
+    if (locked) return;
+    const panel = dialog.querySelector(".hayate-workspace[open]");
+    if (panel) panel.close();
+    items.splice(0, items.length);
+    clearImages?.();
+    showError("");
+    renderChips();
+    announce("コンテキストをすべて外しました");
   }
 
   let cachedTasksSource = null;
@@ -978,14 +1178,20 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
             };
           });
       }
-      const entries = [];
+      const recentSet = getRecentTaskIds?.() || new Set();
+      const prioritized = [];
+      const others = [];
       for (const entry of cachedTaskEntries) {
-        if (!q || entry.searchKey.includes(q)) {
-          entries.push(entry.ctx);
-          if (entries.length >= 30) break;
+        if (q && !entry.searchKey.includes(q)) continue;
+        const isCreated = createdTaskIds.has(entry.ctx.taskId);
+        const isRecent = isCreated || recentSet.has(entry.ctx.taskId);
+        if (isRecent) {
+          prioritized.push({ ...entry.ctx, _badge: isCreated ? "作成済" : "この会話" });
+        } else {
+          others.push(entry.ctx);
         }
       }
-      return { loading: false, entries };
+      return { loading: false, entries: [...prioritized, ...others].slice(0, 30) };
     }
     const hooks = window.instructionHooks || [];
     const projId = getProjectId?.() || "";
@@ -1013,6 +1219,10 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
   }
 
   function pickEntry(entry) {
+    const cleanEntry = { ...entry };
+    delete cleanEntry._badge;
+    const key = hayateContextKey(cleanEntry);
+    const alreadyAttached = items.some(existing => hayateContextKey(existing) === key);
     if (openedByAt) {
       const pos = field.selectionStart ?? field.value.length;
       const before = field.value.slice(0, pos);
@@ -1023,11 +1233,147 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         field.setSelectionRange(cut, cut);
       }
     }
-    add(entry);
+    if (manageMode) {
+      if (alreadyAttached) removeByKey(key, null, false);
+      else add(cleanEntry, { sent: Boolean(isLiveActive?.()) });
+      return;
+    }
+    add(cleanEntry, { sent: Boolean(isLiveActive?.()) });
     closePicker(true);
   }
 
+  function renderActiveSection() {
+    const images = getImages?.() || [];
+    const liveActive = Boolean(isLiveActive?.());
+    if (countsEl) {
+      countsEl.textContent = `タスク・指示 ${items.length}/${hayateContextMax}件 ・ 画像 ${images.length}/3枚`;
+    }
+    const hasAny = items.length > 0 || images.length > 0;
+    activeSection.hidden = !hasAny;
+    if (!hasAny) {
+      activeList.replaceChildren();
+      activeBulkBtn.hidden = true;
+      return;
+    }
+    activeList.replaceChildren();
+    for (const item of items) {
+      const chip = createHayateContextChip(item, {
+        removable: true,
+        onOpen: (ctx, el) => {
+          closePicker(false);
+          onOpenModal(ctx, el);
+        },
+        onRemove: (ctx) => removeByKey(hayateContextKey(ctx), null, false),
+      });
+      if (item.pinned) chip.querySelector(".hayate-ctx-meta").textContent = "相談中";
+      else if (item.autoCreated) chip.querySelector(".hayate-ctx-meta").textContent = "作成済";
+      activeList.append(chip);
+    }
+    for (const img of images) {
+      activeList.append(createImageChip(img, liveActive));
+    }
+    const taskItems = items.filter(item => item.kind === "task");
+    if (taskItems.length > 1) {
+      activeBulkBtn.hidden = false;
+      activeBulkBtn.disabled = locked;
+      activeBulkBtn.textContent = `${taskItems.length}件のタスクをまとめて操作`;
+      activeBulkBtn.onclick = () => {
+        closePicker(false);
+        openHayateBulk(dialog, taskItems);
+      };
+    } else {
+      activeBulkBtn.hidden = true;
+    }
+  }
+
+  function renderImagePickerTab() {
+    listEl.replaceChildren();
+    const images = getImages?.() || [];
+    const liveActive = Boolean(isLiveActive?.());
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "hayate-ctx-image-pick-btn";
+    addBtn.disabled = locked || images.filter(img => !img.hiddenInComposer).length >= 3;
+    addBtn.innerHTML = `${hayateContextIcons.plus}<span>画像を選ぶ（PNG・JPEG・最大3枚）</span>`;
+    addBtn.onclick = () => {
+      if (locked) return;
+      openImagePicker?.();
+    };
+    listEl.append(addBtn);
+
+    if (liveActive) {
+      const note = document.createElement("p");
+      note.className = "hayate-ctx-picker-note";
+      note.textContent = "音声会話中は画像は送信されず、テキスト入力に戻したときに送信・タスク添付できます。";
+      listEl.append(note);
+    }
+
+    if (!images.length) {
+      const p = document.createElement("p");
+      p.className = "hayate-ctx-picker-empty";
+      p.textContent = "この会話に添付された画像はありません。";
+      listEl.append(p);
+      return;
+    }
+
+    for (const img of images) {
+      const row = document.createElement("div");
+      row.className = "hayate-ctx-image-row";
+
+      const thumb = document.createElement("span");
+      thumb.className = "hayate-ctx-image-thumb";
+      if (img.url) {
+        const pic = document.createElement("img");
+        pic.src = img.url;
+        pic.alt = "";
+        thumb.append(pic);
+      } else {
+        thumb.innerHTML = hayateContextIcons.image;
+      }
+
+      const info = document.createElement("span");
+      info.className = "hayate-ctx-picker-text";
+      const strong = document.createElement("strong");
+      strong.textContent = img.name;
+      const small = document.createElement("small");
+      small.textContent = imageStateLabel(img, liveActive) + (img.hasMemo ? " · メモあり" : "");
+      info.append(strong, small);
+
+      const actions = document.createElement("span");
+      actions.className = "hayate-ctx-image-actions";
+
+      const markBtn = document.createElement("button");
+      markBtn.type = "button";
+      markBtn.className = "hayate-ctx-image-action";
+      markBtn.textContent = "書き込む";
+      markBtn.disabled = locked || !img.loaded || img.attempted;
+      markBtn.onclick = () => {
+        closePicker(false);
+        img.openEdit?.();
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "hayate-ctx-image-action hayate-ctx-image-action--danger";
+      delBtn.textContent = "外す";
+      delBtn.disabled = locked;
+      delBtn.onclick = () => img.remove?.();
+
+      actions.append(markBtn, delBtn);
+      row.append(thumb, info, actions);
+      listEl.append(row);
+    }
+  }
+
   function renderPickerList() {
+    renderActiveSection();
+    searchInput.hidden = activeTab === "image";
+    if (activeTab === "image") {
+      renderImagePickerTab();
+      return;
+    }
+    searchInput.placeholder = activeTab === "task" ? "番号やタイトルで絞り込む" : "AIへの指示を絞り込む";
     listEl.replaceChildren();
     const { loading, entries } = candidatesFor(activeTab, searchInput.value);
     if (loading) {
@@ -1069,15 +1415,21 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       textWrap.className = "hayate-ctx-picker-text";
       const main = document.createElement("strong");
       main.textContent = entry.kind === "task" ? `#${entry.number} ${entry.title}` : entry.label;
+      if (entry._badge) {
+        const tag = document.createElement("em");
+        tag.className = "hayate-ctx-recent-badge";
+        tag.textContent = entry._badge;
+        main.append(" ", tag);
+      }
       const sub = document.createElement("small");
       sub.textContent = entry.kind === "task"
-        ? [statusLabels?.[entry.status], entry.projectName, entry.assigneeName].filter(Boolean).join(" · ")
+        ? [hayateTaskStatus(entry), entry.projectName, entry.assigneeName].filter(Boolean).join(" · ")
         : entry.scopeName;
       textWrap.append(main, sub);
 
       const badge = document.createElement("span");
       badge.className = "hayate-ctx-picker-state";
-      badge.textContent = attached ? "追加済" : "追加";
+      badge.textContent = attached ? (manageMode ? "外す" : "追加済") : "追加";
 
       option.append(iconWrap, textWrap, badge);
       option.onclick = () => pickEntry(entry);
@@ -1092,11 +1444,30 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     renderPickerList();
   }
 
-  function openPicker({ byAt = false, tab = activeTab } = {}) {
+  function openPicker({ byAt = false, tab = activeTab, manage = false, origin = null } = {}) {
     if (locked) return;
     openedByAt = byAt;
+    manageMode = manage;
+    returnFocusEl = origin || (byAt ? field : triggerBtn);
     picker.hidden = false;
+    picker.dataset.manage = String(manage);
+    if (!manage && !isLiveActive?.()) {
+      const dialogRect = dialog.getBoundingClientRect();
+      const anchor = dock && !dock.hidden ? dock : form;
+      const anchorRect = anchor.getBoundingClientRect();
+      if (dialogRect.height && anchorRect.top > dialogRect.top) {
+        const bottomOffset = Math.max(12, Math.round(dialogRect.bottom - anchorRect.top + 8));
+        const availableAbove = Math.max(200, Math.round(anchorRect.top - dialogRect.top - 78));
+        picker.style.bottom = bottomOffset + "px";
+        picker.style.maxHeight = availableAbove + "px";
+      }
+    } else {
+      picker.style.bottom = "";
+      picker.style.maxHeight = "";
+    }
     triggerBtn.setAttribute("aria-expanded", "true");
+    dockAddBtn?.setAttribute("aria-expanded", "true");
+    dialog.querySelector("[data-live-context]")?.setAttribute("aria-expanded", "true");
     searchInput.value = "";
     setTab(tab);
     if (!reducedMotion.matches) {
@@ -1105,23 +1476,32 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         { opacity: 1, transform: "none" },
       ], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" });
     }
-    if (!byAt) searchInput.focus({ preventScroll: true });
+    if (!byAt && tab !== "image") searchInput.focus({ preventScroll: true });
+    else if (!byAt) closePickerBtn.focus({ preventScroll: true });
   }
 
   function closePicker(focusField = false) {
     if (picker.hidden) return;
     picker.hidden = true;
+    picker.style.bottom = "";
+    picker.style.maxHeight = "";
+    activeList.replaceChildren();
+    listEl.replaceChildren();
     triggerBtn.setAttribute("aria-expanded", "false");
+    dockAddBtn?.setAttribute("aria-expanded", "false");
+    dialog.querySelector("[data-live-context]")?.setAttribute("aria-expanded", "false");
     const wasAt = openedByAt;
+    const prevOrigin = returnFocusEl;
     openedByAt = false;
-    if (focusField || wasAt) field.focus({ preventScroll: true });
+    manageMode = false;
+    returnFocusEl = null;
+    if ((focusField || wasAt) && !isLiveActive?.()) field.focus({ preventScroll: true });
+    else if (prevOrigin?.isConnected && prevOrigin.offsetParent !== null) prevOrigin.focus({ preventScroll: true });
   }
 
   tabs.forEach(btn => { btn.onclick = () => setTab(btn.dataset.tab); });
-  closePickerBtn.onclick = () => {
-    closePicker(false);
-    triggerBtn.focus({ preventScroll: true });
-  };
+  clearAllBtn.onclick = () => clearAll();
+  closePickerBtn.onclick = () => closePicker(false);
   searchInput.oninput = () => {
     activeIndex = 0;
     renderPickerList();
@@ -1131,9 +1511,7 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      const wasAt = openedByAt;
       closePicker(false);
-      if (!wasAt) triggerBtn.focus({ preventScroll: true });
     } else if (event.key === "ArrowDown" && options.length) {
       event.preventDefault();
       activeIndex = (activeIndex + 1) % options.length;
@@ -1151,9 +1529,15 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
   });
 
   triggerBtn.onclick = () => {
-    if (picker.hidden) openPicker({ byAt: false });
+    if (picker.hidden) openPicker({ byAt: false, manage: false, origin: triggerBtn });
     else closePicker(false);
   };
+  if (dockAddBtn) {
+    dockAddBtn.onclick = () => {
+      if (picker.hidden) openPicker({ byAt: false, tab: "task", manage: true, origin: dockAddBtn });
+      else closePicker(false);
+    };
+  }
 
   // Backspace on empty textarea removes last inline context block; "@" opens context picker.
   field.addEventListener("keydown", event => {
@@ -1198,7 +1582,7 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     const pos = field.selectionStart ?? field.value.length;
     const before = field.value.slice(0, pos);
     if (/(?:^|[\s\u3000])[@＠]$/.test(before)) {
-      openPicker({ byAt: true });
+      openPicker({ byAt: true, manage: false, origin: field });
     } else if (openedByAt && !picker.hidden) {
       closePicker(false);
     }
@@ -1206,7 +1590,14 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
 
   const onOutsideClick = event => {
     if (picker.hidden) return;
-    if (!picker.contains(event.target) && !triggerBtn.contains(event.target) && event.target !== field) {
+    const liveCtxBtn = dialog.querySelector("[data-live-context]");
+    if (
+      !picker.contains(event.target) &&
+      !triggerBtn.contains(event.target) &&
+      (!dockAddBtn || !dockAddBtn.contains(event.target)) &&
+      (!liveCtxBtn || !liveCtxBtn.contains(event.target)) &&
+      event.target !== field
+    ) {
       closePicker(false);
     }
   };
@@ -1217,8 +1608,9 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
 
   return {
     add,
+    removeByKey,
     update(task) {
-      const item = items.find(entry => entry.pinned && entry.taskId === task.taskId);
+      const item = items.find(entry => entry.kind === "task" && entry.taskId === task.taskId);
       if (item) {
         Object.assign(item, task);
         renderChips();
@@ -1236,11 +1628,26 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       renderChips(hayateContextKey(task));
       return true;
     },
+    rememberCreated(task) {
+      if (!task || task.kind !== "task" || !task.taskId) return false;
+      createdTaskIds.add(task.taskId);
+      const next = hayateRememberCreatedTask(items, task);
+      if (!next) {
+        announce(`コンテキストが上限${hayateContextMax}件のため自動追加できませんでした`);
+        if (!picker.hidden) renderPickerList();
+        return false;
+      }
+      showError("");
+      items.splice(0, items.length, ...next);
+      renderChips(hayateContextKey(task));
+      announce(`作成したタスク #${task.number} をコンテキストに追加しました`);
+      return true;
+    },
     pending: () => [...items],
-    hasDraft: () => items.some(item => !item.pinned),
+    hasDraft: () => items.some(item => !item.pinned && !item.sent),
     take() {
-      const taken = [...items];
-      items.splice(0, items.length, ...taken.filter(item => item.pinned));
+      const taken = items.map(item => ({ ...item }));
+      for (const item of items) item.sent = true;
       closePicker(false);
       renderChips();
       return taken;
@@ -1249,8 +1656,11 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
       if (!previous?.length) return;
       for (const entry of previous) {
         const key = hayateContextKey(entry);
-        if (!items.some(existing => hayateContextKey(existing) === key) && items.length < hayateContextMax) {
-          items.push(entry);
+        const existing = items.find(item => hayateContextKey(item) === key);
+        if (existing) {
+          if (!entry.sent) existing.sent = false;
+        } else if (items.length < hayateContextMax) {
+          items.push({ ...entry });
         }
       }
       renderChips();
@@ -1258,11 +1668,21 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     lock(flag) {
       locked = flag;
       triggerBtn.disabled = flag;
+      if (dockAddBtn) dockAddBtn.disabled = flag;
       if (flag) closePicker(false);
       inlineList.querySelectorAll("button").forEach(btn => { btn.disabled = flag; });
+      dockImages?.querySelectorAll("button").forEach(btn => { btn.disabled = flag; });
     },
+    openPicker,
     closePicker,
     isPickerOpen: () => !picker.hidden,
+    syncDock() {
+      renderDockImages();
+      if (!picker.hidden) {
+        renderActiveSection();
+        if (activeTab === "image") renderImagePickerTab();
+      }
+    },
     refreshBoard() {
       if (!picker.hidden) renderPickerList();
     },

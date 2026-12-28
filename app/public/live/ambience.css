@@ -162,17 +162,55 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .ask-data-info-panel { background:var(--surface); color:var(--bright); border-color:var(--edge); }
       & details p, & .hayate-answer small { color:var(--soft); }
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
+      & .hayate-context-dock:not([hidden]) {
+        background:color-mix(in srgb,var(--surface) 94%,transparent);
+        border-color:var(--edge);
+        box-shadow:0 6px 20px rgba(4, 10, 22, 0.45);
+      }
+      & button.hayate-dock-add {
+        background:var(--header-shortcut-tint); color:var(--accent); border-color:var(--edge);
+      }
+      & button.hayate-dock-add[aria-expanded=true] { background:#2760de; color:#fff; border-color:#6895f5; }
       & .hayate-ctx-chip:not(.hayate-ctx-history) {
         --ctx-bg:#1d3560; --ctx-edge:#446db2; --ctx-ink:#e6f0ff;
       }
       & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] {
         --ctx-bg:#123c36; --ctx-edge:#2d7d69; --ctx-ink:#d4fbea;
       }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=image] {
+        --ctx-bg:#472c12; --ctx-edge:#a8682b; --ctx-ink:#fde8cf;
+      }
       & .hayate-ctx-chip:not(.hayate-ctx-history) .hayate-ctx-meta { background:#2a487b; }
       & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] .hayate-ctx-meta { background:#1c544b; }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=image] .hayate-ctx-meta { background:#633d1a; }
       & .hayate-ctx-chip button.hayate-ctx-remove:hover { background:#ffffff26; }
       & .hayate-context-picker { background:var(--surface); color:var(--bright); border-color:var(--edge); }
+      & .hayate-ctx-active-section, & .hayate-ctx-picker-tabs, & .hayate-ctx-image-row {
+        background:var(--field); border-color:var(--edge);
+      }
+      & .hayate-ctx-picker-tabs button[aria-selected=true] {
+        background:var(--surface); color:var(--accent);
+      }
+      & .hayate-ctx-recent-badge { background:#123c36; color:#a7f3d0; }
+      & .hayate-ctx-picker-note { background:#3c2711; border-color:#8a5620; color:#fde2c2; }
+      & .hayate-ctx-image-thumb { background:#3c2711; border-color:#8a5620; color:#fbd09c; }
+      & button.hayate-ctx-image-action { background:var(--surface); color:var(--accent); border-color:var(--edge); }
+      & button.hayate-ctx-image-action--danger, & button.hayate-ctx-clear-all { color:#fca5a5; }
       & .hayate-ctx-picker-search { background:var(--field); border-color:var(--edge); color:var(--bright); }
+      & .hayate-live-card {
+        background:var(--surface); color:var(--bright); border-color:var(--edge);
+      }
+      & .hayate-live-text-row:not([hidden]) { background:var(--field); border-color:var(--edge); }
+      & .hayate-live-text-input::placeholder { color:var(--soft); }
+      & .hayate-live-card button.hayate-live-text-send:disabled {
+        background:var(--header-shortcut-tint); color:var(--soft);
+      }
+      & .hayate-live-secondary, & .hayate-live-mute, & .hayate-live-context {
+        background:var(--header-shortcut-tint); color:var(--bright); border-color:var(--edge);
+      }
+      & .hayate-live-context[aria-expanded="true"] {
+        background:#2760de; color:#fff; border-color:#6895f5;
+      }
       & dialog.hayate-context-modal { background:#0f1f3a; color:var(--bright); color-scheme:dark; }
       & .hayate-ctx-modal-head, & .hayate-ctx-modal-foot, & .hayate-ctx-card, & .hayate-ctx-hook-list {
         background:var(--surface); border-color:var(--edge);

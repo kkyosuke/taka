@@ -52,6 +52,10 @@ export type HayateContextRef =
   | InstructionOverviewContextRef
   | TaskContextRef;
 
+export type LiveInstructionContextRef =
+  | InstructionContextRef
+  | InstructionOverviewContextRef;
+
 export type ResolvedHayateContext =
   | {
       kind: "instruction";
@@ -142,6 +146,23 @@ export function parseHayateContexts(raw: unknown): HayateContextRef[] {
     }
   }
   return parsed;
+}
+
+export function parseLiveInstructionContexts(
+  raw: unknown,
+  maxCount = maxHayateContexts,
+): LiveInstructionContextRef[] | undefined {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return undefined;
+  if (raw.length === 0) return [];
+  if (raw.length > maxCount) return undefined;
+  try {
+    const parsed = parseHayateContexts(raw);
+    if (parsed.some((item) => item.kind === "task")) return undefined;
+    return parsed as LiveInstructionContextRef[];
+  } catch {
+    return undefined;
+  }
 }
 
 export async function resolveHayateContexts(
