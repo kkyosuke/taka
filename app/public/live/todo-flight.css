@@ -15,7 +15,7 @@
     border-radius: 50%;
     background: transparent;
     cursor: pointer;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
     -webkit-tap-highlight-color: transparent;
   }
   /* Lend the companion to the refresh indicator. The reduced-motion

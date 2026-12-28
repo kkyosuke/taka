@@ -1,3 +1,21 @@
+html:has(> body[data-authenticated]) {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:where(
+  html:has(> body[data-authenticated]),
+  body[data-authenticated],
+  body[data-authenticated] *
+) {
+  touch-action: pan-x pan-y;
+}
+:where(
+  body[data-authenticated] input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]),
+  body[data-authenticated] textarea,
+  body[data-authenticated] select
+) {
+  font-size: max(16px, 1em);
+}
 @media (max-width: 800px) {
   /* Suppress only the viewport's vertical edge effects; keep touch scrolling
      and horizontal gestures native. */
@@ -2283,7 +2301,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     transform: translate3d(0, 0, 0);
     backface-visibility: hidden;
     will-change: transform;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
   }
   /* Keep both slots in the grid before the board handlers attach. */
   body[data-authenticated] nav .mobile-board-nav[hidden] {
@@ -5859,7 +5877,7 @@ dialog.radio-briefing-dialog::backdrop {
   background: #ffffff;
   color: #14294c;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
 }
 .radio-briefing__draft-actions {
   display: flex;

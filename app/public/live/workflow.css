@@ -150,7 +150,7 @@
 .later-popup .hayate-top button { min-height:36px; padding:0 10px; border-radius:50%; }
 .later-popup .hayate-choices { display:grid; grid-template-columns:1fr 1fr; margin:0; font-size:14px; }
 .later-popup p { margin:2px 0 10px; }
-.skip { touch-action:manipulation; user-select:none; -webkit-touch-callout:none; -webkit-user-select:none; }
+.skip { touch-action:pan-x pan-y; user-select:none; -webkit-touch-callout:none; -webkit-user-select:none; }
 .author .later-trigger { margin-left:auto; padding:6px 11px; color:#2346a8; border:1px solid #d5e3fb; border-radius:999px; background:#eef4ff; font-size:12px; font-weight:600; flex:none; transition:background-color 140ms ease, border-color 140ms ease; }
 .author .later-trigger:hover { background:#e2ecff; border-color:#b6cef8; }
 #todo-later { margin:10px 0; padding:12px; background:white; border-radius:14px; font-size:14px; }

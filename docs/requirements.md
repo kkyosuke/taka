@@ -879,11 +879,11 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 月・週の予定一覧と日タイムラインには、担当者の横に定期タスク一覧と同じプロジェクト名と設定済みアイコンを表示する。未設定ならラベルを出さず、長い名前は1行で省略する。実行回はタスク、将来の予定はその時点の定期設定の `projectId` を使う。毎時まとめにもプロジェクトを表示し、同じ日でも所属が変わった回は分けてまとめる。
 - 「毎時をまとめる」トグル（既定オン）で毎時タスクを 1 行のまとめピルへ集約・展開でき、選択日の「＋ この日に予定を追加」から選択日の曜日・日付を初期値にした定期予定作成ダイアログ（`editPlan(null, seedRule)`）を直接開ける。PC 幅（801px 以上）では月・週・日の全表示モードで同じ 2 カラム構成（左に統一サイズのカレンダーカード、右に月／週は選択日アジェンダ・日は選択日サマリー `.sched-cal-day-summary`）を維持する。
 
-### 画面全体のブラウザ 2 本指拡大縮小の抑止（カレンダー・画像編集は例外）
+### 画面全体のブラウザ拡大縮小の抑止（ピンチ・ダブルタップ・入力自動ズーム／カレンダー・画像編集は例外）
 
-- 認証済みボード（`/app`）の `viewport` メタタグに `maximum-scale=1,user-scalable=no` を指定し、スマホ幅の CSS `touch-action` から `pinch-zoom` を外して `pan-x pan-y`（タブスワイプ対象は `pan-y`）とすることで、Android Chrome 等でのブラウザ標準 2 本指ピンチ拡大縮小を抑止する。
-- `user-scalable=no` を無視する iOS Safari / PWA でも確実に抑止するため、`app/public/live/viewport-zoom-lock.js`（`window.takaZoomLock`）で通常画面上の 2 本指 `touchstart` / `touchmove`（`touches.length > 1` または `scale !== 1`）および Safari 独自の `gesturestart` / `gesturechange` を `preventDefault()` する。1 本指のタップ・スクロール・タブスワイプには影響しない。
-- 例外として、定期タブのカレンダー領域（`[data-calendar-stage]`）では 2 本指タッチイベントを通過させて月 ⇄ 週 ⇄ 日タイムラインのピンチ切替を維持しつつ、`gesturestart` / `gesturechange` は抑止して iOS でのページ全体の誤拡大を防ぐ。画像赤入れエディタ（`.image-editor .image-stage`）ではタッチ・ジェスチャの両方を除外し、既存の拡大・移動操作を完全に維持する。
+- 認証済みボード（`/app`）の `viewport` メタタグに `minimum-scale=1,maximum-scale=1,user-scalable=no` を指定し、縦横どちらの画面幅でも `html`・`body[data-authenticated]` および配下要素へゼロ詳細度で `touch-action: pan-x pan-y` と `-webkit-text-size-adjust: 100%` を適用する（タブスワイプ対象やカレンダー内部スクロール等の `pan-y`・`pan-x`・`none` は上書き維持）。認証済みボード内の CSS から `pinch-zoom` および `touch-action: manipulation` を排除し、テキスト入力・検索欄・テキストエリア等の計算後フォントサイズを最小 `16px` 以上に保って iPhone Safari のフォーカス時自動ズームも防ぐ。
+- `user-scalable=no` を無視する iPhone Safari / PWA や CSS `touch-action` をすり抜ける WebKit のダブルタップ拡大に対しても確実に抑止するため、`app/public/live/viewport-zoom-lock.js`（`window.takaZoomLock`）でキャプチャ段階の 2 本指 `touchstart` / `touchmove`（`touches.length > 1` または `scale !== 1`）と Safari 独自の `gesturestart` / `gesturechange` / `gestureend` を `preventDefault()` する。さらに、350ms 以内かつ 44px 以内の近接連続タップ（`touchend`）を検知してダブルタップ拡大を抑止し、通常の 1 本指タップ・スクロール・長押し・離れた位置への連続タップ・入力欄／選択欄での操作には影響を与えず、有効なボタン・リンク等の連続タップは `click()` を維持する。
+- 例外として、定期タブのカレンダー領域（`[data-calendar-stage]`）では 2 本指タッチイベントを通過させて月 ⇄ 週 ⇄ 日タイムラインのピンチ切替を維持しつつ、`gesturestart` / `gesturechange` / `gestureend` は抑止して iOS でのページ全体の誤拡大を防ぐ。画像赤入れエディタ（`.image-editor .image-stage`）ではタッチ・ジェスチャ・ダブルタップ抑止を除外し、既存の拡大・移動操作を完全に維持する。
 
 ### 設定画面のプロジェクト詳細統合と右スライド遷移・スワイプバック
 
