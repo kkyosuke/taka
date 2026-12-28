@@ -16,8 +16,8 @@ export default {
   cases: [
     [
       "boardTs",
-      'import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedule-values";',
-      'import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedules";',
+      '} from "@taka/mcp/schedule-values";',
+      '} from "@taka/mcp/schedules";',
     ],
     [
       "projects",

@@ -1796,4 +1796,165 @@ test("MCP Prompts・Resources: 一覧・取得・引数検証・タスク番号�
   assert.doesNotMatch(err500Res.error.message, /SECRET_INTERNAL_STACK/);
 });
 
+test("並列ワークフロー（stages）の単発・定期スキーマ検証と境界値", async () => {
+  const writes: unknown[] = [];
+  const schedules: unknown[] = [];
+  const recorder: TaskOperations = {
+    ...tasks,
+    write: async (change, id) => {
+      writes.push({ change, id });
+      return { id: id ?? "t-par", change };
+    },
+    saveSchedule: async (change) => {
+      schedules.push(change);
+      return { id: "s-par", change };
+    },
+  };
 
+  // Valid Fan-out -> Fan-in task workflow with parallel lanes having independent start times
+  const okTask = await call(
+    "create_task",
+    {
+      title: "並列リリース準備",
+      description: "複数担当で調査し合流する",
+      workflow: {
+        stages: [
+          {
+            lanes: [
+              { title: "フロント検証", agent_id: "agent-a", start: { day_offset: 0, hour: 11, minute: 0 } },
+              { title: "API検証", agent_id: "agent-b", start: { day_offset: 0, hour: 9, minute: 0 } },
+            ],
+            merge: "all",
+          },
+          {
+            lanes: [{ title: "統合リリース判定", start: { day_offset: 0, hour: 12, minute: 0 } }],
+          },
+        ],
+      },
+    },
+    recorder,
+  );
+  assert.equal(okTask.isError, undefined);
+  assert.equal(writes.length, 1);
+
+  // Valid parallel schedule workflow
+  const okSched = await call(
+    "create_schedule",
+    {
+      title: "週次並列分析",
+      brief: { goal: "分析完了", work: "集計と確認", done: "レポート提出" },
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+      workflow: {
+        overlap: "parallel",
+        depends_on: [],
+        stages: [
+          {
+            lanes: [
+              { title: "売上集計", start: { day_offset: 0, hour: 9, minute: 30 } },
+              { title: "CS集計", start: { day_offset: 0, hour: 9, minute: 0 } },
+            ],
+          },
+          {
+            lanes: [{ title: "統合レポート", start: { day_offset: 0, hour: 10, minute: 0 } }],
+          },
+        ],
+      },
+    },
+    recorder,
+  );
+  assert.equal(okSched.isError, undefined);
+  assert.equal(schedules.length, 1);
+
+  // Reject both non-empty steps and stages
+  const bothRes = await call(
+    "create_task",
+    {
+      title: "併用エラー",
+      workflow: {
+        steps: ["A"],
+        stages: [{ lanes: [{ title: "B" }] }],
+      },
+    },
+    recorder,
+  );
+  assert.equal(bothRes.isError, true);
+
+  // Reject step_agent_ids / step_starts combined with stages
+  for (const badField of [
+    { step_agent_ids: [null] },
+    { step_starts: [null] },
+  ]) {
+    const res = await call(
+      "create_task",
+      {
+        title: "混在エラー",
+        workflow: {
+          stages: [{ lanes: [{ title: "A" }] }],
+          ...badField,
+        },
+      },
+      recorder,
+    );
+    assert.equal(res.isError, true);
+  }
+
+  // Reject > 20 total lanes across stages
+  const over20 = await call(
+    "create_task",
+    {
+      title: "21件上限超過",
+      workflow: {
+        stages: [
+          { lanes: Array.from({ length: 11 }, (_, i) => ({ title: `前半${i + 1}` })) },
+          { lanes: Array.from({ length: 10 }, (_, i) => ({ title: `後半${i + 1}` })) },
+        ],
+      },
+    },
+    recorder,
+  );
+  assert.equal(over20.isError, true);
+
+  // Reject stage 2 start earlier than max start in stage 1
+  const badStageOrder = await call(
+    "create_task",
+    {
+      title: "ステージ逆転",
+      workflow: {
+        stages: [
+          {
+            lanes: [
+              { title: "早い", start: { day_offset: 0, hour: 9, minute: 0 } },
+              { title: "遅い", start: { day_offset: 0, hour: 14, minute: 0 } },
+            ],
+          },
+          {
+            lanes: [{ title: "合流", start: { day_offset: 0, hour: 12, minute: 0 } }],
+          },
+        ],
+      },
+    },
+    recorder,
+  );
+  assert.equal(badStageOrder.isError, true);
+
+  // Reject scheduled stage start earlier than parent schedule time
+  const beforeParent = await call(
+    "create_schedule",
+    {
+      title: "親より早い並列",
+      brief: { goal: "g", work: "w", done: "d" },
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 10, minute: 0 },
+      workflow: {
+        overlap: "parallel",
+        depends_on: [],
+        stages: [
+          { lanes: [{ title: "早すぎ", start: { day_offset: 0, hour: 9, minute: 30 } }] },
+        ],
+      },
+    },
+    recorder,
+  );
+  assert.equal(beforeParent.isError, true);
+});

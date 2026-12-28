@@ -907,8 +907,8 @@ test("detail.js / model.js / plan-editor.js / board.ts: 関連リンク省略・
 
   // 3. board.ts & plan-editor.js SSOT step_starts validation + variable-height DnD + deleted agent warning
   const boardTs = readFileSync("src/ui/board.ts", "utf8");
-  assert.match(boardTs, /import \{ MAX_STEP_DAY_OFFSET, validateStepStarts \} from "@taka\/mcp\/schedule-values";/);
-  assert.match(boardTs, /takaScheduleValidation:\s*Object\.freeze\(\{ MAX_STEP_DAY_OFFSET, validateStepStarts \}\)/);
+  assert.match(boardTs, /import \{[\s\S]*MAX_STEP_DAY_OFFSET[\s\S]*validateStepStarts[\s\S]*\} from "@taka\/mcp\/schedule-values";/);
+  assert.match(boardTs, /takaScheduleValidation:\s*Object\.freeze\(\{[\s\S]*MAX_STEP_DAY_OFFSET[\s\S]*validateStepStarts[\s\S]*\}\)/);
   assert.equal(MAX_STEP_DAY_OFFSET, 30);
   assert.match(
     validateStepStarts([{ day_offset: 0, hour: 18, minute: 0 }], { frequency: "daily", hour: 19, minute: 0 }) ?? "",

@@ -97,12 +97,12 @@ export default {
     // 5. Timeline cancelled propagation, waiting badge, cross-day slot, scroll/focus restore
     [
       "timeline",
-      'if (task && (task.k === 4 || task.raw?.status === "cancelled")) chainStopped = true;',
-      "if (false) chainStopped = true;",
+      'if (task && (task.k === 4 || task.raw?.status === "cancelled")) stageCancelled = true;',
+      "if (false) stageCancelled = true;",
     ],
     [
       "timeline",
-      'const waitingBadge = task?.raw && typeof waitingReason === "function"\n        ? (waitingReason(task.raw)?.[0] || "")\n        : "";',
+      'const waitingBadge = task?.raw && typeof waitingReason === "function"\n          ? (waitingReason(task.raw)?.[0] || "")\n          : "";',
       'const waitingBadge = "";',
     ],
     [

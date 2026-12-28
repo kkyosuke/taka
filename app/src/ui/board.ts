@@ -23,7 +23,16 @@ import {
   mcpResourceCatalog,
   mcpResourceTemplateCatalog,
 } from "@taka/mcp/capabilities";
-import { MAX_STEP_DAY_OFFSET, validateStepStarts } from "@taka/mcp/schedule-values";
+import {
+  MAX_STEP_DAY_OFFSET,
+  MAX_WORKFLOW_STEPS,
+  countWorkflowLanes,
+  hasParallelStages,
+  normalizeWorkflowStages,
+  validateStageStarts,
+  validateStepStarts,
+  workflowLaneStepIndex,
+} from "@taka/mcp/schedule-values";
 import {
   composeTaskStartAt,
   formatTaskStartAtJstParts,
@@ -56,7 +65,16 @@ Object.assign(window, {
     maxBytes: maxBytesForMedia,
   }),
   previewScale,
-  takaScheduleValidation: Object.freeze({ MAX_STEP_DAY_OFFSET, validateStepStarts }),
+  takaScheduleValidation: Object.freeze({
+    MAX_STEP_DAY_OFFSET,
+    MAX_WORKFLOW_STEPS,
+    validateStepStarts,
+    validateStageStarts,
+    normalizeWorkflowStages,
+    hasParallelStages,
+    countWorkflowLanes,
+    workflowLaneStepIndex,
+  }),
   takaTaskStart: Object.freeze({
     compose: composeTaskStartAt,
     formatJstParts: formatTaskStartAtJstParts,

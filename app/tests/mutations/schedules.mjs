@@ -18,7 +18,7 @@ export default {
     ["weekdayMaskSql", "BETWEEN 1 AND 126", "BETWEEN 0 AND 127"],
     ["service", "if (kind === \"complete\") {\n    const [rawSelf] = await db", "if (false && kind === \"complete\") {\n    const [rawSelf] = await db"],
     ["schedules", "prior?.assigneeKind === \"owner\"", "false"],
-    ["schedules", "if (assigneeKind === \"owner\" && effectiveWorkflow?.steps.length)", "if (false && effectiveWorkflow?.steps.length)"],
+    ["schedules", "if (assigneeKind === \"owner\" && countWorkflowLanes(effectiveWorkflow) > 0)", "if (false && countWorkflowLanes(effectiveWorkflow) > 0)"],
     ["schedules", "isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),", "isNull(task.cancelledAt), isNull(task.parentId),"],
     ["schedules", "assignedToOwner: sql`CASE WHEN ${keepManualAssignee} THEN ${task.assignedToOwner} ELSE excluded.assigned_to_owner END`,", "assignedToOwner: sql`excluded.assigned_to_owner`,"],
     ["schedules", "isNull(task.ownerCompletedAt),\n          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,", "sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,"],

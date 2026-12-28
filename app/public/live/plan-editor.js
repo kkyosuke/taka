@@ -160,7 +160,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     <div class="plan-dependencies" hidden></div>
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
-      <small>担当AIと開始タイミングを指定。上から順に実行します（時刻省略時は 00:00）。</small>
+      <small>担当AIと開始タイミングを指定。上から順に実行し、「＋ 並列を追加」で同ステージの並列分岐（すべて完了で次へ）を設定できます（時刻省略時は 00:00）。</small>
       <ol></ol>
       <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
@@ -185,9 +185,9 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       : "人担当の定期タスクは予定時刻に担当メンバーの Todo へ表示され、本人が完了できます。";
     stepsBox.hidden = isHuman;
     for (const input of form.querySelectorAll("[name=step], [name=stepDay]")) input.disabled = isHuman;
-    for (const row of form.querySelectorAll(".plan-steps li")) {
-      const day = row.querySelector("[name=stepDay]");
-      const clock = row.querySelector("[name=stepClock]");
+    for (const lane of form.querySelectorAll(".plan-steps .step-lane")) {
+      const day = lane.querySelector("[name=stepDay]");
+      const clock = lane.querySelector("[name=stepClock]");
       if (clock) {
         const hasDay = Boolean(day?.value);
         clock.hidden = !hasDay;
@@ -321,8 +321,8 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     }
     const validTiming = (f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid;
     if (!validTiming) return;
-    const stepRows = Array.from(form.querySelectorAll(".plan-steps li"));
-    const check = collectAndValidateStepStarts(stepRows, timing().rule);
+    const stageRows = Array.from(form.querySelectorAll(".plan-steps > ol > li"));
+    const check = collectWorkflowStages(stageRows, timing().rule);
     if (check.error) alert.textContent = check.error;
     else if (alert.textContent.startsWith("子タスク")) alert.textContent = "";
   };
@@ -370,29 +370,29 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
           ? { agentId: val }
           : {};
     const human = isOwner || isMember || keepUnlistedHuman;
-    const stepRows = human ? [] : Array.from(form.querySelectorAll(".plan-steps li"));
-    const targets = human ? [] : stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
+    const stageRows = human ? [] : Array.from(form.querySelectorAll(".plan-steps > ol > li"));
     const draft = timing();
-    let stepStarts = [];
+    let collected = { error: null, focusEl: null, hasParallel: false, workflow: { steps: [] } };
     if (!human) {
-      const validated = collectAndValidateStepStarts(stepRows, draft.rule);
-      if (validated.error) {
-        form.querySelector("p[role=alert]").textContent = validated.error;
-        validated.focusEl?.focus();
+      collected = collectWorkflowStages(stageRows, draft.rule);
+      if (collected.error) {
+        form.querySelector("p[role=alert]").textContent = collected.error;
+        collected.focusEl?.focus();
         return;
       }
-      stepStarts = validated.stepStarts;
     }
+    const workflowPayload = {
+      overlap: f.overlap.value,
+      depends_on: Array.from(f.deps?.selectedOptions ?? [], (o) => o.value),
+      ...(human ? { steps: [] } : collected.workflow),
+    };
     const change = {
       ...draft,
       ...(plan ? { enabled: f.enabled.value === "yes" } : {}),
       ...assigneeFields,
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
-      workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        ...(targets.some(Boolean) && {step_agent_ids:targets}),
-        ...(stepStarts.some(Boolean) && {step_starts:stepStarts}),
-        steps:human ? [] : stepRows.map((row) => row.querySelector("[name=step]").value.trim())},
+      workflow: workflowPayload,
     };
     button.disabled = true;
     try {
@@ -491,6 +491,169 @@ function collectAndValidateStepStarts(stepRows, scheduleRule) {
   return { error: null, focusEl: null, stepStarts };
 }
 
+function fallbackNormalizeStages(flow) {
+  if (!flow) return [];
+  if (typeof window !== "undefined" && typeof window.takaScheduleValidation?.normalizeWorkflowStages === "function") {
+    return window.takaScheduleValidation.normalizeWorkflowStages(flow);
+  }
+  if (Array.isArray(flow.stages) && flow.stages.length) {
+    return flow.stages.map((s) => ({
+      lanes: (s.lanes || []).map((l) => ({
+        title: l.title || "",
+        ...(l.agent_id ? { agent_id: l.agent_id } : {}),
+        ...(l.start ? { start: l.start } : {}),
+      })),
+      merge: "all",
+    }));
+  }
+  if (Array.isArray(flow.steps) && flow.steps.length) {
+    return flow.steps.map((title, i) => ({
+      lanes: [
+        {
+          title,
+          ...(flow.step_agent_ids?.[i] ? { agent_id: flow.step_agent_ids[i] } : {}),
+          ...(flow.step_starts?.[i] ? { start: flow.step_starts[i] } : {}),
+        },
+      ],
+      merge: "all",
+    }));
+  }
+  return [];
+}
+
+function collectWorkflowStages(stageRows, scheduleRule) {
+  const stages = [];
+  const laneEls = [];
+  for (const row of stageRows) {
+    const rawLanes = Array.from(row.querySelectorAll(".step-lane"));
+    const lanes = rawLanes.length ? rawLanes : [row];
+    const stageLanes = [];
+    for (const laneEl of lanes) {
+      const idx = laneEls.length;
+      laneEls.push(laneEl);
+      const title = laneEl.querySelector("[name=step]")?.value.trim() ?? "";
+      const agentId = laneEl.querySelector("[name=stepAgent]")?.value || null;
+      const dayEl = laneEl.querySelector("[name=stepDay]");
+      const clockEl = laneEl.querySelector("[name=stepClock]");
+      const dayVal = dayEl?.value ?? "";
+      let start = null;
+      if (dayVal !== "") {
+        if (clockEl?.validity.badInput) {
+          return {
+            error: `子タスク ${idx + 1} の開始時刻を正しく入力してください。`,
+            focusEl: clockEl,
+            hasParallel: false,
+            totalLanes: laneEls.length,
+            workflow: null,
+          };
+        }
+        const day_offset = Number(dayVal);
+        if (clockEl?.value) {
+          const [h, m] = clockEl.value.split(":").map(Number);
+          start = { day_offset, hour: h, minute: m };
+        } else {
+          start = { day_offset };
+        }
+      }
+      stageLanes.push({
+        title,
+        ...(agentId ? { agent_id: agentId } : {}),
+        ...(start ? { start } : {}),
+      });
+    }
+    if (stageLanes.length) stages.push({ lanes: stageLanes, merge: "all" });
+  }
+  const hasParallel = stages.some((s) => s.lanes.length > 1);
+  if (!hasParallel) {
+    const validated = collectAndValidateStepStarts(laneEls, scheduleRule);
+    if (validated.error) {
+      return {
+        error: validated.error,
+        focusEl: validated.focusEl,
+        hasParallel: false,
+        totalLanes: laneEls.length,
+        workflow: null,
+      };
+    }
+    const steps = stages.map((s) => s.lanes[0].title);
+    const targets = stages.map((s) => s.lanes[0].agent_id ?? null);
+    return {
+      error: null,
+      focusEl: null,
+      hasParallel: false,
+      totalLanes: laneEls.length,
+      workflow: {
+        steps,
+        ...(targets.some(Boolean) ? { step_agent_ids: targets } : {}),
+        ...(validated.stepStarts.some(Boolean) ? { step_starts: validated.stepStarts } : {}),
+      },
+    };
+  }
+  const ssotValidateStages = window.takaScheduleValidation?.validateStageStarts;
+  let stageError = null;
+  if (typeof ssotValidateStages === "function") {
+    stageError = ssotValidateStages(stages, scheduleRule);
+  } else {
+    const minParent = scheduleRule
+      ? (scheduleRule.frequency === "hourly"
+          ? 23 * 60 + scheduleRule.minute
+          : (scheduleRule.hour ?? 0) * 60 + scheduleRule.minute)
+      : null;
+    let prevStageIndex = null;
+    let prevStageMax = -1;
+    let flatIndex = 0;
+    for (let s = 0; s < stages.length && !stageError; s++) {
+      let stageMax = -1;
+      for (const lane of stages[s].lanes) {
+        const curIndex = flatIndex++;
+        if (!lane.start) continue;
+        const cur = lane.start.day_offset * 1440 + (lane.start.hour ?? 0) * 60 + (lane.start.minute ?? 0);
+        if (minParent !== null && cur < minParent) {
+          stageError = scheduleRule.frequency === "hourly"
+            ? `子タスク ${curIndex + 1} の開始時刻は毎時予定の当日最終回以降（翌日以降など）を指定してください。`
+            : `子タスク ${curIndex + 1} の開始時刻は親の予定時刻以降を指定してください。`;
+          break;
+        }
+        if (prevStageIndex !== null && cur < prevStageMax) {
+          stageError = `子タスク ${curIndex + 1}（ステージ ${s + 1}）の開始時刻は前ステージ（ステージ ${prevStageIndex + 1}）以降を指定してください。`;
+          break;
+        }
+        if (cur > stageMax) stageMax = cur;
+      }
+      if (stageMax >= 0) {
+        prevStageIndex = s;
+        prevStageMax = stageMax;
+      }
+    }
+  }
+  if (stageError) {
+    const match = /^子タスク (\d+)/.exec(stageError);
+    const idx = match ? Math.max(0, Number(match[1]) - 1) : 0;
+    const targetLane = laneEls[idx];
+    const clockEl = targetLane?.querySelector("[name=stepClock]");
+    const focusEl = (clockEl && !clockEl.hidden)
+      ? clockEl
+      : targetLane?.querySelector('[name="stepDay"] + .taka-select [role="combobox"]');
+    return {
+      error: stageError,
+      focusEl,
+      hasParallel: true,
+      totalLanes: laneEls.length,
+      workflow: null,
+    };
+  }
+  return {
+    error: null,
+    focusEl: null,
+    hasParallel: true,
+    totalLanes: laneEls.length,
+    workflow: {
+      steps: [],
+      stages,
+    },
+  };
+}
+
 function setupPlanSteps(
   form,
   flow,
@@ -513,6 +676,7 @@ function setupPlanSteps(
     dialog ? dialog.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
 
   const maxStepDayOffset = window.takaScheduleValidation?.MAX_STEP_DAY_OFFSET ?? 30;
+  const maxTotalSteps = window.takaScheduleValidation?.MAX_WORKFLOW_STEPS ?? 20;
   const dayChoices = [
     { id: "", name: "前工程の後すぐ" },
     { id: "0", name: "当日" },
@@ -523,20 +687,54 @@ function setupPlanSteps(
     }),
   ];
 
+  function allLaneEls() {
+    return Array.from(list.querySelectorAll(".step-lane"));
+  }
+
   function refreshSteps() {
     const rows = Array.from(list.children);
-    add.disabled = rows.length >= 20;
-    count.textContent = `${rows.length} / 20件`;
+    const totalLanes = allLaneEls().length;
+    const atLimit = totalLanes >= maxTotalSteps;
+    add.disabled = atLimit;
+    count.textContent = `${totalLanes} / ${maxTotalSteps}件`;
     rows.forEach((row, i) => {
-      const label = `子タスク ${i+1}`;
-      row.querySelector('[name="step"]').setAttribute("aria-label", label);
-      row.querySelector('[name="stepAgent"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の担当");
-      row.querySelector('[name="stepDay"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の開始日");
-      row.querySelector('[name="stepClock"]')?.setAttribute("aria-label", label + "の開始時刻");
+      const lanes = Array.from(row.querySelectorAll(".step-lane"));
+      const isParallel = lanes.length > 1;
+      row.classList.toggle("is-parallel-stage", isParallel);
+      row.dataset.laneCount = String(lanes.length);
+      const stageMeta = row.querySelector(".step-stage-meta");
+      if (stageMeta) stageMeta.hidden = !isParallel;
+      const stageRemove = row.querySelector(":scope > [data-remove]");
+      if (stageRemove) {
+        stageRemove.hidden = isParallel;
+        stageRemove.setAttribute("aria-label", `子タスク ${i + 1}を削除`);
+      }
+      const addParallelBtn = row.querySelector("[data-add-parallel]");
+      if (addParallelBtn) {
+        addParallelBtn.disabled = atLimit;
+        addParallelBtn.setAttribute(
+          "aria-label",
+          isParallel ? `ステージ ${i + 1} に並列工程を追加` : `子タスク ${i + 1} に並列工程を追加`,
+        );
+      }
       const handle = row.querySelector(".step-handle");
       handle.disabled = rows.length < 2;
-      handle.setAttribute("aria-label", label + "を並べ替え");
-      row.querySelector("[data-remove]").setAttribute("aria-label",label + "を削除");
+      handle.setAttribute(
+        "aria-label",
+        isParallel ? `ステージ ${i + 1}を並べ替え` : `子タスク ${i + 1}を並べ替え`,
+      );
+      lanes.forEach((laneEl, laneIdx) => {
+        const label = isParallel ? `子タスク ${i + 1}-${laneIdx + 1}` : `子タスク ${i + 1}`;
+        laneEl.querySelector('[name="step"]').setAttribute("aria-label", label);
+        laneEl.querySelector('[name="stepAgent"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の担当");
+        laneEl.querySelector('[name="stepDay"] + .taka-select [role="combobox"]')?.setAttribute("aria-label", label + "の開始日");
+        laneEl.querySelector('[name="stepClock"]')?.setAttribute("aria-label", label + "の開始時刻");
+        const laneRemove = laneEl.querySelector("[data-remove-lane]");
+        if (laneRemove) {
+          laneRemove.hidden = !isParallel;
+          laneRemove.setAttribute("aria-label", label + "を削除");
+        }
+      });
     });
   }
 
@@ -553,37 +751,38 @@ function setupPlanSteps(
     if (!field || !warn) return;
     const isDeleted = Boolean(field.value && !availableAgents().some(a => a.id === field.value));
     row.toggleAttribute("data-deleted-step-agent", isDeleted);
+    const stageRow = row.closest("li");
+    if (stageRow) {
+      const anyDeleted = Array.from(stageRow.querySelectorAll(".step-lane")).some((el) =>
+        el.hasAttribute("data-deleted-step-agent"),
+      );
+      stageRow.toggleAttribute("data-deleted-step-agent", anyDeleted);
+    }
     warn.hidden = !isDeleted;
   }
   const projectField = form.elements.project || form.elements.projectId;
   projectField?.addEventListener("change", () => {
-    for (const row of list.querySelectorAll("li")) {
-      const field = row.querySelector("[name=stepAgent]");
+    for (const laneEl of list.querySelectorAll(".step-lane")) {
+      const field = laneEl.querySelector("[name=stepAgent]");
       if (!field) continue;
       field.innerHTML = agentOptions(field.value);
       field.refreshChoice?.();
       field.syncChoice?.();
-      syncDeletedStepAgentWarning(row);
+      syncDeletedStepAgentWarning(laneEl);
     }
   });
   const notifyStepTimingChange = () => {
     form.dispatchEvent(new CustomEvent("taka-step-timing-change"));
   };
 
-  function appendStep(value, target = "", start = null) {
-    const row = document.createElement("li");
+  function createLaneElement(stageRow, value = "", target = "", start = null) {
+    const laneEl = document.createElement("div");
+    laneEl.className = "step-lane";
     const dayVal = start && Number.isInteger(start.day_offset) ? String(start.day_offset) : "";
     const clockVal = start && start.hour !== undefined && start.minute !== undefined
       ? `${pad(start.hour)}:${pad(start.minute)}`
       : "";
-    row.innerHTML = `<button type="button" class="step-handle" title="ドラッグまたは上下キーで並べ替え" aria-keyshortcuts="ArrowUp ArrowDown">
-        <svg width="20" height="24" fill="currentColor" aria-hidden="true">
-          <circle cx="6" cy="5" r="2"/><circle cx="14" cy="5" r="2"/>
-          <circle cx="6" cy="12" r="2"/><circle cx="14" cy="12" r="2"/>
-          <circle cx="6" cy="19" r="2"/><circle cx="14" cy="19" r="2"/>
-        </svg>
-      </button>
-      <div class="step-fields">
+    laneEl.innerHTML = `<div class="step-fields">
         <input name="step" required maxlength="160" placeholder="作業名">
         <select name="stepAgent" aria-label="担当">${agentOptions(target)}</select>
         <small class="step-agent-warning" hidden>削除済みのAIです（担当を変更してください）</small>
@@ -592,14 +791,14 @@ function setupPlanSteps(
           <input type="time" name="stepClock" aria-label="開始時刻" value="${clockVal}" ${dayVal ? "" : "hidden disabled"}>
         </div>
       </div>
-      <button type="button" data-remove title="削除">×</button>`;
-    const field = row.querySelector('[name="step"]');
+      <button type="button" data-remove-lane class="step-lane-remove" title="この並列工程を削除" hidden>×</button>`;
+    const field = laneEl.querySelector('[name="step"]');
     field.value = value;
     field.oninput = () => field.setCustomValidity(field.value.trim() ? "" : "作業名を入力してください");
-    const agentSelect = row.querySelector('[name="stepAgent"]');
-    agentSelect.addEventListener("change", () => syncDeletedStepAgentWarning(row));
-    const daySelect = row.querySelector('[name="stepDay"]');
-    const clockInput = row.querySelector('[name="stepClock"]');
+    const agentSelect = laneEl.querySelector('[name="stepAgent"]');
+    agentSelect.addEventListener("change", () => syncDeletedStepAgentWarning(laneEl));
+    const daySelect = laneEl.querySelector('[name="stepDay"]');
+    const clockInput = laneEl.querySelector('[name="stepClock"]');
     daySelect.addEventListener("change", () => {
       const hasDay = daySelect.value !== "";
       clockInput.hidden = !hasDay;
@@ -608,7 +807,64 @@ function setupPlanSteps(
       notifyStepTimingChange();
     });
     clockInput.addEventListener("input", notifyStepTimingChange);
-    row.querySelector("[data-remove]").onclick = () => {
+    laneEl.querySelector("[data-remove-lane]").onclick = () => {
+      if (drag) return;
+      const lanesContainer = stageRow.querySelector(".step-lanes");
+      const focusTarget = laneEl.nextElementSibling || laneEl.previousElementSibling;
+      laneEl.remove();
+      if (!lanesContainer.children.length) {
+        const nextRow = stageRow.nextElementSibling || stageRow.previousElementSibling;
+        stageRow.remove();
+        refreshSteps();
+        notifyStepTimingChange();
+        (nextRow?.querySelector('[name="step"]') || add).focus();
+        return;
+      }
+      refreshSteps();
+      notifyStepTimingChange();
+      (focusTarget?.querySelector('[name="step"]') || add).focus();
+    };
+    return { laneEl, field };
+  }
+
+  function appendStage(lanes = [{ title: "", agent_id: "", start: null }]) {
+    const row = document.createElement("li");
+    row.className = "step-stage";
+    row.innerHTML = `<button type="button" class="step-handle" title="ドラッグまたは上下キーで並べ替え" aria-keyshortcuts="ArrowUp ArrowDown">
+        <svg width="20" height="24" fill="currentColor" aria-hidden="true">
+          <circle cx="6" cy="5" r="2"/><circle cx="14" cy="5" r="2"/>
+          <circle cx="6" cy="12" r="2"/><circle cx="14" cy="12" r="2"/>
+          <circle cx="6" cy="19" r="2"/><circle cx="14" cy="19" r="2"/>
+        </svg>
+      </button>
+      <div class="step-stage-body">
+        <div class="step-stage-meta" hidden>
+          <span class="step-parallel-badge">並列実行 · すべて完了で次へ</span>
+        </div>
+        <div class="step-lanes"></div>
+        <div class="step-stage-actions">
+          <button type="button" data-add-parallel class="step-parallel-add">＋ 並列を追加</button>
+        </div>
+      </div>
+      <button type="button" data-remove title="削除">×</button>`;
+    const lanesBox = row.querySelector(".step-lanes");
+    let firstField = null;
+    for (const lane of lanes) {
+      const { laneEl, field } = createLaneElement(row, lane.title ?? "", lane.agent_id ?? "", lane.start ?? null);
+      if (!firstField) firstField = field;
+      lanesBox.append(laneEl);
+    }
+    row.querySelector("[data-add-parallel]").onclick = () => {
+      if (drag || allLaneEls().length >= maxTotalSteps) return;
+      const { laneEl, field } = createLaneElement(row, "", "", null);
+      lanesBox.append(laneEl);
+      mountBoardChoices(laneEl);
+      syncDeletedStepAgentWarning(laneEl);
+      refreshSteps();
+      notifyStepTimingChange();
+      field.focus();
+    };
+    row.querySelector(":scope > [data-remove]").onclick = () => {
       if (drag) return;
       const focus = row.nextElementSibling || row.previousElementSibling;
       row.remove();
@@ -618,8 +874,8 @@ function setupPlanSteps(
     };
     list.append(row);
     mountBoardChoices(row);
-    syncDeletedStepAgentWarning(row);
-    return field;
+    for (const laneEl of row.querySelectorAll(".step-lane")) syncDeletedStepAgentWarning(laneEl);
+    return firstField;
   }
 
   function move(row, from, to) {
@@ -634,7 +890,7 @@ function setupPlanSteps(
   }
 
   // Keep the DOM order unchanged until drop. Pointer cancellation leaves the form intact.
-  // Use measured per-row geometry so variable-height steps (with/without stepClock) reorder accurately.
+  // Use measured per-row geometry so variable-height steps (with/without stepClock or parallel lanes) reorder accurately.
   function preview() {
     const {rows, row, from, y, start, scroll, heights, tops, height} = drag;
     const dy = y - start + getScrollTop() - scroll;
@@ -728,21 +984,23 @@ function setupPlanSteps(
     move(row, index, index + (event.key === "ArrowUp" ? -1 : 1));
   };
   add.onclick = () => {
-    if (drag) return;
-    const input = appendStep("");
+    if (drag || allLaneEls().length >= maxTotalSteps) return;
+    const input = appendStage([{ title: "", agent_id: "", start: null }]);
     refreshSteps();
     notifyStepTimingChange();
-    input.focus();
+    input?.focus();
   };
   function replaceSteps(nextFlow) {
     list.replaceChildren();
-    (nextFlow?.steps ?? []).forEach((title, i) =>
-      appendStep(title, nextFlow.step_agent_ids?.[i] ?? "", nextFlow.step_starts?.[i] ?? null),
-    );
+    for (const stage of fallbackNormalizeStages(nextFlow)) {
+      appendStage(stage.lanes);
+    }
     refreshSteps();
     notifyStepTimingChange();
   }
-  (flow?.steps ?? []).forEach((title, i) => appendStep(title, flow.step_agent_ids?.[i] ?? "", flow.step_starts?.[i] ?? null));
+  for (const stage of fallbackNormalizeStages(flow)) {
+    appendStage(stage.lanes);
+  }
   refreshSteps();
   return { replaceSteps };
 }

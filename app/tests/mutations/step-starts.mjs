@@ -39,7 +39,7 @@ export default {
     ["schedulePush", "      and(\n        isNull(task.scheduledAt),\n        isNotNull(task.stepStartAt),\n        lte(task.stepStartAt, windowEnd),\n        isNotNull(task.flowStep),\n        sql`max(${task.stepStartAt}, ${task.createdAt}) > ${now - HOUR - DAY}`,\n        sql`max(${task.stepStartAt}, ${task.createdAt}) <= ${now - HOUR}`,\n      ),", "      sql`0 = 1`,", "core-integrity"],
     ["eligibility", "|| (input.stepStartAt && input.stepStartAt > now)", "", "dependency-readiness"],
     ["reasons", "t.stepStartAt ? Date.parse(t.stepStartAt) : -Infinity,", "-Infinity,", "reasons"],
-    ["timeline", "const label = formatStepStart(flow.step_starts?.[index]);", "const label = \"\";", "timeline"],
+    ["timeline", "const label = formatStepStart(startSpec);", "const label = \"\";", "timeline"],
     ["timeline", "const startLabel = task?.raw.stepStartAt && typeof formatTime === \"function\"", "const startLabel = false && typeof formatTime === \"function\"", "timeline"],
   ],
 };

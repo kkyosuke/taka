@@ -129,6 +129,17 @@ export function sanitizeWorkflowForHayate(
     ...(workflow.overlap ? { overlap: workflow.overlap } : {}),
     steps: workflow.steps,
     ...(workflow.step_starts?.length ? { stepStarts: workflow.step_starts } : {}),
+    ...(workflow.stages?.length
+      ? {
+          stages: workflow.stages.map((stage) => ({
+            lanes: stage.lanes.map((lane) => ({
+              title: lane.title,
+              ...(lane.start ? { start: lane.start } : {}),
+            })),
+            merge: "all" as const,
+          })),
+        }
+      : {}),
   };
 }
 

@@ -597,75 +597,211 @@ function bindFollowups(task, root = dialog, onVote) {
 
 function taskWorkflowSection(task) {
   const flow = task.runWorkflow;
-  if (!flow?.steps?.length) return "";
+  const stages = typeof window !== "undefined" && typeof window.takaScheduleValidation?.normalizeWorkflowStages === "function"
+    ? window.takaScheduleValidation.normalizeWorkflowStages(flow)
+    : flow?.stages?.length
+      ? flow.stages
+      : (flow?.steps ?? []).map((title, i) => ({
+          lanes: [{
+            title,
+            ...(flow.step_agent_ids?.[i] ? { agent_id: flow.step_agent_ids[i] } : {}),
+            ...(flow.step_starts?.[i] ? { start: flow.step_starts[i] } : {}),
+          }],
+          merge: "all",
+        }));
+  if (!stages.length) return "";
+  const hasParallel = stages.some((s) => s.lanes.length > 1);
   const boardRows = typeof rows !== "undefined" ? rows : [];
   const childrenByStep = new Map();
+  const childrenByStageLane = new Map();
   for (const r of boardRows) {
-    if (r.raw?.parentId === task.id && Number.isInteger(r.raw.flowStep)) {
-      childrenByStep.set(r.raw.flowStep, r);
+    if (r.raw?.parentId !== task.id) continue;
+    if (Number.isInteger(r.raw.flowStep)) childrenByStep.set(r.raw.flowStep, r);
+    if (Number.isInteger(r.raw.flowStage) && Number.isInteger(r.raw.flowLane)) {
+      childrenByStageLane.set(`${r.raw.flowStage}:${r.raw.flowLane}`, r);
     }
   }
   const overview = typeof liveBoard !== "undefined" ? liveBoard.overview?.() : null;
   const allAgents = [...(overview?.agents ?? []), ...(overview?.sharedAgents ?? [])];
-  const doneCount = flow.steps.reduce((acc, _, idx) => {
-    const child = childrenByStep.get(idx);
-    return acc + (child && child.raw.status === "completed" ? 1 : 0);
-  }, 0);
-  let chainStopped = task.status === "cancelled";
-  const items = flow.steps.map((name, index) => {
-    const child = childrenByStep.get(index);
-    if (child && (child.k === 4 || child.raw?.status === "cancelled")) chainStopped = true;
-    const stepAgentId = flow.step_agent_ids?.[index];
-    const stepAgentName = child
-      ? (child.raw.agentName || child.raw.assignedAgentName || "")
-      : stepAgentId
-        ? (allAgents.find((a) => a.id === stepAgentId)?.name || "削除済みのAI")
+  if (!hasParallel) {
+    const steps = flow.steps?.length ? flow.steps : stages.map((s) => s.lanes[0].title);
+    const doneCount = steps.reduce((acc, _, idx) => {
+      const child = childrenByStep.get(idx);
+      return acc + (child && child.raw.status === "completed" ? 1 : 0);
+    }, 0);
+    let chainStopped = task.status === "cancelled";
+    const items = steps.map((name, index) => {
+      const child = childrenByStep.get(index);
+      if (child && (child.k === 4 || child.raw?.status === "cancelled")) chainStopped = true;
+      const lane = stages[index]?.lanes[0];
+      const stepAgentId = lane?.agent_id ?? flow.step_agent_ids?.[index];
+      const stepAgentName = child
+        ? (child.raw.agentName || child.raw.assignedAgentName || "")
+        : stepAgentId
+          ? (allAgents.find((a) => a.id === stepAgentId)?.name || "削除済みのAI")
+          : "";
+      const startLabel = child?.raw.stepStartAt && typeof formatTime === "function"
+        ? formatTime(child.raw.stepStartAt) + "〜"
+        : typeof formatStepStart === "function"
+          ? formatStepStart(lane?.start ?? flow.step_starts?.[index])
+          : "";
+      const waitLabel = child?.raw && typeof waitingReason === "function"
+        ? (waitingReason(child.raw)?.[0] || "")
         : "";
-    const startLabel = child?.raw.stepStartAt && typeof formatTime === "function"
-      ? formatTime(child.raw.stepStartAt) + "〜"
-      : typeof formatStepStart === "function"
-        ? formatStepStart(flow.step_starts?.[index])
-        : "";
-    const waitLabel = child?.raw && typeof waitingReason === "function"
-      ? (waitingReason(child.raw)?.[0] || "")
-      : "";
-    const meta = [
-      stepAgentName ? `担当 · ${stepAgentName}` : "",
-      startLabel ? `開始 · ${startLabel}` : "",
-    ].filter(Boolean);
-    const num = String(index + 1).padStart(2, "0");
-    if (child) {
-      return `<li class="detail-workflow-step" data-step-state="${escapeHtml(child.raw.status)}">
-        <a href="${link(child, currentPage)}">
+      const meta = [
+        stepAgentName ? `担当 · ${stepAgentName}` : "",
+        startLabel ? `開始 · ${startLabel}` : "",
+      ].filter(Boolean);
+      const num = String(index + 1).padStart(2, "0");
+      if (child) {
+        return `<li class="detail-workflow-step" data-step-state="${escapeHtml(child.raw.status)}">
+          <a href="${link(child, currentPage)}">
+            <span class="detail-workflow-num" aria-hidden="true">${num}</span>
+            <span class="detail-workflow-body">
+              <strong class="detail-workflow-title">${child.title}</strong>
+              ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
+            </span>
+            <span class="detail-workflow-badges">${waitLabel ? `<small class="stop-wait">${escapeHtml(waitLabel)}</small>` : ""}${statusTag(child.k)}</span>
+          </a>
+        </li>`;
+      }
+      const pendingTag = chainStopped
+        ? '<span class="detail-workflow-state is-cancelled">中止</span>'
+        : '<span class="detail-workflow-state">未生成</span>';
+      return `<li class="detail-workflow-step is-unspawned">
+        <div class="detail-workflow-static">
           <span class="detail-workflow-num" aria-hidden="true">${num}</span>
           <span class="detail-workflow-body">
-            <strong class="detail-workflow-title">${child.title}</strong>
+            <strong class="detail-workflow-title">${escapeHtml(name)}</strong>
             ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
           </span>
-          <span class="detail-workflow-badges">${waitLabel ? `<small class="stop-wait">${escapeHtml(waitLabel)}</small>` : ""}${statusTag(child.k)}</span>
-        </a>
+          <span class="detail-workflow-badges">${pendingTag}</span>
+        </div>
       </li>`;
-    }
-    const pendingTag = chainStopped
-      ? '<span class="detail-workflow-state is-cancelled">中止</span>'
-      : '<span class="detail-workflow-state">未生成</span>';
-    return `<li class="detail-workflow-step is-unspawned">
-      <div class="detail-workflow-static">
-        <span class="detail-workflow-num" aria-hidden="true">${num}</span>
-        <span class="detail-workflow-body">
-          <strong class="detail-workflow-title">${escapeHtml(name)}</strong>
-          ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
-        </span>
-        <span class="detail-workflow-badges">${pendingTag}</span>
+    }).join("");
+    return `<section class="detail-workflow" aria-labelledby="detail-workflow-heading">
+      <div class="detail-workflow-head">
+        <h2 id="detail-workflow-heading">${icon("M4 6h16M4 12h10M4 18h14")}実行フロー</h2>
+        <span class="detail-workflow-progress">${doneCount}/${steps.length}工程</span>
       </div>
-    </li>`;
+      <ol class="detail-workflow-steps">${items}</ol>
+    </section>`;
+  }
+
+  let flatCursor = 0;
+  let doneCount = 0;
+  let totalLanes = 0;
+  const resolvedStages = stages.map((stage, stageIdx) => {
+    const lanes = stage.lanes.map((lane, laneIdx) => {
+      const flatIdx = flatCursor++;
+      totalLanes += 1;
+      const child = childrenByStageLane.get(`${stageIdx}:${laneIdx}`) ?? childrenByStep.get(flatIdx) ?? null;
+      if (child && child.raw.status === "completed") doneCount += 1;
+      return { lane, laneIdx, flatIdx, child };
+    });
+    const completed = lanes.filter((x) => x.child && x.child.raw.status === "completed").length;
+    const cancelled = lanes.some((x) => x.child && (x.child.k === 4 || x.child.raw.status === "cancelled"));
+    return { stageIdx, lanes, completed, cancelled };
+  });
+
+  let chainStopped = task.status === "cancelled";
+  const stageMarkup = resolvedStages.map((st, idx) => {
+    let bridge = "";
+    if (idx > 0) {
+      const prev = resolvedStages[idx - 1];
+      const prevParallel = prev.lanes.length > 1;
+      const curParallel = st.lanes.length > 1;
+      if (prevParallel) {
+        const merged = prev.completed === prev.lanes.length && !chainStopped;
+        const gateClass = chainStopped ? "is-cancelled" : merged ? "is-merged" : "is-waiting";
+        const gateText = chainStopped
+          ? "合流中止"
+          : merged
+            ? `合流完了（${prev.completed}/${prev.lanes.length}）`
+            : `合流待ち ${prev.completed}/${prev.lanes.length} · すべて完了で次へ`;
+        bridge = `<div class="dag-bridge is-fan-in" aria-label="${escapeHtml(gateText)}">
+          <svg class="dag-connector" viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M52 0 C52 16 120 12 120 28 M188 0 C188 16 120 12 120 28"/>
+          </svg>
+          <span class="dag-gate-pill ${gateClass}">${escapeHtml(gateText)}</span>
+        </div>`;
+      } else if (curParallel) {
+        const splitText = `並列分岐（${st.lanes.length}件同時実行）`;
+        bridge = `<div class="dag-bridge is-fan-out" aria-label="${escapeHtml(splitText)}">
+          <span class="dag-gate-pill is-split">${escapeHtml(splitText)}</span>
+          <svg class="dag-connector" viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M120 0 C120 16 52 12 52 28 M120 0 C120 16 188 12 188 28"/>
+          </svg>
+        </div>`;
+      } else {
+        bridge = `<div class="dag-bridge is-linear" aria-hidden="true">
+          <svg class="dag-connector" viewBox="0 0 40 22" aria-hidden="true"><path d="M20 0 V22"/></svg>
+        </div>`;
+      }
+    }
+    const stageStoppedHere = chainStopped;
+    if (st.cancelled) chainStopped = true;
+    const isParallelStage = st.lanes.length > 1;
+    const laneCards = st.lanes.map(({ lane, laneIdx, child }) => {
+      const stepAgentId = lane.agent_id ?? null;
+      const stepAgentName = child
+        ? (child.raw.agentName || child.raw.assignedAgentName || "")
+        : stepAgentId
+          ? (allAgents.find((a) => a.id === stepAgentId)?.name || "削除済みのAI")
+          : "";
+      const startLabel = child?.raw.stepStartAt && typeof formatTime === "function"
+        ? formatTime(child.raw.stepStartAt) + "〜"
+        : typeof formatStepStart === "function"
+          ? formatStepStart(lane.start)
+          : "";
+      const waitLabel = child?.raw && typeof waitingReason === "function"
+        ? (waitingReason(child.raw)?.[0] || "")
+        : "";
+      const meta = [
+        stepAgentName ? `担当 · ${stepAgentName}` : "",
+        startLabel ? `開始 · ${startLabel}` : "",
+      ].filter(Boolean);
+      const code = isParallelStage
+        ? `${String(idx + 1).padStart(2, "0")}-${String.fromCharCode(65 + (laneIdx % 26))}`
+        : String(idx + 1).padStart(2, "0");
+      if (child) {
+        return `<a class="dag-node" data-step-state="${escapeHtml(child.raw.status)}" href="${link(child, currentPage)}">
+          <div class="dag-node-top">
+            <span class="detail-workflow-num" aria-hidden="true">${code}</span>
+            <span class="detail-workflow-badges">${waitLabel ? `<small class="stop-wait">${escapeHtml(waitLabel)}</small>` : ""}${statusTag(child.k)}</span>
+          </div>
+          <strong class="detail-workflow-title">${child.title}</strong>
+          ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
+        </a>`;
+      }
+      const pendingTag = stageStoppedHere
+        ? '<span class="detail-workflow-state is-cancelled">中止</span>'
+        : '<span class="detail-workflow-state">未生成</span>';
+      return `<div class="dag-node is-unspawned">
+        <div class="dag-node-top">
+          <span class="detail-workflow-num" aria-hidden="true">${code}</span>
+          <span class="detail-workflow-badges">${pendingTag}</span>
+        </div>
+        <strong class="detail-workflow-title">${escapeHtml(lane.title)}</strong>
+        ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
+      </div>`;
+    }).join("");
+    return `${bridge}<div class="dag-stage" data-stage-index="${idx}" data-stage-lanes="${st.lanes.length}">
+      <div class="dag-stage-head">
+        <span class="dag-stage-label">ステージ ${idx + 1}</span>
+        ${isParallelStage ? `<span class="dag-parallel-tag">${st.lanes.length}件並列</span>` : ""}
+      </div>
+      <div class="dag-lanes">${laneCards}</div>
+    </div>`;
   }).join("");
-  return `<section class="detail-workflow" aria-labelledby="detail-workflow-heading">
+
+  return `<section class="detail-workflow is-parallel-flow" aria-labelledby="detail-workflow-heading">
     <div class="detail-workflow-head">
       <h2 id="detail-workflow-heading">${icon("M4 6h16M4 12h10M4 18h14")}実行フロー</h2>
-      <span class="detail-workflow-progress">${doneCount}/${flow.steps.length}工程</span>
+      <span class="detail-workflow-mode">並列・AND合流</span>
+      <span class="detail-workflow-progress">${doneCount}/${totalLanes}工程</span>
     </div>
-    <ol class="detail-workflow-steps">${items}</ol>
+    <div class="detail-workflow-dag">${stageMarkup}</div>
   </section>`;
 }
 
@@ -684,7 +820,8 @@ function taskLinks(task) {
     if (!links.length) return "";
     return `<div class="related"><b>${title}</b>${links.join("")}</div>`;
   }
-  const regularChildIds = task.runWorkflow?.steps?.length
+  const hasWorkflow = Boolean(task.runWorkflow?.steps?.length || task.runWorkflow?.stages?.length);
+  const regularChildIds = hasWorkflow
     ? task.childIds.filter((id) => !Number.isInteger(items.get(id)?.raw?.flowStep))
     : task.childIds;
   return `
@@ -732,13 +869,24 @@ function bindTaskActions(task) {
     }
     if (command === "save-template" && typeof openSaveTemplateDialog === "function") {
       const wf = task.workflow ?? task.runWorkflow ?? null;
-      const cleanWorkflow = wf?.steps?.length
+      const cleanWorkflow = wf?.stages?.length
         ? {
-            steps: [...wf.steps],
-            ...(wf.step_agent_ids?.length ? { step_agent_ids: [...wf.step_agent_ids] } : {}),
-            ...(wf.step_starts?.length ? { step_starts: [...wf.step_starts] } : {}),
+            stages: wf.stages.map((stage) => ({
+              lanes: stage.lanes.map((lane) => ({
+                title: lane.title,
+                ...(lane.agent_id ? { agent_id: lane.agent_id } : {}),
+                ...(lane.start ? { start: lane.start } : {}),
+              })),
+              ...(stage.merge ? { merge: stage.merge } : {}),
+            })),
           }
-        : null;
+        : wf?.steps?.length
+          ? {
+              steps: [...wf.steps],
+              ...(wf.step_agent_ids?.length ? { step_agent_ids: [...wf.step_agent_ids] } : {}),
+              ...(wf.step_starts?.length ? { step_starts: [...wf.step_starts] } : {}),
+            }
+          : null;
       openSaveTemplateDialog({
         name: (task.title || "").slice(0, 60),
         title: task.title || "",

@@ -659,8 +659,11 @@ export async function templates(
         bad(parsed.error.issues[0]?.message || "ワークフローの内容を確認してください。");
       }
       workflow = parsed.data;
+      const stageAgentIds = (workflow.stages ?? []).flatMap((stage) =>
+        stage.lanes.map((lane) => lane.agent_id),
+      );
       const stepAgentIds = [
-        ...new Set((workflow.step_agent_ids ?? []).filter((id): id is string => Boolean(id))),
+        ...new Set([...(workflow.step_agent_ids ?? []), ...stageAgentIds].filter((id): id is string => Boolean(id))),
       ];
       if (stepAgentIds.length > 0) {
         const foundStepAgents = await db
