@@ -329,8 +329,7 @@ test("hayate-live startMicCapture は古い getUserMedia 解決時に新セッ�
   ctrl.stop({ silent: true });
   assert.equal(stream2Stopped, 1, "stopping session 2 must release stream2 tracks");
 
-  // If AudioContext throws after getUserMedia succeeds, stream3 must still be stopped!
-  throwAudioCtx = true;
+  // If dialog closes before getUserMedia resolves, stream3 must still be stopped!
   ctrl.open();
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(gumResolvers.length, 3);
@@ -341,13 +340,14 @@ test("hayate-live startMicCapture は古い getUserMedia 解決時に新セッ�
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(stream3Stopped, 1, "stream3 must be released if dialog closed before getUserMedia resolved");
 
-  // Also test AudioContext throwing while dialog is still open
+  // Also test AudioContext throwing after getUserMedia succeeds
   ctrl.stop({ silent: true });
   dialog.open = true;
   let stream4Stopped = 0;
   ctrl.open();
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(gumResolvers.length, 4);
+  throwAudioCtx = true;
   gumResolvers[3]({
     getTracks: () => [{ stop: () => { stream4Stopped++; } }],
   });

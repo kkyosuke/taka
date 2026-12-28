@@ -1,5 +1,5 @@
-@property --swipe-distance { syntax: "<number>"; initial-value: 0; inherits: false; }
-@property --tab-swipe-x { syntax: "<length>"; initial-value: 0px; inherits: false; }
+@property --swipe-distance { syntax: "<number>"; initial-value: 0; inherits: true; }
+@property --tab-swipe-x { syntax: "<length>"; initial-value: 0px; inherits: true; }
 @media (max-width: 800px) {
   /* Keep the space beneath short Todo content available for pull-to-refresh. */
   #page-todo[data-todo-later-featured],
@@ -38,8 +38,6 @@
      Bring the distant bank up first, independently of the companion. */
   html[data-tab-swipe] #todo-compact-status::before,
   html[data-tab-swipe] #todo-compact-status::after {
-    --swipe-distance: inherit;
-    --tab-swipe-x: inherit;
     translate: calc(-50% - var(--tab-swipe-x, 0px)) 0;
     transform: translateY(calc(100% * var(--swipe-distance, 0)));
   }

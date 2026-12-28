@@ -1,4 +1,4 @@
-@property --sky-index { syntax: "<number>"; initial-value: 2; inherits: false; }
+@property --sky-index { syntax: "<number>"; initial-value: 2; inherits: true; }
 #mobile-sky {
   display: none;
 }
@@ -36,7 +36,6 @@
     transform: translateX(calc(-7% * var(--sky-index)));
   }
   html[data-tab-swipe] #mobile-sky .mobile-sky__clouds { will-change: transform; }
-  #mobile-sky::before, #mobile-sky::after, #mobile-sky .mobile-sky__clouds { --sky-index: inherit; }
   /* The ground tint recedes with the landscape. The underlying sky stays put. */
   #mobile-sky .mobile-sky__horizon {
     position: absolute;

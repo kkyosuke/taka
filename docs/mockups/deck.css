@@ -27,8 +27,11 @@
   html:has(#page-todo:not([hidden])) {
     --todo-nav-clearance: calc(85px + env(safe-area-inset-bottom));
   }
-  html:has(body:not(.todo-keyboard-open) #page-todo.single-todo:not([hidden])) {
+  html:has(#page-todo.single-todo:not([hidden])) {
     scroll-padding-block-end: var(--todo-nav-clearance);
+  }
+  html:has(> body.todo-keyboard-open):has(#page-todo:not([hidden])) {
+    scroll-padding-block-end: auto;
   }
   body:has(#page-todo:not([hidden])) main {
     padding: 0 var(--todo-gutter) var(--todo-nav-clearance);

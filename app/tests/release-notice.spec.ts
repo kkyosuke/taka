@@ -116,11 +116,20 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   await page.setViewportSize({ width: 320, height: 800 });
   await page.evaluate(() => document.body.setAttribute("data-installable", ""));
   await profile.click();
+  const menuBox = await page.locator("#settings-menu").boundingBox();
+  expect(menuBox).not.toBeNull();
   for (const action of [update, defer]) {
-    await expect(action).toBeInViewport({ ratio: 1 });
+    // WebKit IntersectionObserver can report ~0.9998 on subpixel-width buttons inside overflow:auto dialogs;
+    // pair ratio: 0.99 with explicit viewport and dialog bounding-box containment checks.
+    await expect(action).toBeInViewport({ ratio: 0.99 });
     const hitbox = await action.boundingBox();
-    expect(hitbox?.width).toBeGreaterThanOrEqual(44);
-    expect(hitbox?.height).toBeGreaterThanOrEqual(44);
+    expect(hitbox).not.toBeNull();
+    expect(hitbox!.x).toBeGreaterThanOrEqual(Math.max(0, menuBox!.x) - 0.5);
+    expect(hitbox!.y).toBeGreaterThanOrEqual(Math.max(0, menuBox!.y) - 0.5);
+    expect(hitbox!.x + hitbox!.width).toBeLessThanOrEqual(Math.min(320, menuBox!.x + menuBox!.width) + 0.5);
+    expect(hitbox!.y + hitbox!.height).toBeLessThanOrEqual(Math.min(800, menuBox!.y + menuBox!.height) + 0.5);
+    expect(hitbox!.width).toBeGreaterThanOrEqual(44);
+    expect(hitbox!.height).toBeGreaterThanOrEqual(44);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(profile).toBeInViewport();

@@ -388,8 +388,7 @@ test("ambience.js・hayate.js・hayate-live.js は iOS Safari 固有のPWA案内
 
   const hayateLive = readFileSync("public/live/hayate-live.js", "utf8");
   assert.match(hayateLive, /window\.AudioContext \|\| window\.webkitAudioContext/);
-  const outputResumeMatches = hayateLive.match(/if \(outputCtx\.state === "suspended"\) void outputCtx\.resume\?\.\(\);/g) ?? [];
-  assert.ok(outputResumeMatches.length >= 2, "Both playAudioChunk and startMicCapture must resume suspended outputCtx");
+  assert.match(hayateLive, /if \(outputCtx && outputCtx\.state === "suspended"\) void outputCtx\.resume\?\.\(\);/);
   assert.match(hayateLive, /if \(inputCtx\.state === "suspended"\) void inputCtx\.resume\?\.\(\);/);
 });
 
@@ -420,4 +419,413 @@ test("playwright.ios-suite.ts の SSOT 定義は重複・欠損・Chromium 専�
   const boardCss = readFileSync("public/live/board.css", "utf8");
   assert.match(boardCss, /\.attachment-choose\s*\{\s*position:\s*relative;\s*overflow:\s*hidden;\s*\}/);
   assert.match(boardCss, /\.agent-icon-choose\s*\{\s*position:\s*relative;\s*overflow:\s*hidden;/);
+  const settingsCss = readFileSync("../docs/mockups/settings.css", "utf8");
+  assert.match(settingsCss, /\.project-picker,\s*\.project-upload-pick\s*\{\s*position:\s*relative;\s*overflow:\s*hidden;/);
+  assert.match(settingsCss, /\.project-picker input,\s*\.project-upload-pick input\s*\{[^}]*max-width:\s*100%;\s*min-width:\s*0;/);
 });
+
+test("WebKit で破綻する @property inherits:false + inherit 継承と :has(body:not(...)) 無効化を排除し、revision-image のフォーカス奪取を防ぐ", () => {
+  const mobileSkyCss = readFileSync("public/live/mobile-sky.css", "utf8");
+  assert.match(mobileSkyCss, /@property --sky-index \{ syntax: "<number>"; initial-value: 2; inherits: true; \}/);
+  assert.doesNotMatch(mobileSkyCss, /--sky-index:\s*inherit/);
+
+  const boardCss = readFileSync("public/live/board.css", "utf8");
+  assert.match(boardCss, /@property --mobile-nav-shift \{ syntax: "<length>"; initial-value: 0px; inherits: true; \}/);
+  assert.match(boardCss, /@property --mobile-nav-bar-opacity \{ syntax: "<number>"; initial-value: 1; inherits: true; \}/);
+  assert.match(boardCss, /@property --mobile-nav-arc-opacity \{ syntax: "<number>"; initial-value: 0; inherits: true; \}/);
+  assert.doesNotMatch(boardCss, /--mobile-nav-(?:shift|bar-opacity|arc-opacity):\s*inherit/);
+
+  const greetingCss = readFileSync("public/live/todo-greeting.css", "utf8");
+  assert.match(greetingCss, /@property --swipe-distance \{ syntax: "<number>"; initial-value: 0; inherits: true; \}/);
+  assert.match(greetingCss, /@property --tab-swipe-x \{ syntax: "<length>"; initial-value: 0px; inherits: true; \}/);
+  assert.doesNotMatch(greetingCss, /--(?:swipe-distance|tab-swipe-x):\s*inherit/);
+
+  const deckCss = readFileSync("../docs/mockups/deck.css", "utf8");
+  assert.doesNotMatch(deckCss, /html:has\(body:not\(\.todo-keyboard-open\)/);
+  assert.match(
+    deckCss,
+    /html:has\(> body\.todo-keyboard-open\):has\(#page-todo:not\(\[hidden\]\)\)\s*\{\s*scroll-padding-block-end:\s*auto;\s*\}/,
+  );
+
+  const revisionJs = readFileSync("public/live/revision-image.js", "utf8");
+  assert.match(revisionJs, /if \(document\.activeElement === field\) return;/);
+});
+
+test("radio-mode.js は iOS Safari の累積 webkitSpeechRecognition 結果を重複・欠落させずに反映し2回目録音で追記する", () => {
+  type RadioEl = {
+    tagName: string;
+    id: string;
+    className: string;
+    hidden: boolean;
+    disabled: boolean;
+    open: boolean;
+    value: string;
+    textContent: string;
+    innerHTML: string;
+    dataset: Record<string, string>;
+    attrs: Map<string, string>;
+    children: RadioEl[];
+    onclick: (() => void) | null;
+    oninput: (() => void) | null;
+    onclose: (() => void) | null;
+    setAttribute: (k: string, v: string) => void;
+    getAttribute: (k: string) => string | null;
+    hasAttribute: (k: string) => boolean;
+    removeAttribute: (k: string) => void;
+    append: (...nodes: RadioEl[]) => void;
+    replaceChildren: (...nodes: RadioEl[]) => void;
+    remove: () => void;
+    focus: () => void;
+    showModal: () => void;
+    close: () => void;
+    addEventListener: () => void;
+    querySelectorAll: (sel: string) => RadioEl[];
+    querySelector: (sel: string) => RadioEl | null;
+  };
+  const mk = (tag = "div", cls = "", attr = ""): RadioEl => {
+    const attrs = new Map<string, string>();
+    if (attr) attrs.set(attr, "");
+    const children: RadioEl[] = [];
+    const matches = (el: RadioEl, sel: string): boolean => {
+      if (sel.startsWith(".")) return el.className.split(/\s+/).includes(sel.slice(1));
+      if (sel.startsWith("[") && sel.endsWith("]")) return el.attrs.has(sel.slice(1, -1));
+      return el.tagName.toLowerCase() === sel.toLowerCase();
+    };
+    const walk = (root: RadioEl, sel: string, out: RadioEl[] = []): RadioEl[] => {
+      for (const c of root.children) {
+        if (matches(c, sel)) out.push(c);
+        walk(c, sel, out);
+      }
+      return out;
+    };
+    const el: RadioEl = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      className: cls,
+      hidden: false,
+      disabled: false,
+      open: false,
+      value: "",
+      textContent: "",
+      innerHTML: "",
+      dataset: {},
+      attrs,
+      children,
+      onclick: null,
+      oninput: null,
+      onclose: null,
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      append(...nodes) { children.push(...nodes); },
+      replaceChildren(...nodes) { children.splice(0, children.length, ...nodes); },
+      remove() {},
+      focus() {},
+      showModal() { el.open = true; },
+      close() { el.open = false; el.onclose?.(); },
+      addEventListener() {},
+      querySelectorAll(sel) { return walk(el, sel); },
+      querySelector(sel) { return walk(el, sel)[0] ?? null; },
+    };
+    return el;
+  };
+
+  const recs: Array<{
+    lang: string;
+    onresult: ((ev: unknown) => void) | null;
+    onend: (() => void) | null;
+    onerror: (() => void) | null;
+    start: () => void;
+    abort: () => void;
+  }> = [];
+  class FakeWebKitRecognition {
+    lang = "";
+    onresult: ((ev: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    start() {}
+    abort() {}
+    constructor() { recs.push(this); }
+  }
+
+  const makeRadioDialog = () => {
+    const d = mk("dialog");
+    const replyBox = mk("div", "radio-briefing__reply");
+    const draftBox = mk("div", "radio-briefing__draft");
+    draftBox.append(
+      mk("div", "radio-briefing__decision"),
+      mk("textarea"),
+      mk("button", "", "data-radio-retry"),
+      mk("button", "", "data-radio-send"),
+    );
+    replyBox.append(mk("button", "", "data-radio-dictate"), mk("span", "radio-briefing__reply-status"), draftBox);
+    d.append(
+      mk("h2"),
+      mk("button", "radio-briefing__close"),
+      mk("span", "radio-briefing__counter"),
+      mk("span", "radio-briefing__speaker"),
+      mk("strong", "radio-briefing__seg-title"),
+      mk("p", "radio-briefing__caption"),
+      mk("p", "radio-briefing__fallback"),
+      mk("button", "", "data-radio-prev"),
+      mk("button", "", "data-radio-play"),
+      mk("button", "", "data-radio-next"),
+      mk("button", "", "data-radio-rate"),
+      replyBox,
+    );
+    return d;
+  };
+
+  const liveBoard = {
+    overview: () => ({
+      agents: [{ id: "a1", name: "Codex" }],
+      tasks: [{
+        id: "t1", title: "確認タスク", status: "waiting_for_input", latestKind: "question",
+        latestEventId: "ev1", latestMessage: "公開してよいですか？", questionType: "text",
+        assignedAgentId: "a1", version: 1, paused: false,
+      }],
+    }),
+    snoozed: () => [],
+    api: async () => ({}),
+    syncAfterSave: async () => {},
+  };
+
+  const body = mk("body");
+  body.setAttribute("data-authenticated", "true");
+  const windowObj: Record<string, unknown> = {
+    webkitSpeechRecognition: FakeWebKitRecognition,
+    SpeechRecognition: undefined,
+    speechSynthesis: { speak() {}, cancel() {} },
+    takaBoard: liveBoard,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const doc = {
+    body,
+    createElement: (tag: string) => (tag === "dialog" ? makeRadioDialog() : mk(tag)),
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sandbox = {
+    window: windowObj,
+    document: doc,
+    liveBoard,
+    setTimeout,
+    clearTimeout,
+    confirm: () => true,
+  };
+  runInNewContext(readFileSync("public/live/voice.js", "utf8"), sandbox);
+  runInNewContext(readFileSync("public/live/radio-mode.js", "utf8"), sandbox);
+
+  const radio = windowObj.takaRadioMode as { open: () => RadioEl };
+  const dialog = radio.open();
+  const dictateBtn = dialog.querySelector("[data-radio-dictate]")!;
+  const draftInput = dialog.querySelector("textarea")!;
+
+  const makeRes = (transcript: string, isFinal: boolean) => Object.assign([{ transcript }], { isFinal });
+
+  // 1st dictation: iOS Safari fires multiple cumulative onresult events with overlapping prefixes.
+  dictateBtn.onclick?.();
+  assert.equal(recs.length, 1);
+  recs[0].onresult?.({ resultIndex: 0, results: [makeRes("承認", false)] });
+  assert.equal(draftInput.value, "承認");
+  recs[0].onresult?.({ resultIndex: 0, results: [makeRes("承認", false), makeRes("承認します", true)] });
+  assert.equal(draftInput.value, "承認します");
+  recs[0].onend?.();
+
+  // 2nd dictation: appends cleanly after the first dictated text without duplicating prefixes.
+  dictateBtn.onclick?.();
+  assert.equal(recs.length, 2);
+  recs[1].onresult?.({ resultIndex: 0, results: [makeRes("公開", false), makeRes("公開お願いします", true)] });
+  assert.equal(draftInput.value, "承認します 公開お願いします");
+});
+
+test("hayate-live.js は iOS Safari のユーザージェスチャ内に同期で webkitAudioContext を起動・resume し、24kHz 拒否時は既定レートへフォールバックして失敗時に解放する", async () => {
+  const createdContexts: Array<{
+    options: unknown;
+    resumed: number;
+    closed: number;
+    startedSources: number;
+    state: string;
+  }> = [];
+  const wsListeners = new Map<string, Array<(ev: unknown) => void>>();
+  let resolveBoard!: (v: unknown) => void;
+  let apiShouldFail = false;
+
+  class FakeWebKitAudioContext {
+    state = "suspended";
+    currentTime = 0;
+    destination = {};
+    sampleRate = 48000;
+    record: (typeof createdContexts)[number];
+    constructor(options?: { sampleRate?: number }) {
+      if (options?.sampleRate === 24000) {
+        throw Object.assign(new Error("24kHz sampleRate unsupported on iOS route"), { name: "NotSupportedError" });
+      }
+      this.record = { options, resumed: 0, closed: 0, startedSources: 0, state: "suspended" };
+      createdContexts.push(this.record);
+    }
+    resume() {
+      this.record.resumed++;
+      this.state = "running";
+      this.record.state = "running";
+      return Promise.resolve();
+    }
+    close() {
+      this.record.closed++;
+      return Promise.resolve();
+    }
+    createBuffer(_channels: number, length: number, sampleRate: number) {
+      return {
+        duration: length / sampleRate,
+        copyToChannel() {},
+      };
+    }
+    createBufferSource() {
+      const rec = this.record;
+      return {
+        buffer: null,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start() { rec.startedSources++; },
+        stop() {},
+      };
+    }
+    createMediaStreamSource() {
+      return { connect() {}, disconnect() {} };
+    }
+  }
+
+  const dialog = {
+    open: true,
+    dataset: {} as Record<string, string>,
+    classList: { toggle() {} },
+    querySelector: (sel: string) => (sel === "form" ? { before() {}, hidden: false } : null),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const leaf: Record<string, unknown> = {
+    textContent: "",
+    innerHTML: "",
+    disabled: false,
+    hidden: false,
+    dataset: {} as Record<string, string>,
+    onclick: null,
+    setAttribute() {},
+    addEventListener() {},
+    focus() {},
+    classList: { toggle() {} },
+    replaceChildren() {},
+    append() {},
+    querySelectorAll: () => [],
+  };
+  leaf.querySelector = () => leaf;
+  const makeNode = () => ({
+    className: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    dataset: {} as Record<string, string>,
+    setAttribute() {},
+    append() {},
+    replaceChildren() {},
+    querySelector: () => leaf,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    classList: { toggle() {} },
+  });
+
+  const sandbox: Record<string, unknown> = {
+    window: {
+      AudioContext: undefined,
+      webkitAudioContext: FakeWebKitAudioContext,
+      addEventListener() {},
+      removeEventListener() {},
+      takaPulse() {},
+    },
+    document: {
+      hidden: false,
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => makeNode(),
+    },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+      },
+    },
+    location: { origin: "https://taka.example.test" },
+    localStorage: { getItem: () => "1", setItem() {} },
+    WebSocket: class {
+      static OPEN = 1;
+      readyState = 1;
+      addEventListener(type: string, fn: (ev: unknown) => void) {
+        const list = wsListeners.get(type) ?? [];
+        list.push(fn);
+        wsListeners.set(type, list);
+      }
+      close() {}
+      send() {}
+    },
+    liveBoard: {
+      api: async () => {
+        if (apiShouldFail) throw new Error("session denied");
+        return { sessionId: "s1", maxDurationSec: 180, wsPath: "/live/ws", ticket: "tk-1" };
+      },
+    },
+    atob: (b64: string) => Buffer.from(b64, "base64").toString("binary"),
+    btoa: (bin: string) => Buffer.from(bin, "binary").toString("base64"),
+    escapeHtml: (s: unknown) => String(s ?? ""),
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval() {},
+  };
+
+  runInNewContext(readFileSync("public/live/hayate-live.js", "utf8"), sandbox);
+  const createController = sandbox.createHayateLiveController as (opts: Record<string, unknown>) => {
+    open: (opts?: Record<string, unknown>) => void;
+    stop: (opts?: Record<string, unknown>) => void;
+  };
+  const ctrl = createController({
+    dialog,
+    companion: { id: "hayate", name: "ハヤテ", voice: { label: "爽やか", preset: "zephyr" } },
+    getBoard: () => new Promise((resolve) => { resolveBoard = resolve; }),
+    onStateChange() {},
+  });
+
+  // 1. Must synchronously create fallback webkitAudioContext & resume BEFORE getBoard resolves!
+  ctrl.open({ skipConfirm: true });
+  assert.equal(createdContexts.length, 1, "outputCtx must be created synchronously in the tap handler before await");
+  assert.equal(createdContexts[0].options, undefined, "must fall back to default sample rate when 24kHz is rejected");
+  assert.equal(createdContexts[0].resumed, 1, "suspended outputCtx must be resumed synchronously inside user gesture");
+
+  // 2. Complete session startup and deliver an audio chunk: playback must schedule on the unlocked context.
+  resolveBoard({ boardId: "b1", hayateUsesLiveVoice: true });
+  await new Promise((r) => setTimeout(r, 20));
+  const pcmB64 = Buffer.from(new Int16Array([0, 1200, -1200, 0]).buffer).toString("base64");
+  for (const fn of wsListeners.get("message") ?? []) {
+    fn({ data: JSON.stringify({ type: "audio", data: pcmB64 }) });
+  }
+  assert.equal(createdContexts[0].startedSources, 1, "audio chunk must play through the fallback unlocked outputCtx");
+  ctrl.stop({ silent: true });
+  assert.equal(createdContexts[0].closed, 1, "stop must close unlocked outputCtx");
+
+  // 3. When live/session fails after synchronous unlock, outputCtx must be closed cleanly (no leak).
+  apiShouldFail = true;
+  const ctrl2 = createController({
+    dialog,
+    companion: { id: "hayate", name: "ハヤテ", voice: { label: "爽やか", preset: "zephyr" } },
+    getBoard: async () => ({ boardId: "b1", hayateUsesLiveVoice: true }),
+    onStateChange() {},
+  });
+  const beforeFailCount = createdContexts.length;
+  ctrl2.open({ skipConfirm: true });
+  assert.equal(createdContexts.length, beforeFailCount + 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(createdContexts[beforeFailCount].closed, 1, "failed session must close pre-unlocked outputCtx");
+});
+

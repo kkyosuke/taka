@@ -3153,16 +3153,11 @@ body[data-authenticated][data-plan="apex"] {
   to { transform:rotate(360deg); }
 }
 
-/* Only the two nav pseudo-elements need per-frame changes. */
-@property --mobile-nav-shift { syntax: "<length>"; initial-value: 0px; inherits: false; }
-@property --mobile-nav-bar-opacity { syntax: "<number>"; initial-value: 1; inherits: false; }
-@property --mobile-nav-arc-opacity { syntax: "<number>"; initial-value: 0; inherits: false; }
+/* Scoped to nav so pseudo-elements inherit per-frame values reliably in WebKit and Chromium. */
+@property --mobile-nav-shift { syntax: "<length>"; initial-value: 0px; inherits: true; }
+@property --mobile-nav-bar-opacity { syntax: "<number>"; initial-value: 1; inherits: true; }
+@property --mobile-nav-arc-opacity { syntax: "<number>"; initial-value: 0; inherits: true; }
 @media (max-width: 800px) {
-  body[data-authenticated] nav::before {
-    --mobile-nav-shift: inherit;
-    --mobile-nav-bar-opacity: inherit;
-  }
-  body[data-authenticated] nav::after { --mobile-nav-arc-opacity: inherit; }
   html:has(> body[data-authenticated]),
   body[data-authenticated] {
     touch-action: pan-x pan-y;
