@@ -182,7 +182,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
   }
 });
 
-test("作成画面はテンプレートを読み込まず、保存済みデータは維持する", async ({ page }) => {
+test("作成画面は初期表示でテンプレートを自動取得せず、レシピ選択時に保存済みデータを読み込める", async ({ page }) => {
   await login(page, "templates@example.test");
   const templates = "/api/tasks/templates";
   const response = await page.request.post(templates, {
@@ -197,8 +197,12 @@ test("作成画面はテンプレートを読み込まず、保存済みデー�
   await page.goto("/app#create");
   const form = page.locator("#create-editor");
   await form.getByLabel("タイトル").fill("テスト");
-  await expect(form.getByText(/テンプレート/)).toHaveCount(0);
   expect(requests).toEqual([]);
+  await form.getByRole("button", { name: "レシピから入力" }).click();
+  const dialog = page.getByRole("dialog", { name: "テンプレート（定型レシピ）" });
+  await expect(dialog.getByText("週報")).toBeVisible();
+  expect(requests.length).toBe(1);
+  await dialog.getByRole("button", { name: "閉じる" }).click();
   expect((await (await page.request.get(templates)).json()).templates[0].name).toBe("週報");
   expect((await (await page.request.get("/api/tasks")).json()).tasks).toEqual([]);
 });

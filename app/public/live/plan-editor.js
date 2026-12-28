@@ -734,6 +734,15 @@ function setupPlanSteps(
     notifyStepTimingChange();
     input.focus();
   };
+  function replaceSteps(nextFlow) {
+    list.replaceChildren();
+    (nextFlow?.steps ?? []).forEach((title, i) =>
+      appendStep(title, nextFlow.step_agent_ids?.[i] ?? "", nextFlow.step_starts?.[i] ?? null),
+    );
+    refreshSteps();
+    notifyStepTimingChange();
+  }
   (flow?.steps ?? []).forEach((title, i) => appendStep(title, flow.step_agent_ids?.[i] ?? "", flow.step_starts?.[i] ?? null));
   refreshSteps();
+  return { replaceSteps };
 }

@@ -7578,3 +7578,359 @@ body:has(#mobile-sky[data-light=night]) .attachment-csv-table td {
 body:has(#mobile-sky[data-light=night]) .attachment-csv-empty {
   color: #aec1de;
 }
+
+/* Task & workflow template recipes */
+.template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.template-bar-open,
+.template-bar-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.template-bar-open {
+  border: 1px solid #bfd3f4;
+  background: #edf4ff;
+  color: #144399;
+}
+.template-bar-open svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.template-bar-save {
+  border: 1px solid #d2ddef;
+  background: #ffffff;
+  color: #365078;
+}
+.template-bar-status {
+  margin: 0 0 8px;
+  min-height: 1.35em;
+  font-size: 12px;
+  color: #1d57a8;
+}
+.template-bar-status:empty {
+  display: none;
+}
+@media (max-width: 800px) {
+  #create-editor .template-bar {
+    gap: 6px;
+    margin-bottom: 0;
+  }
+  #create-editor .template-bar-open,
+  #create-editor .template-bar-save {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+.template-picker-dialog .template-picker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.template-picker-dialog .template-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #c5d6ee;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #172848;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+.template-scope-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.template-scope-btn {
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid #d1def2;
+  border-radius: 999px;
+  background: #f5f8fe;
+  color: #3a5278;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.template-scope-btn[aria-pressed="true"] {
+  background: #1a4eb8;
+  border-color: #1a4eb8;
+  color: #ffffff;
+}
+.template-picker-count {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: #52688a;
+  font-variant-numeric: tabular-nums;
+}
+.template-list-host {
+  display: grid;
+  gap: 10px;
+}
+.template-card {
+  padding: 13px 14px;
+  border: 1px solid #d5e1f2;
+  border-radius: 14px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.template-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.template-card-name {
+  font-size: 15px;
+  color: #132544;
+  overflow-wrap: anywhere;
+}
+.template-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.template-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #eef3fb;
+  color: #365078;
+}
+.template-pill.is-shared {
+  background: #e5f5ee;
+  color: #116241;
+}
+.template-pill.is-workflow {
+  background: #edeaff;
+  color: #4132a1;
+}
+.template-pill.is-high {
+  background: #fdecec;
+  color: #a61c2e;
+}
+.template-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #2b4269;
+  overflow-wrap: anywhere;
+}
+.template-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #4e6385;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.template-card-flow {
+  margin: 2px 0 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: #f4f7fd;
+  color: #2c436b;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.template-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.template-use-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  font-size: 13px;
+}
+.template-edit-btn,
+.template-delete-btn {
+  min-height: 44px;
+  padding: 8px 11px;
+  font-size: 13px;
+}
+.template-empty {
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f6f9ff;
+  color: #4a6083;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.template-save-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.template-save-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #22385e;
+}
+.template-save-form input[type="text"],
+.template-save-form input:not([type]),
+.template-save-form textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #c5d6ee;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #152645;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  box-sizing: border-box;
+}
+.template-save-form .template-check-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #dce6f5;
+  border-radius: 11px;
+  background: #f7faff;
+  font-weight: 500;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.template-save-form .template-check-row input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--blue, #205bda);
+}
+.template-save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.template-save-actions button {
+  width: auto;
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.template-save-actions button.primary {
+  min-width: 160px;
+}
+
+body:has(#mobile-sky[data-light=night]) .template-bar-open {
+  background: rgba(84, 146, 255, 0.2);
+  border-color: rgba(130, 174, 248, 0.42);
+  color: #d7e7ff;
+}
+body:has(#mobile-sky[data-light=night]) .template-bar-save {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(154, 182, 224, 0.34);
+  color: #d8e5f8;
+}
+body:has(#mobile-sky[data-light=night]) .template-bar-status {
+  color: #a9cbff;
+}
+body:has(#mobile-sky[data-light=night]) .template-picker-dialog .template-search,
+body:has(#mobile-sky[data-light=night]) .template-save-form input:not([type]),
+body:has(#mobile-sky[data-light=night]) .template-save-form textarea {
+  background: #101c30;
+  border-color: rgba(142, 174, 224, 0.35);
+  color: #eef4ff;
+}
+body:has(#mobile-sky[data-light=night]) .template-scope-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(142, 174, 224, 0.3);
+  color: #cfe0fa;
+}
+body:has(#mobile-sky[data-light=night]) .template-scope-btn[aria-pressed="true"] {
+  background: #3d79ee;
+  border-color: #3d79ee;
+  color: #ffffff;
+}
+body:has(#mobile-sky[data-light=night]) .template-card {
+  background: #142238;
+  border-color: rgba(142, 174, 224, 0.28);
+}
+body:has(#mobile-sky[data-light=night]) .template-card-name {
+  color: #f0f6ff;
+}
+body:has(#mobile-sky[data-light=night]) .template-card-title {
+  color: #d3e3fb;
+}
+body:has(#mobile-sky[data-light=night]) .template-card-desc,
+body:has(#mobile-sky[data-light=night]) .template-picker-count,
+body:has(#mobile-sky[data-light=night]) .template-empty {
+  color: #b4c8e6;
+}
+body:has(#mobile-sky[data-light=night]) .template-empty {
+  background: rgba(255, 255, 255, 0.06);
+}
+body:has(#mobile-sky[data-light=night]) .template-card-flow {
+  background: rgba(255, 255, 255, 0.07);
+  color: #d7e5fa;
+}
+body:has(#mobile-sky[data-light=night]) .template-pill {
+  background: rgba(130, 170, 232, 0.2);
+  color: #d5e6ff;
+}
+body:has(#mobile-sky[data-light=night]) .template-pill.is-shared {
+  background: rgba(56, 198, 134, 0.22);
+  color: #b7f5d8;
+}
+body:has(#mobile-sky[data-light=night]) .template-pill.is-workflow {
+  background: rgba(149, 132, 255, 0.24);
+  color: #ddd6ff;
+}
+body:has(#mobile-sky[data-light=night]) .template-pill.is-high {
+  background: rgba(244, 106, 122, 0.24);
+  color: #ffc8cf;
+}
+body:has(#mobile-sky[data-light=night]) .template-save-form label {
+  color: #d8e6fb;
+}
+body:has(#mobile-sky[data-light=night]) .template-save-form .template-check-row {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(142, 174, 224, 0.28);
+  color: #e4eefc;
+}

@@ -1,3 +1,4 @@
+import type { TaskWorkflow } from "@taka/mcp/schedule-values";
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth.ts";
@@ -77,6 +78,17 @@ export const template = sqliteTable(
     description: text("description").notNull(),
     priority: text("priority").notNull(),
     projectId: text("project_id"),
+    workflow: text("workflow", { mode: "json" }).$type<TaskWorkflow | null>(),
+    tagIds: text("tag_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+    assignedAgentId: text("assigned_agent_id"),
+    sharedProjectId: text("shared_project_id"),
+    createdByUserId: text("created_by_user_id"),
+    updatedAt: integer("updated_at").notNull().default(0),
   },
-  (t) => [uniqueIndex("template_name").on(t.boardId, t.name)],
+  (t) => [
+    uniqueIndex("template_name").on(t.boardId, t.name),
+    index("request_template_shared_project_idx")
+      .on(t.sharedProjectId, t.name)
+      .where(sql`${t.sharedProjectId} IS NOT NULL`),
+  ],
 );
