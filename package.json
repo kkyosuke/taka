@@ -15,7 +15,9 @@
     "lint": "bun run --cwd cron lint && bun run --cwd mcp lint && bun run --cwd app lint && bun run --cwd infra lint",
     "typecheck": "bun run --cwd cron typecheck && bun run --cwd mcp typecheck && bun run --cwd app typecheck && bun run --cwd infra typecheck",
     "test": "bun run --cwd cron test && bun run --cwd mcp test && bun run --cwd app test:db && bun run --cwd infra test",
-    "test:e2e": "bun run --cwd app test:e2e"
+    "test:e2e": "bun run --cwd app test:e2e",
+    "test:e2e:ios": "bun run --cwd app test:e2e:ios",
+    "test:ios:simulator": "bun run --cwd app test:ios:simulator"
   },
   "overrides": {
     "esbuild@0.18.20": "0.25.12",

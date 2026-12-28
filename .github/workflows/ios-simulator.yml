@@ -1,0 +1,81 @@
+name: iOS Simulator MobileSafari smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ios-simulator.yml
+      - app/scripts/ios-simulator-smoke.ts
+      - app/scripts/assets.mjs
+      - app/scripts/launch-images.mjs
+      - app/public/live/**
+      - app/public/taka.webmanifest
+      - app/public/push-sw.js
+      - app/src/app/**
+      - app/src/ui/**
+      - app/src/shared/home-screen.ts
+      - app/src/shared/companions.ts
+      - docs/mockups/**
+      - docs/site/**
+      - package.json
+      - app/package.json
+      - bun.lock
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/ios-simulator.yml
+      - app/scripts/ios-simulator-smoke.ts
+      - app/scripts/assets.mjs
+      - app/scripts/launch-images.mjs
+      - app/public/live/**
+      - app/public/taka.webmanifest
+      - app/public/push-sw.js
+      - app/src/app/**
+      - app/src/ui/**
+      - app/src/shared/home-screen.ts
+      - app/src/shared/companions.ts
+      - docs/mockups/**
+      - docs/site/**
+  workflow_dispatch:
+    inputs:
+      device:
+        type: string
+        description: 優先する iPhone シミュレータ名（空欄なら最新 iOS の iPhone を自動選択）
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: ios-simulator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator_smoke:
+    name: iOS Simulator 実 MobileSafari スモーク
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Enable Apple SafariDriver and list available iPhone simulators
+        run: |
+          sudo /usr/bin/safaridriver --enable
+          xcrun simctl list devices available | grep -E "iOS|iPhone" || true
+      - name: Run real MobileSafari smoke on Xcode iOS Simulator
+        env:
+          TAKA_IOS_SIMULATOR_DEVICE: ${{ inputs.device || '' }}
+        run: bun run test:ios:simulator

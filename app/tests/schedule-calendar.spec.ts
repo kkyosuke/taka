@@ -26,16 +26,31 @@ async function dispatchPinch(
       if (!hit || !hit.closest("[data-calendar-stage]")) {
         throw new Error(`pinch point (${cx.toFixed(1)}, ${cy.toFixed(1)}) is outside [data-calendar-stage]`);
       }
-      const mkTouch = (id: number, x: number, y: number) =>
-        new Touch({ identifier: id, target: hit, clientX: x, clientY: y, pageX: x, pageY: y });
+      const mkTouch = (id: number, x: number, y: number) => {
+        try {
+          return new Touch({ identifier: id, target: hit, clientX: x, clientY: y, pageX: x, pageY: y });
+        } catch {
+          return { identifier: id, target: hit, clientX: x, clientY: y, pageX: x, pageY: y } as unknown as Touch;
+        }
+      };
       const fire = (type: string, touches: Touch[]) => {
-        const ev = new TouchEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          touches,
-          targetTouches: touches,
-          changedTouches: touches,
-        });
+        let ev: Event;
+        try {
+          ev = new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: touches,
+          });
+        } catch {
+          ev = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperties(ev, {
+            touches: { value: touches },
+            targetTouches: { value: touches },
+            changedTouches: { value: touches },
+          });
+        }
         hit.dispatchEvent(ev);
       };
       const tStart = [mkTouch(1, cx - d0 / 2, cy), mkTouch(2, cx + d0 / 2, cy)];

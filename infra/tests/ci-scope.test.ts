@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   loadAppMutationIndex,
+  loadIosWebkitSpecs,
+  needsIosWebkitCheck,
   needsWorkerCheck,
   planFor,
   relatedSpecsFor,
@@ -14,7 +16,7 @@ import {
 
 const noMutations = { appSuites: [], mcp: false, infra: false };
 
-test("PR の差分は説明資料のみスキップし、通常変更は簡易チェック・影響範囲の Worker/E2E・差分ミューテーションに絞る", () => {
+test("PR の差分は説明資料のみスキップし、通常変更は簡易チェック・影響範囲の Worker/E2E/WebKit・差分ミューテーションに絞る", () => {
   const docs = ["README.md", "app/AGENTS.md", "docs/requirements.md", ".github/pull_request_template.md"];
   const specA = "app/tests/header-help.spec.ts";
   const specB = "app/tests/legal.spec.ts";
@@ -48,37 +50,41 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     scope: "docs",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   assert.deepEqual(planFor([...docs, specB, specA, specB], { exists, appMutationIndex: index }), {
     scope: "pr-specs",
     specs: ["tests/header-help.spec.ts", "tests/legal.spec.ts"],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   assert.deepEqual(planFor(["app/src/app/app/route.ts", specA], { exists, appMutationIndex: index }), {
     scope: "pr-specs",
     specs: ["tests/header-help.spec.ts"],
     worker: true,
+    iosWebkit: true,
     mutations: noMutations,
   });
   assert.deepEqual(
     planFor([specA, specB], (path) => path === specA),
-    { scope: "pr-specs", specs: ["tests/header-help.spec.ts"], worker: false, mutations: noMutations },
+    { scope: "pr-specs", specs: ["tests/header-help.spec.ts"], worker: false, iosWebkit: false, mutations: noMutations },
   );
   assert.deepEqual(
     planFor([specA], () => false),
-    { scope: "pr-fast", specs: [], worker: false, mutations: noMutations },
+    { scope: "pr-fast", specs: [], worker: false, iosWebkit: false, mutations: noMutations },
   );
-  assert.deepEqual(planFor([]), { scope: "full", specs: [], worker: false, mutations: noMutations });
+  assert.deepEqual(planFor([]), { scope: "full", specs: [], worker: false, iosWebkit: false, mutations: noMutations });
 
-  // Billing server change triggers Worker test, billing E2E, and matched app mutation suites.
+  // Billing server + mockup CSS change triggers Worker test, iOS WebKit check, billing E2E, and matched app mutation suites.
   assert.deepEqual(
     planFor(["app/src/server/billing/service.ts", "docs/mockups/filters.css"], { exists, appMutationIndex: index }),
     {
       scope: "pr-specs",
       specs: ["tests/billing.spec.ts"],
       worker: true,
+      iosWebkit: true,
       mutations: { appSuites: ["billing", "loading-ui", "plan"], mcp: false, infra: false },
     },
   );
@@ -94,25 +100,28 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
       "tests/plan-comparison.spec.ts",
     ], path);
   }
-  // Direct stem match: gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts.
+  // Direct stem match: gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts + iOS WebKit.
   assert.deepEqual(planFor(["app/public/live/gyro-parallax.js"], { exists }), {
     scope: "pr-specs",
     specs: ["tests/gyro-parallax.spec.ts"],
     worker: false,
+    iosWebkit: true,
     mutations: noMutations,
   });
-  // Shared board asset change triggers Worker test + core CLS/UI parity E2E specs.
+  // Shared board asset change triggers Worker test + iOS WebKit + core CLS/UI parity E2E specs.
   assert.deepEqual(planFor(["app/scripts/assets.mjs"], { exists }), {
     scope: "pr-specs",
     specs: ["tests/detail-layout.spec.ts", "tests/loading-cls.spec.ts", "tests/web-ui-parity.spec.ts"],
     worker: true,
+    iosWebkit: true,
     mutations: noMutations,
   });
-  // Mobile deck change triggers overscroll/orb/touch specs without requiring Worker rebuild.
+  // Mobile deck change triggers overscroll/orb/touch specs + iOS WebKit without requiring Worker rebuild.
   assert.deepEqual(planFor(["docs/mockups/deck.js"], { exists }), {
     scope: "pr-specs",
     specs: ["tests/hayate-orb.spec.ts", "tests/mobile-board-overscroll.spec.ts", "tests/mobile-touch.spec.ts"],
     worker: false,
+    iosWebkit: true,
     mutations: noMutations,
   });
   // Hayate, site, and admin impact rules.
@@ -155,16 +164,57 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     assert.equal(needsWorkerCheck([nonWorkerFile]), false, nonWorkerFile);
   }
 
+  // iOS WebKit impact detection: UI/PWA/Safari/mobile client files vs backend/API/infra-only files.
+  const customIosSpecs = new Set(["app/tests/ios-safari.spec.ts", "app/tests/viewport-zoom-lock.spec.ts"]);
+  for (const iosFile of [
+    "app/public/live/viewport-zoom-lock.js",
+    "app/public/taka.webmanifest",
+    "app/public/push-sw.js",
+    "docs/mockups/app.css",
+    "docs/site/site.css",
+    "app/src/ui/board-choice.tsx",
+    "app/src/app/login/page.tsx",
+    "app/src/app/account/content.tsx",
+    "app/src/app/app/route.ts",
+    "app/src/app/layout.tsx",
+    "app/src/app/style.css",
+    "app/src/app/custom/panel.tsx",
+    "app/src/shared/home-screen.ts",
+    "app/playwright.ios.config.ts",
+    "app/playwright.ios-suite.ts",
+    "app/tests/viewport-zoom-lock.spec.ts",
+  ]) {
+    assert.equal(needsIosWebkitCheck([iosFile], customIosSpecs), true, iosFile);
+  }
+  for (const nonIosFile of [
+    unit,
+    "app/src/server/tasks/service.ts",
+    "app/src/app/api/tasks/route.ts",
+    "app/src/app/api/widget/route.tsx",
+    "mcp/src/server.ts",
+    "cron/src/index.ts",
+    "infra/config.ts",
+    "app/tests/header-help.spec.ts",
+  ]) {
+    assert.equal(needsIosWebkitCheck([nonIosFile], customIosSpecs), false, nonIosFile);
+  }
+  if (existsSync("../app/playwright.ios-suite.ts")) {
+    const repoIosSpecs = loadIosWebkitSpecs("..");
+    assert.ok(repoIosSpecs.has("app/tests/ios-safari.spec.ts"));
+    assert.ok(repoIosSpecs.has("app/tests/viewport-zoom-lock.spec.ts"));
+  }
+
   assert.deepEqual(planFor(["mcp/src/server.ts"], { exists, appMutationIndex: index }), {
     scope: "pr-fast",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: { appSuites: [], mcp: true, infra: false },
   });
-  for (const infraTrigger of ["infra/config.ts", ".github/workflows/ci.yml"]) {
+  for (const infraTrigger of ["infra/config.ts", ".github/workflows/ci.yml", ".github/workflows/ios-simulator.yml"]) {
     assert.deepEqual(
       planFor([infraTrigger], { exists, appMutationIndex: index }),
-      { scope: "pr-fast", specs: [], worker: false, mutations: { appSuites: [], mcp: false, infra: true } },
+      { scope: "pr-fast", specs: [], worker: false, iosWebkit: false, mutations: { appSuites: [], mcp: false, infra: true } },
       infraTrigger,
     );
   }
@@ -172,12 +222,13 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     scope: "pr-specs",
     specs: ["tests/detail-layout.spec.ts", "tests/loading-cls.spec.ts", "tests/web-ui-parity.spec.ts"],
     worker: true,
+    iosWebkit: false,
     mutations: { appSuites: [], mcp: false, infra: true },
   });
   for (const runner of ["app/tests/planning-mutations.mjs", "app/tests/planning-mutations-loader.mjs"]) {
     assert.deepEqual(
       planFor([runner], { exists, appMutationIndex: index }),
-      { scope: "full", specs: [], worker: false, mutations: noMutations },
+      { scope: "full", specs: [], worker: false, iosWebkit: false, mutations: noMutations },
       runner,
     );
   }
@@ -193,6 +244,7 @@ test("PR の差分は説明資料のみスキップし、通常変更は簡易�
     assert.equal(plan.scope, "pr-fast", path);
     assert.deepEqual(plan.specs, [], path);
     assert.equal(plan.worker, needsWorkerCheck([path]), path);
+    assert.equal(plan.iosWebkit, needsIosWebkitCheck([path]), path);
     assert.deepEqual(
       plan.mutations,
       {
@@ -286,6 +338,7 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "docs",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   for (const event of ["push", "workflow_dispatch"])
@@ -293,18 +346,21 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
       scope: "full",
       specs: [],
       worker: false,
+      iosWebkit: false,
       mutations: noMutations,
     });
   assert.deepEqual(verificationPlan("pull_request", "", cwd), {
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   assert.deepEqual(verificationPlan("pull_request", base, join(cwd, "missing")), {
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   writeFileSync(join(cwd, "docs/extra.md"), "more\n");
@@ -313,12 +369,14 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "docs",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   assert.deepEqual(verificationPlan("pull_request", base, cwd), {
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   git("mv", "source.ts", "docs/source.md");
@@ -336,6 +394,7 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
   writeFileSync(join(cwd, "app/tests/added.spec.ts"), "export {};\n");
@@ -346,9 +405,10 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
-  // Touching billing server file triggers Worker check, billing.spec.ts, and target-suite mutation.
+  // Touching billing server file triggers Worker check, billing.spec.ts, and target-suite mutation (no iOS WebKit).
   writeFileSync(join(cwd, "app/src/server/billing/service.ts"), "export const ok = 1 === 1;\n");
   const billingCommit = commit();
   assert.equal(verificationPlan("pull_request", specCommit, cwd).scope, "full");
@@ -359,10 +419,11 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "pr-specs",
     specs: ["tests/billing.spec.ts"],
     worker: true,
+    iosWebkit: false,
     mutations: { appSuites: ["target-suite"], mcp: false, infra: false },
   });
   assert.match(summary.join("\n"), /billing\.spec\.ts.*既存ルール.*import/);
-  // Touching gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts without Worker rebuild.
+  // Touching gyro-parallax.js automatically triggers tests/gyro-parallax.spec.ts + iOS WebKit without Worker rebuild.
   writeFileSync(join(cwd, "app/public/live/gyro-parallax.js"), "export const g = 2;\n");
   const gyroCommit = commit();
   writeMap(billingCommit, "added");
@@ -370,6 +431,7 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "pr-specs",
     specs: ["tests/gyro-parallax.spec.ts"],
     worker: false,
+    iosWebkit: true,
     mutations: noMutations,
   });
   // Broken mutation file fails closed to scope: "full".
@@ -380,6 +442,7 @@ test("PR の親との差分を読む。削除済み spec の除外・改名元�
     scope: "full",
     specs: [],
     worker: false,
+    iosWebkit: false,
     mutations: noMutations,
   });
 });

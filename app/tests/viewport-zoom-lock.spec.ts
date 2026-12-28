@@ -18,11 +18,15 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
     const state = { cls: 0 };
     (window as unknown as { __zoomLockCls?: { cls: number } }).__zoomLockCls = state;
     if (typeof PerformanceObserver === "function") {
-      new PerformanceObserver((list) => {
-        for (const entry of list.getEntries() as Array<PerformanceEntry & { hadRecentInput?: boolean; value?: number }>) {
-          if (!entry.hadRecentInput && typeof entry.value === "number") state.cls += entry.value;
-        }
-      }).observe({ type: "layout-shift", buffered: true });
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as Array<PerformanceEntry & { hadRecentInput?: boolean; value?: number }>) {
+            if (!entry.hadRecentInput && typeof entry.value === "number") state.cls += entry.value;
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+      } catch {
+        // WebKit does not support the layout-shift entry type.
+      }
     }
   });
   await page.goto("/app#todo");
@@ -65,16 +69,28 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
   //    blocks double-tap zoom on plain areas, preserves rapid button clicks, and leaves 1-finger touch and textareas alone.
   const todoEvents = await page.evaluate(() => {
     const target = document.getElementById("page-todo")!;
-    const mkTouch = (el: EventTarget, id: number, x: number, y: number) =>
-      new Touch({ identifier: id, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
+    const mkTouch = (el: EventTarget, id: number, x: number, y: number) => {
+      try {
+        return new Touch({ identifier: id, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
+      } catch {
+        return { identifier: id, target: el, clientX: x, clientY: y, pageX: x, pageY: y } as unknown as Touch;
+      }
+    };
+    const mkTouchEvent = (type: string, touches: Touch[], changedTouches: Touch[] = touches) => {
+      try {
+        return new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches });
+      } catch {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(ev, {
+          touches: { value: touches },
+          targetTouches: { value: touches },
+          changedTouches: { value: changedTouches },
+        });
+        return ev;
+      }
+    };
 
-    const single = new TouchEvent("touchmove", {
-      bubbles: true,
-      cancelable: true,
-      touches: [mkTouch(target, 1, 150, 300)],
-      targetTouches: [mkTouch(target, 1, 150, 300)],
-      changedTouches: [mkTouch(target, 1, 150, 300)],
-    });
+    const single = mkTouchEvent("touchmove", [mkTouch(target, 1, 150, 300)]);
     target.dispatchEvent(single);
 
     const stopBubble = (e: Event) => e.stopPropagation();
@@ -83,13 +99,7 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
     target.addEventListener("gesturechange", stopBubble);
     target.addEventListener("gestureend", stopBubble);
 
-    const multi = new TouchEvent("touchmove", {
-      bubbles: true,
-      cancelable: true,
-      touches: [mkTouch(target, 1, 120, 300), mkTouch(target, 2, 240, 300)],
-      targetTouches: [mkTouch(target, 1, 120, 300), mkTouch(target, 2, 240, 300)],
-      changedTouches: [mkTouch(target, 1, 120, 300), mkTouch(target, 2, 240, 300)],
-    });
+    const multi = mkTouchEvent("touchmove", [mkTouch(target, 1, 120, 300), mkTouch(target, 2, 240, 300)]);
     target.dispatchEvent(multi);
 
     const gStart = new Event("gesturestart", { bubbles: true, cancelable: true });
@@ -106,10 +116,8 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
 
     const dispatchTap = (el: EventTarget, x: number, y: number) => {
       const t = mkTouch(el, 1, x, y);
-      el.dispatchEvent(
-        new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }),
-      );
-      const end = new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] });
+      el.dispatchEvent(mkTouchEvent("touchstart", [t], [t]));
+      const end = mkTouchEvent("touchend", [], [t]);
       el.dispatchEvent(end);
       return end.defaultPrevented;
     };
@@ -243,18 +251,33 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
     const rect = stage.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + 80;
-    const mkTouch = (id: number, x: number, y: number) =>
-      new Touch({ identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y });
-    const fire = (type: string, touches: Touch[]) =>
-      stage.dispatchEvent(
-        new TouchEvent(type, {
+    const mkTouch = (id: number, x: number, y: number) => {
+      try {
+        return new Touch({ identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y });
+      } catch {
+        return { identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y } as unknown as Touch;
+      }
+    };
+    const fire = (type: string, touches: Touch[]) => {
+      let ev: Event;
+      try {
+        ev = new TouchEvent(type, {
           bubbles: true,
           cancelable: true,
           touches,
           targetTouches: touches,
           changedTouches: touches,
-        }),
-      );
+        });
+      } catch {
+        ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(ev, {
+          touches: { value: touches },
+          targetTouches: { value: touches },
+          changedTouches: { value: touches },
+        });
+      }
+      stage.dispatchEvent(ev);
+    };
     fire("touchstart", [mkTouch(1, cx - 40, cy), mkTouch(2, cx + 40, cy)]);
     fire("touchmove", [mkTouch(1, cx - 64, cy), mkTouch(2, cx + 64, cy)]);
     fire("touchend", []);
@@ -292,15 +315,27 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
 
   const editorEvents = await page.evaluate(() => {
     const stage = document.querySelector(".image-editor .image-stage")!;
-    const mkTouch = (id: number, x: number, y: number) =>
-      new Touch({ identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y });
-    const multi = new TouchEvent("touchmove", {
-      bubbles: true,
-      cancelable: true,
-      touches: [mkTouch(1, 100, 200), mkTouch(2, 200, 200)],
-      targetTouches: [mkTouch(1, 100, 200), mkTouch(2, 200, 200)],
-      changedTouches: [mkTouch(1, 100, 200), mkTouch(2, 200, 200)],
-    });
+    const mkTouch = (id: number, x: number, y: number) => {
+      try {
+        return new Touch({ identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y });
+      } catch {
+        return { identifier: id, target: stage, clientX: x, clientY: y, pageX: x, pageY: y } as unknown as Touch;
+      }
+    };
+    const mkTouchEvent = (type: string, touches: Touch[], changedTouches: Touch[] = touches) => {
+      try {
+        return new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches });
+      } catch {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(ev, {
+          touches: { value: touches },
+          targetTouches: { value: touches },
+          changedTouches: { value: changedTouches },
+        });
+        return ev;
+      }
+    };
+    const multi = mkTouchEvent("touchmove", [mkTouch(1, 100, 200), mkTouch(2, 200, 200)]);
     stage.dispatchEvent(multi);
     const gesture = new Event("gesturestart", { bubbles: true, cancelable: true });
     stage.dispatchEvent(gesture);
@@ -310,8 +345,8 @@ test("画面全体のピンチ・ダブルタップ・入力自動ズームは�
     (window as unknown as { takaZoomLock: { resetTapState: () => void } }).takaZoomLock.resetTapState();
     const tap = () => {
       const t = mkTouch(1, 150, 220);
-      stage.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
-      const end = new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] });
+      stage.dispatchEvent(mkTouchEvent("touchstart", [t], [t]));
+      const end = mkTouchEvent("touchend", [], [t]);
       stage.dispatchEvent(end);
       return end.defaultPrevented;
     };

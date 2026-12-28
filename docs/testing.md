@@ -30,9 +30,9 @@
 | `plan` の結果 | 対象 | 実行する検証 |
 | --- | --- | --- |
 | `docs` | ルートと `app/` の README・AGENTS、`docs/` 直下の説明用 Markdown、PR テンプレートだけ | 資格情報・D1 の検査、差分の判定と `verify`。リンクや説明の正しさはレビューで確認する |
-| `pr-fast` | 対応表が有効で、単体・結合・変異テストの変更だけで関連 E2E がない PR | `checks`（Lint・型・単体/結合・ビルド・Playwright `@api`、Worker/サーバー/DB/配信設定変更時はローカル D1 移行＋`build:worker`＋`test:worker` も実行）および差分に紐づくミューテーション（該当スイートがある場合のみ並列実行） |
-| `pr-specs` | 有効な対応表と既存ルールで全変更を判定でき、変更・関連 spec の前回の合計が160件以下の PR | 上記 `checks`・該当する変異と並行して、`e2e_pr` で選択した `.spec.ts` を1ワーカーで実行 |
-| `full` | `main` への push、手動の `preview`・`up`、差分が空または不明、基盤変更、対応表が無効、影響を判定できない変更を含む場合、対象が160件を超える場合 | `checks` 全工程（ローカル D1・Worker・Pulumi プレビュー・配布物作成）、全ミューテーション、Playwright 8分割全件、対応表の生成・検証 |
+| `pr-fast` | 対応表が有効で、単体・結合・変異テストの変更だけで関連 E2E がない PR | `checks`（Lint・型・単体/結合・ビルド・Playwright `@api`、Worker/サーバー/DB/配信設定変更時はローカル D1 移行＋`build:worker`＋`test:worker` も実行）、差分に紐づくミューテーション、および UI/iOS 関連変更時は `e2e_ios`（Playwright Mobile Safari WebKit）を並列実行 |
+| `pr-specs` | 有効な対応表と既存ルールで全変更を判定でき、変更・関連 spec の前回の合計が160件以下の PR | 上記 `checks`・該当する変異・UI/iOS 関連変更時の `e2e_ios` と並行して、`e2e_pr` で選択した `.spec.ts` を1ワーカーで実行 |
+| `full` | `main` への push、手動の `preview`・`up`、差分が空または不明、基盤変更、対応表が無効、影響を判定できない変更を含む場合、対象が160件を超える場合 | `checks` 全工程（ローカル D1・Worker・Pulumi プレビュー・配布物作成）、全ミューテーション、Playwright Chromium 8分割全件、`e2e_ios`（Mobile Safari WebKit スイート）、対応表の生成・検証 |
 
 `docs/mockups`、`docs/site`、`docs/admin` は配信物の入力なので説明資料（`docs`）に含めない。依存関係が変わったら[判定のテスト](../infra/tests/ci-scope.test.ts)と対象パスを一緒に見直す。
 
@@ -45,6 +45,25 @@
 
 すべての PR で[資格情報・D1 の検査](deployment.md#ci-の検証)を行う。`main` への push とブランチからの手動 `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
 
+## iOS Safari・ホーム画面 PWA の多層検証
+
+Playwright の WebKit 実行だけでは OS 固有の挙動（実機ピンチズーム・ソフトキーボード・`standalone` PWA Web Push・実マイク音声認識・Face ID パスキー）を完全に再現できないため、次の 4 層で検証する。
+
+| 層 | 実行手段 | 検証対象 |
+| --- | --- | --- |
+| 1. Playwright Mobile Safari（WebKit） | `bun run test:e2e:ios`（[`playwright.ios.config.ts`](../app/playwright.ios.config.ts) / [`playwright.ios-suite.ts`](../app/playwright.ios-suite.ts)） | WebKit エンジンでの CSS・レイアウト・縦横表示・入力 `font-size >= 16px`・ズーム抑止・タッチ操作・音声 UI・カレンダー・主要業務フロー。UI/iOS 関連 PR と `main` push で `ci.yml` の `e2e_ios` が自動実行 |
+| 2. iOS 固有契約＋ミューテーション | `node --test tests/db/ios-safari-contracts.test.ts tests/db/ios-simulator-smoke.test.ts` および `node tests/planning-mutations.mjs --suite ios-safari-contracts,ios-simulator-smoke,viewport-zoom-lock,voice-tap-interim,gyro-parallax,shake-gesture` | iPhone / iPadOS（`MacIntel` + マルチタッチ）判定、`navigator.standalone` の Push・インストール・更新文言分岐、`visualViewport` ピンチ保護、`webkitAudioContext` 復帰、WebKit スイートの CDP 非混入 |
+| 3. Xcode iOS Simulator 実 MobileSafari | `bun run test:ios:simulator`（macOS）/ [`.github/workflows/ios-simulator.yml`](../.github/workflows/ios-simulator.yml)（`macos-15`） | Apple `safaridriver` 経由で iOS Simulator 上の実 MobileSafari を起動し、ログイン・16px 以上入力・横溢れなし・ズーム抑止・ホーム画面追加案内・非 standalone Push 案内・Todo 返信をスモーク検証 |
+| 4. 実機 iPhone 確認（リリース前・iOS 変更時） | dev 環境を実機 iPhone Safari / ホーム画面 PWA で手動確認 | 下記チェックリスト（シミュレータやヘッドレス WebKit では再現不能なハードウェア・OS 連携） |
+
+### 実機 iPhone 確認チェックリスト（iOS 関連変更・リリース前）
+
+- [ ] **ズーム抑止と入力操作**: 通常画面のピンチ・近接ダブルタップでページ全体が拡大されず、入力欄フォーカス時も自動ズームしない。ボタン連打・定期カレンダーの 2 本指ピンチ（月 ⇄ 週 ⇄ 日）・画像赤入れエディタの拡大移動は維持される。
+- [ ] **ソフトウェアキーボードと Safe Area**: Todo 返信・ハヤテ相談・タスク作成・画像メモでキーボード表示時に操作ボタンや入力欄が隠れず、閉じると元の位置に戻る。ノッチ／Dynamic Island・ホームインジケータと重ならない。
+- [ ] **ホーム画面 PWA（`standalone`）と Web Push**: Safari の共有 →「ホーム画面に追加」から起動し、相棒アイコン・起動画面が正しく表示され、非表示になるインストール案内と `standalone` でのプッシュ通知オン・テスト受信・通知タップ遷移を確認する。
+- [ ] **音声・オーディオ**: タップ音声入力と Push-to-Talk で発話中の中間結果がリアルタイム反映され、停止時にテキストが欠損しない。ハヤテ Live 音声会話（マイク許可・音声再生）と朝の報告「耳で聴く」が初回タップから無音にならず再生される。
+- [ ] **センサー・認証・ジェスチャ**: ジャイロ／シェイクのオプトイン時に iOS 権限ダイアログが表示され、設定どおり動作する。Face ID / Touch ID パスキー登録・再ログインと、画面端スワイプ戻る・オーバースクロールがタブ切替や引いて更新と干渉しない。
+
 ## 手元での確認と記録
 
 クリーンな作業ツリーのルートで依存関係をインストールしてから、変更中のケースを絞って再現できる。
@@ -54,6 +73,7 @@ bun install --frozen-lockfile
 bun run test
 bun run test:e2e --grep @api
 bun run test:e2e legal.spec.ts
+bun run test:e2e:ios tests/ios-safari.spec.ts
 bun run --cwd infra test:mutation
 ```
 

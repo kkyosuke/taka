@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
-const suites = ["checks", "mutations", "e2e", "e2e_pr"];
+const suites = ["checks", "mutations", "e2e", "e2e_pr", "e2e_ios"];
 const runChecks =
   "github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || (inputs.action != 'gateway-check' && inputs.action != 'live-gateway-check'))";
 
@@ -30,7 +30,7 @@ test("同一 PR の更新と連続 push で検証を置き換え、手動実行�
   const scope = "${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}";
   for (const name of ["plan", ...suites]) {
     const shard = name === "e2e" ? "${{ matrix.shard }}-" : "";
-    const key = name === "e2e_pr" ? "e2e-pr" : name;
+    const key = name.replaceAll("_", "-");
     assert.deepEqual(flow.jobs[name].concurrency, {
       group: `taka-${key}-${shard}${scope}`,
       "cancel-in-progress": true,
@@ -38,8 +38,8 @@ test("同一 PR の更新と連続 push で検証を置き換え、手動実行�
   }
 });
 
-test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分変異・main は全件を実行する", () => {
-  const { plan, checks, mutations, e2e, e2e_pr } = flow.jobs;
+test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分変異＋対象時 WebKit・main は全件を実行する", () => {
+  const { plan, checks, mutations, e2e, e2e_pr, e2e_ios } = flow.jobs;
   assert.equal(plan.if, runChecks);
   assert.equal(plan.steps[0].with["fetch-depth"], 0);
   assert.equal(plan.steps[0].with["persist-credentials"], false);
@@ -48,12 +48,17 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
   assert.equal(plan.outputs.scope, "${{ steps.scope.outputs.scope }}");
   assert.equal(plan.outputs.specs, "${{ steps.scope.outputs.specs }}");
   assert.equal(plan.outputs.worker, "${{ steps.scope.outputs.worker }}");
+  assert.equal(plan.outputs.ios_webkit, "${{ steps.scope.outputs.ios_webkit }}");
   assert.equal(plan.outputs.app_mutations, "${{ steps.scope.outputs.app_mutations }}");
   assert.equal(plan.outputs.mcp_mutations, "${{ steps.scope.outputs.mcp_mutations }}");
   assert.equal(plan.outputs.infra_mutations, "${{ steps.scope.outputs.infra_mutations }}");
   assert.doesNotMatch(JSON.stringify(plan), /secrets\./);
   assert.equal(checks.if, "needs.plan.outputs.scope != 'docs'");
   assert.equal(e2e_pr.if, "needs.plan.outputs.scope == 'pr-specs'");
+  assert.equal(
+    e2e_ios.if.trim().replace(/\s+/g, " "),
+    "needs.plan.outputs.scope == 'full' || (needs.plan.outputs.scope != 'docs' && needs.plan.outputs.ios_webkit == 'true')",
+  );
   assert.equal(
     mutations.if.trim().replace(/\s+/g, " "),
     "needs.plan.outputs.scope == 'full' || (needs.plan.outputs.scope != 'docs' && (needs.plan.outputs.app_mutations != '' || needs.plan.outputs.mcp_mutations == 'true' || needs.plan.outputs.infra_mutations == 'true'))",
@@ -86,7 +91,7 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
     "fail-fast": false,
     matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
   });
-  for (const browserJob of [e2e, e2e_pr]) {
+  for (const browserJob of [e2e, e2e_pr, e2e_ios]) {
     const cache = browserJob.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/cache@"));
     assert.ok(cache);
     assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
@@ -95,10 +100,12 @@ test("plan の後に対象の検証を並列で開始し、PR は簡易＋差分
   assert.equal(e2e.steps.at(-4).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
   assert.equal(e2e_pr.steps.at(-3).env.CHANGED_SPECS, "${{ needs.plan.outputs.specs }}");
   assert.match(e2e_pr.steps.at(-3).run, /bun run test:e2e "\$\{specs\[@\]\}"/);
+  assert.equal(e2e_ios.steps.at(-4).run, "node_modules/.bin/playwright install --with-deps webkit");
+  assert.equal(e2e_ios.steps.at(-3).run, "bun run test:e2e:ios");
 });
 
 test("対応表は全件実行の分割から生成し、比較元と一致した main の成功済み push だけから取得する", () => {
-  const { plan, e2e, e2e_pr, test_impact: impact } = flow.jobs;
+  const { plan, e2e, e2e_pr, e2e_ios, test_impact: impact } = flow.jobs;
   assert.deepEqual(plan.permissions, { contents: "read", actions: "read" });
   const [lookup, download, scope] = plan.steps.slice(-3);
   assert.match(lookup.if, /github\.base_ref == 'main'/);
@@ -113,6 +120,7 @@ test("対応表は全件実行の分割から生成し、比較元と一致し�
   assert.match(scope.env.IMPACT_FILE, /steps\.impact\.outcome == 'success'/);
   assert.equal(e2e.steps.at(-4).env.TAKA_IMPACT_OUTPUT, e2e.steps.at(-3).with.path);
   assert.doesNotMatch(JSON.stringify(e2e_pr), /TAKA_IMPACT_OUTPUT/);
+  assert.doesNotMatch(JSON.stringify(e2e_ios), /TAKA_IMPACT_OUTPUT/);
   assert.equal(impact.needs, "e2e");
   assert.equal(impact.steps.at(-3).with.pattern, "impact-shard-*");
   assert.match(impact.steps.at(-2).run, /build-test-impact\.ts/);
@@ -121,7 +129,7 @@ test("対応表は全件実行の分割から生成し、比較元と一致し�
   assert.doesNotMatch(JSON.stringify(impact), /secrets\./);
 });
 
-test("必須の verify は PR の簡易計画・差分変異だけを認め、main・失敗・中断を見逃さない", () => {
+test("必須の verify は PR の簡易計画・差分変異・WebKit 実行だけを認め、main・失敗・中断を見逃さない", () => {
   const { verify } = flow.jobs;
   assert.deepEqual(verify.needs, ["plan", ...suites, "test_impact"]);
   assert.equal(verify.if.trim().replace(/\s+/g, " "), `always() && ${runChecks}`);
@@ -133,6 +141,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     SCOPE: "${{ needs.plan.outputs.scope }}",
     SPECS: "${{ needs.plan.outputs.specs }}",
     WORKER: "${{ needs.plan.outputs.worker }}",
+    IOS_WEBKIT: "${{ needs.plan.outputs.ios_webkit }}",
     APP_MUTATIONS: "${{ needs.plan.outputs.app_mutations }}",
     MCP_MUTATIONS: "${{ needs.plan.outputs.mcp_mutations }}",
     INFRA_MUTATIONS: "${{ needs.plan.outputs.infra_mutations }}",
@@ -140,6 +149,7 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     MUTATIONS: "${{ needs.mutations.result }}",
     E2E: "${{ needs.e2e.result }}",
     E2E_PR: "${{ needs.e2e_pr.result }}",
+    E2E_IOS: "${{ needs.e2e_ios.result }}",
     TEST_IMPACT: "${{ needs.test_impact.result }}",
   });
   const base = {
@@ -148,8 +158,10 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
     MUTATIONS: "success",
     E2E: "success",
     E2E_PR: "skipped",
+    E2E_IOS: "success",
     SPECS: "",
     WORKER: "false",
+    IOS_WEBKIT: "false",
     APP_MUTATIONS: "",
     MCP_MUTATIONS: "false",
     INFRA_MUTATIONS: "false",
@@ -161,34 +173,40 @@ test("必須の verify は PR の簡易計画・差分変異だけを認め、ma
   for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...base, SCOPE }), 1);
   // pr-specs without non-empty SPECS must fail.
   assert.equal(
-    run({ ...base, SCOPE: "pr-specs", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "" }),
+    run({ ...base, SCOPE: "pr-specs", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", E2E_IOS: "skipped", SPECS: "" }),
     1,
   );
-  // docs with leaked worker or mutation flags must fail.
+  // docs with leaked worker, ios_webkit, or mutation flags must fail.
   assert.equal(
-    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", WORKER: "true" }),
+    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", WORKER: "true" }),
     1,
   );
   assert.equal(
-    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" }),
+    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", IOS_WEBKIT: "true" }),
+    1,
+  );
+  assert.equal(
+    run({ ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", INFRA_MUTATIONS: "true" }),
     1,
   );
   for (const expected of [
     { ...base, SCOPE: "full" },
-    { ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
-    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
-    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", WORKER: "true" },
-    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", APP_MUTATIONS: "billing" },
-    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", MCP_MUTATIONS: "true" },
-    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", INFRA_MUTATIONS: "true" },
-    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "tests/legal.spec.ts" },
-    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "success", SPECS: "tests/legal.spec.ts", APP_MUTATIONS: "hayate-live-parity" },
+    { ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "success", IOS_WEBKIT: "true" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", WORKER: "true" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", APP_MUTATIONS: "billing" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", MCP_MUTATIONS: "true" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "skipped", E2E_IOS: "skipped", INFRA_MUTATIONS: "true" },
+    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", E2E_IOS: "skipped", SPECS: "tests/legal.spec.ts" },
+    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", E2E_IOS: "success", IOS_WEBKIT: "true", SPECS: "tests/ios-safari.spec.ts" },
+    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "success", E2E: "skipped", E2E_PR: "success", E2E_IOS: "skipped", SPECS: "tests/legal.spec.ts", APP_MUTATIONS: "hayate-live-parity" },
   ]) {
     assert.equal(run(expected), 0, expected.SCOPE);
     for (const event of ["push", "workflow_dispatch"])
       assert.equal(run(expected, event), expected.SCOPE === "full" ? 0 : 1);
     const expectedResults = { ...expected, TEST_IMPACT: expected.SCOPE === "full" ? "success" : "skipped" };
-    for (const name of ["PLAN", "CHECKS", "MUTATIONS", "E2E", "E2E_PR", "TEST_IMPACT"] as const) {
+    for (const name of ["PLAN", "CHECKS", "MUTATIONS", "E2E", "E2E_PR", "E2E_IOS", "TEST_IMPACT"] as const) {
       for (const result of ["failure", "cancelled", "skipped", "success", ""]) {
         if (result !== expectedResults[name])
           assert.equal(run({ ...expected, [name]: result }), 1, `${expected.SCOPE} ${name}=${result}`);

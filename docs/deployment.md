@@ -170,10 +170,12 @@ bash infra/ci/test-age.sh
 | `checks` | PR では Lint、型、単体・結合テスト、`@api` E2E、ビルドに加え、サーバー/Worker/D1/配信設定に影響する変更時はローカル D1 移行と Worker ビルド・テストも実行。`main`・手動実行（`full`）では加えて配布物の暗号化テスト、dev・prd のローカル Pulumi プレビュー、配布ファイルの作成と保存を実行 |
 | `e2e_pr` | PR で変更された `app/tests/*.spec.ts` に加え、同名スペック・共通 UI/CLS・モバイルデッキ・課金・ハヤテ・公開サイト・管理画面の関連スペックを Playwright で並列実行 |
 | `mutations` | `full` 時はアプリ・MCP・インフラの全件を実行。PR 時は変更差分に紐づくアプリスイート（`--suite`）および `mcp` / `infra` の該当ミューテーションのみ並列実行 |
-| `e2e` | `full` 時のみ実行。Playwright がテストファイルを8組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
+| `e2e` | `full` 時のみ実行。Playwright Chromium がテストファイルを8組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
+| `e2e_ios` | `full` 時、および UI・PWA・iOS 関連ファイルを変更した PR で実行。Ubuntu 上の Playwright WebKit（iPhone 15 プロファイル）で `app/playwright.ios-suite.ts` の Mobile Safari E2E スイートを実行し、`verify` で結果を照合する |
 | `releasable` | `main` への push で `verify`（全件テスト）と `deploy`（`dev` 反映＋HTTPS 検査）が両方成功したときにだけ成功を記録する。`v*` タグルールセットの必須チェック |
 | `release_tag` | `v*` タグ（またはタグでの手動実行）で SemVer・`main` 履歴・`releasable`・最新性・検証済み成果物を照合する |
 
+- これとは別に、UI・iOS 関連の変更を含む PR・`main` push および手動実行向けに [iOS Simulator MobileSafari smoke](../.github/workflows/ios-simulator.yml)（`macos-15`・Xcode iOS Simulator + Apple `safaridriver`）を備え、実 MobileSafari の基本動作と自動ズーム抑止をスモーク検証する。
 - E2E は1組が失敗しても残りの組を最後まで実行する。例えば2組目はルートから `bun run test:e2e --shard=2/8` で再現できる。全件の実行は[ローカル検証](#ローカル検証)を参照。
 - ランナーの一時障害など、同じコミットで再試行するときは **Re-run failed jobs** を選ぶ。成功した組を再実行せず、失敗したジョブと後続の判定をやり直せる。
 - `verify` 自体は結果の集計だけを行う。所要時間は最初のジョブの開始から `verify` の完了までで比較する。
@@ -239,8 +241,11 @@ bun run lint && bun run typecheck && bun run test && bun run build
 # 対象スイートだけ素早く検証する場合（各定義は app/tests/mutations/<suite>.mjs に独立配置）
 # (cd app && node tests/planning-mutations.mjs --suite <suite1>,<suite2>)
 bun run --cwd mcp test:mutation && bun run --cwd infra test:mutation
-node_modules/.bin/playwright install chromium
+node_modules/.bin/playwright install chromium webkit
 bun run test:e2e
+bun run test:e2e:ios
+# macOS（Xcode + sudo /usr/bin/safaridriver --enable 済み）で実 MobileSafari スモークを実行する場合
+# bun run test:ios:simulator
 (cd app && ../node_modules/.bin/wrangler d1 migrations apply DB --local)
 bun run --cwd app build:worker && bun run --cwd app test:worker
 bash infra/test-preview.sh

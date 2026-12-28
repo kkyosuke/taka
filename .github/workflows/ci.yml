@@ -54,6 +54,7 @@ jobs:
       scope: ${{ steps.scope.outputs.scope }}
       specs: ${{ steps.scope.outputs.specs }}
       worker: ${{ steps.scope.outputs.worker }}
+      ios_webkit: ${{ steps.scope.outputs.ios_webkit }}
       app_mutations: ${{ steps.scope.outputs.app_mutations }}
       mcp_mutations: ${{ steps.scope.outputs.mcp_mutations }}
       infra_mutations: ${{ steps.scope.outputs.infra_mutations }}
@@ -303,6 +304,47 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  e2e_ios:
+    needs: plan
+    if: >-
+      needs.plan.outputs.scope == 'full' ||
+      (needs.plan.outputs.scope != 'docs' && needs.plan.outputs.ios_webkit == 'true')
+    concurrency:
+      group: taka-e2e-ios-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - name: Cache Playwright WebKit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-webkit-${{ hashFiles('bun.lock') }}
+      - run: node_modules/.bin/playwright install --with-deps webkit
+      - id: browser
+        env:
+          TAKA_E2E_CAPTURE: ${{ vars.TAKA_E2E_RECIPIENT != '' }}
+        run: bun run test:e2e:ios
+      - name: Prepare failure diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        env:
+          TAKA_E2E_RECIPIENT: ${{ vars.TAKA_E2E_RECIPIENT }}
+        run: bash infra/ci/e2e-failure.sh
+      - name: Save redacted report and encrypted diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-ios-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/taka-diagnostics/report.json
+            ${{ runner.temp }}/taka-diagnostics/details.tar.gz.age
+          if-no-files-found: error
+          retention-days: 3
+
   test_impact:
     needs: e2e
     runs-on: ubuntu-24.04
@@ -330,7 +372,7 @@ jobs:
 
   # Keep the required check visible even if a dependency failed or was skipped.
   verify:
-    needs: [plan, checks, mutations, e2e, e2e_pr, test_impact]
+    needs: [plan, checks, mutations, e2e, e2e_pr, e2e_ios, test_impact]
     outputs:
       artifact: ${{ needs.checks.outputs.artifact }}
     if: >-
@@ -346,6 +388,7 @@ jobs:
           SCOPE: ${{ needs.plan.outputs.scope }}
           SPECS: ${{ needs.plan.outputs.specs }}
           WORKER: ${{ needs.plan.outputs.worker }}
+          IOS_WEBKIT: ${{ needs.plan.outputs.ios_webkit }}
           APP_MUTATIONS: ${{ needs.plan.outputs.app_mutations }}
           MCP_MUTATIONS: ${{ needs.plan.outputs.mcp_mutations }}
           INFRA_MUTATIONS: ${{ needs.plan.outputs.infra_mutations }}
@@ -353,9 +396,10 @@ jobs:
           MUTATIONS: ${{ needs.mutations.result }}
           E2E: ${{ needs.e2e.result }}
           E2E_PR: ${{ needs.e2e_pr.result }}
+          E2E_IOS: ${{ needs.e2e_ios.result }}
           TEST_IMPACT: ${{ needs.test_impact.result }}
         run: |
-          echo "plan=$PLAN scope=$SCOPE worker=$WORKER checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR"
+          echo "plan=$PLAN scope=$SCOPE worker=$WORKER ios_webkit=$IOS_WEBKIT checks=$CHECKS mutations=$MUTATIONS e2e=$E2E e2e_pr=$E2E_PR e2e_ios=$E2E_IOS"
           [[ "$PLAN" == success ]]
           [[ "$GITHUB_EVENT_NAME" == pull_request || "$SCOPE" == full ]]
           if [[ "$SCOPE" == full ]]; then
@@ -367,14 +411,18 @@ jobs:
           if [[ "$SCOPE" == full || -n "$APP_MUTATIONS" || "$MCP_MUTATIONS" == true || "$INFRA_MUTATIONS" == true ]]; then
             expected_mutations=success
           fi
+          expected_ios=skipped
+          if [[ "$SCOPE" == full || "$IOS_WEBKIT" == true ]]; then
+            expected_ios=success
+          fi
           case "$SCOPE" in
-            full)     expected="success success success skipped" ;;
-            docs)     [[ "$WORKER" != true && -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped" ;;
-            pr-fast)  expected="success $expected_mutations skipped skipped" ;;
-            pr-specs) [[ -n "$SPECS" ]]; expected="success $expected_mutations skipped success" ;;
+            full)     expected="success success success skipped success" ;;
+            docs)     [[ "$WORKER" != true && "$IOS_WEBKIT" != true && -z "$APP_MUTATIONS" && "$MCP_MUTATIONS" != true && "$INFRA_MUTATIONS" != true ]]; expected="skipped skipped skipped skipped skipped" ;;
+            pr-fast)  expected="success $expected_mutations skipped skipped $expected_ios" ;;
+            pr-specs) [[ -n "$SPECS" ]]; expected="success $expected_mutations skipped success $expected_ios" ;;
             *) exit 1 ;;
           esac
-          [[ "$CHECKS $MUTATIONS $E2E $E2E_PR" == "$expected" ]]
+          [[ "$CHECKS $MUTATIONS $E2E $E2E_PR $E2E_IOS" == "$expected" ]]
 
   gateway_check:
     if: >-
@@ -610,7 +658,7 @@ jobs:
         env: *deploy-env
 
   release_failure:
-    needs: [plan, checks, mutations, e2e, e2e_pr, verify, release_head, deploy, releasable, release_tag, deploy_prd]
+    needs: [plan, checks, mutations, e2e, e2e_pr, e2e_ios, verify, release_head, deploy, releasable, release_tag, deploy_prd]
     if: >-
       failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       (github.ref == 'refs/heads/main' ||
