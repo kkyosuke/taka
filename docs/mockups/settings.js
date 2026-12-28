@@ -46,6 +46,7 @@ const preferences = (() => {
     schedule: "M21 10A9 9 0 0 0 4 8l-1 2m0-6v6h6M3 14a9 9 0 0 0 17 2l1-2m0 6v-6h-6M12 8v4l3 1",
     alert: "M12 9v4m0 4h.01M10.3 3.8L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z",
     megaphone: "M3 11v2a1 1 0 0 0 1 1h2l4 5V5L6 10H4a1 1 0 0 0-1 1Zm12-3.5a5 5 0 0 1 0 9M18 5a8.5 8.5 0 0 1 0 14",
+    mention: "M16 12a4 4 0 1 1-4-4 4 4 0 0 1 4 4Zm0 0v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-5.5 8.28",
   };
   const glyph = (name) => icon(paths[name]);
   const menuTile = (name, tone = name) =>
@@ -75,13 +76,14 @@ const preferences = (() => {
     ["completion", "タスクの完了", "AIが作業を終えたとき"],
     ["schedule_start", "定期タスクの開始", "AIが作業を始めたとき"],
     ["schedule_overdue", "定期タスクの未着手", "予定から1時間後も未着手"],
+    ["mention", "チームメモの @メンション", "共有タスクでメンションされたとき"],
     ["announcement", "運営からのお知らせ", "新機能やメンテナンス情報"],
   ];
   const channels = { push: "プッシュ", email: "メール" };
   const demoChoices = live ? null : {
     emailEnabled: true, pushEnabled: false,
-    push: { question: true, schedule_overdue: true },
-    email: { question: true, completion: true, announcement: true },
+    push: { question: true, schedule_overdue: true, mention: true },
+    email: { question: true, completion: true, mention: true, announcement: true },
   };
   let origin = "todo",
     demoName = "Kyosuke",
@@ -516,6 +518,7 @@ const preferences = (() => {
     completion: ["check", "check"],
     schedule_start: ["schedule", "schedule"],
     schedule_overdue: ["alert", "alert"],
+    mention: ["mention", "mention"],
     announcement: ["megaphone", "notifications"],
   };
   function channelTable(choices) {

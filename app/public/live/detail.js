@@ -73,11 +73,13 @@ function hayateSummary(task) {
   </section>`;
 }
 let detailRequest = 0;
+let activeDetailTab = { taskId: null, tab: "ai" };
 let restoreWorkToggleFor;
 const workToggle = '[data-work="pause"], [data-work="restart"]';
 document.querySelector("#w02").addEventListener("click", (event) => {
   if (event.target.closest(".w-return")) goBack();
   if (event.target.closest(".detail-question-jump")) {
+    if (dialog.querySelector("#detail-panel-ai")?.hidden) dialog.querySelector("#detail-tab-ai")?.click();
     const heading = dialog.querySelector("#detail-current-question");
     if (!heading) return;
     heading.focus({ preventScroll: true });
@@ -279,6 +281,26 @@ async function openTask(row, origin) {
       ${backButton}
       <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}${consultAction}
     </div>`;
+    const isSharedTask = Boolean(task.sharedProject || (project && project.memberCount > 0));
+    const selectedTab = isSharedTask && activeDetailTab.taskId === task.id && activeDetailTab.tab === "memos" ? "memos" : "ai";
+    const aiFeedHtml = `<div class="w-feed"><div class="w-heading"><h2>${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}報告履歴</h2><small>日本時間</small></div>
+      ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || ownerCompletionEntry || `<div class="w-empty">${empty}</div>`}
+      ${artifactButton(task)}
+      ${isSharedTask ? '<p class="memo-quote-status" data-memo-quote-status role="status" hidden></p>' : ""}
+      ${cancelled ? "" : ownerCompleteComposer || (task.latestKind === "question" && canReply ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : "")}
+      </div>`;
+    const activityMainHtml = isSharedTask
+      ? `<div class="detail-activity-tabs" role="tablist" aria-label="やり取りの表示切替">
+          <button type="button" role="tab" id="detail-tab-ai" aria-controls="detail-panel-ai" aria-selected="${selectedTab === "ai"}" data-detail-tab="ai">
+            ${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}<span>AI との履歴・返信</span>
+          </button>
+          <button type="button" role="tab" id="detail-tab-memos" aria-controls="detail-panel-memos" aria-selected="${selectedTab === "memos"}" data-detail-tab="memos">
+            ${icon("M7 11V7a5 5 0 0 1 10 0v4 M5 11h14v10H5z")}<span>チームメモ</span><span class="detail-tab-badge" data-memo-badge hidden></span>
+          </button>
+        </div>
+        <div id="detail-panel-ai" role="tabpanel" aria-labelledby="detail-tab-ai"${selectedTab === "memos" ? " hidden" : ""}>${aiFeedHtml}</div>
+        <section id="detail-panel-memos" class="detail-memos-panel" role="tabpanel" aria-labelledby="detail-tab-memos"${selectedTab === "memos" ? "" : " hidden"}>${teamMemosShell()}</section>`
+      : aiFeedHtml;
     dialog.innerHTML = `<div class="w-max w-inner">
       ${loadedBack}
       ${titleBar(escapeHtml(task.title))}
@@ -307,11 +329,7 @@ async function openTask(row, origin) {
         ${taskLinks(task)}
       </div>
       <div class="w-activity">
-      <div class="w-feed"><div class="w-heading"><h2>${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}報告履歴</h2><small>日本時間</small></div>
-      ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || ownerCompletionEntry || `<div class="w-empty">${empty}</div>`}
-      ${artifactButton(task)}
-      ${cancelled ? "" : ownerCompleteComposer || (task.latestKind === "question" && canReply ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : "")}
-      </div>
+      ${activityMainHtml}
       ${readOnly ? "" : workProposals(task)}
       ${readOnly ? "" : followupSection(task)}
       <div class="detail-action-card">
@@ -349,6 +367,7 @@ async function openTask(row, origin) {
     if (upload && !readOnly) dialog.querySelector(".task-attachments").replaceWith(upload);
     else bindAttachments(task, readOnly);
     bindDrafts(dialog);
+    if (isSharedTask) bindTaskMemos(task, row, { canReply, cancelled, roleLabels });
     for (const button of dialog.querySelectorAll("[data-revision-id]")) {
       const request = task.events.find(e => e.id === button.dataset.revisionId);
       button.onclick = () => revisionImages.view(task.id, request.revisionImage);
@@ -1237,4 +1256,382 @@ function revisionHistory(events) {
         `<button type="button" class="detail-utility-action revision-view" data-revision-id="${escapeHtml(request.id)}">書き込みを見る（${imageEditor.summary(request.revisionImage.marks)}）　${escapeHtml(request.revisionImage.name)}</button>` : ""}</p>
       <p><b>その後の報告</b>${escapeHtml(result?.body || "報告待ち")}</p></div></section>`).join("")}
     </details>`;
+}
+
+function teamMemosShell() {
+  return `<div class="memo-shell">
+    <div class="memo-isolation-banner" role="note">
+      ${icon("M7 11V7a5 5 0 0 1 10 0v4 M5 11h14v10H5z")}
+      <span>共有メンバー専用のメモ欄です（<strong>AI には共有・送信されません</strong>）</span>
+    </div>
+    <p class="memo-status" data-memo-status role="status">チームメモを読み込んでいます…</p>
+    <p class="memo-error" data-memo-error role="alert" hidden></p>
+    <ul class="memo-list" data-memo-list></ul>
+    <div class="memo-composer-wrap" data-memo-composer-wrap></div>
+  </div>`;
+}
+
+function memoInitials(name) {
+  const chars = Array.from(String(name || "?").trim());
+  return (chars.slice(0, 2).join("") || "?").toUpperCase();
+}
+
+function renderMemoBody(body, members) {
+  const text = String(body ?? "");
+  const tokens = ["全員", ...(members || []).map((m) => m.name).filter(Boolean)]
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .sort((a, b) => b.length - a.length);
+  const asciiIdent = /[0-9A-Za-z_-]/;
+  const emailLocal = /[0-9A-Za-z_.-]/;
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "@" && (i === 0 || !emailLocal.test(text[i - 1]))) {
+      let matched = "";
+      for (const token of tokens) {
+        const end = i + 1 + token.length;
+        if (text.slice(i + 1, end) !== token) continue;
+        if (end < text.length && asciiIdent.test(token[token.length - 1]) && asciiIdent.test(text[end])) continue;
+        matched = token;
+        break;
+      }
+      if (matched) {
+        out += `<mark class="memo-mention-token">@${escapeHtml(matched)}</mark>`;
+        i += 1 + matched.length;
+        continue;
+      }
+    }
+    const ch = text[i];
+    out += ch === "\n" ? "<br>" : escapeHtml(ch);
+    i++;
+  }
+  return out;
+}
+
+function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
+  const tablist = dialog.querySelector(".detail-activity-tabs");
+  const aiTab = dialog.querySelector("#detail-tab-ai");
+  const memosTab = dialog.querySelector("#detail-tab-memos");
+  const aiPanel = dialog.querySelector("#detail-panel-ai");
+  const memosPanel = dialog.querySelector("#detail-panel-memos");
+  const badge = dialog.querySelector("[data-memo-badge]");
+  const statusEl = dialog.querySelector("[data-memo-status]");
+  const errorEl = dialog.querySelector("[data-memo-error]");
+  const listEl = dialog.querySelector("[data-memo-list]");
+  const composerWrap = dialog.querySelector("[data-memo-composer-wrap]");
+  if (!tablist || !aiTab || !memosTab || !aiPanel || !memosPanel || !listEl || !composerWrap) return;
+
+  const canQuoteToAi = Boolean(canReply && task.latestKind === "question" && !cancelled);
+  const state = {
+    loaded: false,
+    canPost: false,
+    archived: false,
+    unreadCount: 0,
+    unreadMentionCount: 0,
+    members: [],
+    memos: [],
+  };
+
+  const syncBadge = () => {
+    if (!badge) return;
+    badge.removeAttribute("data-mention-unread");
+    badge.removeAttribute("data-muted");
+    if (state.unreadMentionCount > 0) {
+      badge.textContent = "@" + state.unreadMentionCount;
+      badge.dataset.mentionUnread = "true";
+      badge.hidden = false;
+    } else if (state.unreadCount > 0) {
+      badge.textContent = String(state.unreadCount);
+      badge.hidden = false;
+    } else if (state.memos.length > 0) {
+      badge.textContent = String(state.memos.length);
+      badge.dataset.muted = "true";
+      badge.hidden = false;
+    } else {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+  };
+
+  const markReadIfNeeded = () => {
+    if (!state.loaded || state.unreadCount <= 0) return;
+    state.unreadCount = 0;
+    state.unreadMentionCount = 0;
+    syncBadge();
+    void liveBoard.api(task.id + "/memos/read", "POST", {}).catch(() => {});
+  };
+
+  const switchTab = (next, moveFocus = false) => {
+    const isMemos = next === "memos";
+    activeDetailTab = { taskId: task.id, tab: isMemos ? "memos" : "ai" };
+    aiTab.setAttribute("aria-selected", String(!isMemos));
+    memosTab.setAttribute("aria-selected", String(isMemos));
+    aiPanel.hidden = isMemos;
+    memosPanel.hidden = !isMemos;
+    if (moveFocus) (isMemos ? memosTab : aiTab).focus();
+    if (isMemos) markReadIfNeeded();
+  };
+
+  tablist.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-detail-tab]");
+    if (!btn) return;
+    switchTab(btn.dataset.detailTab);
+  });
+  tablist.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const current = aiTab.getAttribute("aria-selected") === "true" ? "ai" : "memos";
+    if (event.key === "Home") switchTab("ai", true);
+    else if (event.key === "End") switchTab("memos", true);
+    else switchTab(current === "ai" ? "memos" : "ai", true);
+  });
+
+  const renderList = () => {
+    if (!state.memos.length) {
+      listEl.innerHTML = "";
+      if (statusEl) {
+        statusEl.textContent = "まだチームメモはありません。共有メンバー同士の相談や確認に使えます。";
+        statusEl.hidden = false;
+      }
+      return;
+    }
+    if (statusEl) statusEl.hidden = true;
+    listEl.innerHTML = state.memos.map((memo, index) => {
+      const roleText = memo.authorRole ? (roleLabels[memo.authorRole] || memo.authorRole) : "元メンバー";
+      return `<li class="memo-item" data-memo-id="${escapeHtml(memo.id)}"${memo.mentionsMe ? ' data-mentions-me="true"' : ""}${memo.isMine ? ' data-mine="true"' : ""}>
+        <div class="memo-item-head">
+          <span class="memo-avatar" aria-hidden="true">${escapeHtml(memoInitials(memo.authorName))}</span>
+          <strong class="memo-author">${escapeHtml(memo.authorName)}</strong>
+          <span class="memo-role-chip">${escapeHtml(roleText)}</span>
+          ${memo.mentionsMe ? '<span class="memo-mention-me-badge">@あなた宛て</span>' : ""}
+          <time class="memo-time">${formatTime(memo.createdAt)}</time>
+        </div>
+        <div class="memo-item-body">${renderMemoBody(memo.body, state.members)}</div>
+        ${canQuoteToAi ? `<div class="memo-item-actions">
+          <button type="button" class="memo-quote-btn" data-memo-quote="${index}">
+            ${icon("M9 14 4 9l5-5 M4 9h10a5 5 0 0 1 5 5v4")}<span>この内容を AI 返信の下書きに引用</span>
+          </button>
+        </div>` : ""}
+      </li>`;
+    }).join("");
+  };
+
+  listEl.addEventListener("click", (event) => {
+    const quoteBtn = event.target.closest("[data-memo-quote]");
+    if (!quoteBtn) return;
+    const memo = state.memos[Number(quoteBtn.dataset.memoQuote)];
+    if (!memo) return;
+    switchTab("ai");
+    const aiTextarea = aiPanel.querySelector("form.reply textarea");
+    if (!aiTextarea) return;
+    const quoted = memo.body.split("\n").map((line) => "> " + line).join("\n");
+    const snippet = `> ${memo.authorName} のメモ:\n${quoted}\n\n`;
+    const existing = aiTextarea.value;
+    aiTextarea.value = existing.trim() ? existing.replace(/\s+$/, "") + "\n\n" + snippet : snippet;
+    aiTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+    aiTextarea.focus({ preventScroll: false });
+    aiTextarea.setSelectionRange(aiTextarea.value.length, aiTextarea.value.length);
+    const quoteStatus = aiPanel.querySelector("[data-memo-quote-status]");
+    if (quoteStatus) {
+      quoteStatus.textContent = "メモの内容を AI 返信の下書きに引用しました（まだ送信されていません）。";
+      quoteStatus.hidden = false;
+    }
+  });
+
+  const mountComposer = () => {
+    if (!state.canPost) {
+      composerWrap.innerHTML = state.archived
+        ? '<p class="memo-readonly-note">アーカイブ済みのプロジェクトのため新しいメモは投稿できません。</p>'
+        : "";
+      return;
+    }
+    composerWrap.innerHTML = `<form class="memo-composer" data-memo-form>
+      <div class="memo-composer-input-wrap">
+        <div class="memo-mention-menu" role="listbox" aria-label="メンション候補" hidden></div>
+        <textarea class="memo-textarea" aria-label="チームメモを入力" placeholder="共有メンバーへメモを残す（@ でメンション）" rows="2" maxlength="2000" required></textarea>
+      </div>
+      <div class="memo-composer-actions">
+        <button type="button" class="memo-at-btn" data-memo-at-trigger aria-haspopup="listbox" aria-expanded="false">@ メンション</button>
+        <span class="memo-composer-hint">AI には送信されません</span>
+        <button type="submit" class="memo-submit-btn" disabled>メモを投稿</button>
+      </div>
+    </form>`;
+    const form = composerWrap.querySelector("[data-memo-form]");
+    const textarea = form.querySelector("textarea");
+    const menu = form.querySelector(".memo-mention-menu");
+    const atBtn = form.querySelector("[data-memo-at-trigger]");
+    const submitBtn = form.querySelector("[type=submit]");
+    const selectedIds = new Set();
+    let selectedAll = false;
+    let menuItems = [];
+    let activeIdx = 0;
+    let activeRange = null;
+
+    const allCandidates = () => [
+      { id: "__all__", name: "全員", role: "共有メンバー全員に通知", isAll: true },
+      ...state.members
+        .filter((m) => !m.isSelf)
+        .map((m) => ({ id: m.userId, name: m.name, role: roleLabels[m.role] || m.role, isAll: false })),
+    ];
+
+    const closeMenu = () => {
+      menu.hidden = true;
+      atBtn.setAttribute("aria-expanded", "false");
+      activeRange = null;
+      menuItems = [];
+      activeIdx = 0;
+    };
+
+    const renderMenu = (query, range) => {
+      const q = String(query || "").toLowerCase();
+      menuItems = allCandidates().filter((c) => !q || c.name.toLowerCase().includes(q));
+      if (!menuItems.length) {
+        closeMenu();
+        return;
+      }
+      activeRange = range;
+      if (activeIdx >= menuItems.length) activeIdx = 0;
+      menu.innerHTML = menuItems.map((item, idx) =>
+        `<button type="button" role="option" class="memo-mention-option" data-mention-idx="${idx}" aria-selected="${idx === activeIdx}">
+          <span class="memo-mention-opt-name">@${escapeHtml(item.name)}</span>
+          <span class="memo-mention-opt-role">${escapeHtml(item.role)}</span>
+        </button>`
+      ).join("");
+      menu.hidden = false;
+      atBtn.setAttribute("aria-expanded", "true");
+    };
+
+    const pickCandidate = (candidate) => {
+      if (!candidate) return;
+      const value = textarea.value;
+      const start = activeRange ? activeRange.start : (textarea.selectionStart ?? value.length);
+      const end = activeRange ? activeRange.end : (textarea.selectionEnd ?? value.length);
+      const insertion = "@" + candidate.name + " ";
+      const prefix = value.slice(0, start);
+      const needsSpace = !activeRange && prefix.length > 0 && !/\s$/.test(prefix);
+      const nextValue = prefix + (needsSpace ? " " : "") + insertion + value.slice(end);
+      const nextCaret = prefix.length + (needsSpace ? 1 : 0) + insertion.length;
+      textarea.value = nextValue;
+      if (candidate.isAll) selectedAll = true;
+      else selectedIds.add(candidate.id);
+      closeMenu();
+      textarea.focus();
+      textarea.setSelectionRange(nextCaret, nextCaret);
+      updateSubmit();
+    };
+
+    const updateSubmit = () => {
+      submitBtn.disabled = !textarea.value.trim();
+    };
+
+    const detectInlineMention = () => {
+      const pos = textarea.selectionStart ?? textarea.value.length;
+      const before = textarea.value.slice(0, pos);
+      const match = before.match(/(?:^|[^0-9A-Za-z_.-])@([^\s@]{0,40})$/);
+      if (!match) {
+        if (activeRange) closeMenu();
+        return;
+      }
+      const query = match[1];
+      const atStart = pos - query.length - 1;
+      activeIdx = 0;
+      renderMenu(query, { start: atStart, end: pos });
+    };
+
+    textarea.addEventListener("input", () => {
+      updateSubmit();
+      detectInlineMention();
+    });
+    textarea.addEventListener("keydown", (event) => {
+      if (menu.hidden) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        activeIdx = (activeIdx + 1) % menuItems.length;
+        renderMenu(activeRange ? textarea.value.slice(activeRange.start + 1, activeRange.end) : "", activeRange);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        activeIdx = (activeIdx - 1 + menuItems.length) % menuItems.length;
+        renderMenu(activeRange ? textarea.value.slice(activeRange.start + 1, activeRange.end) : "", activeRange);
+      } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        pickCandidate(menuItems[activeIdx]);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu();
+      }
+    });
+    atBtn.addEventListener("click", () => {
+      if (!menu.hidden && !activeRange) {
+        closeMenu();
+        return;
+      }
+      activeIdx = 0;
+      renderMenu("", null);
+    });
+    menu.addEventListener("click", (event) => {
+      const opt = event.target.closest("[data-mention-idx]");
+      if (!opt) return;
+      pickCandidate(menuItems[Number(opt.dataset.mentionIdx)]);
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const body = textarea.value.trim();
+      if (!body || form.inert) return;
+      form.inert = true;
+      if (errorEl) errorEl.hidden = true;
+      window.takaLoading?.setButtonBusy(submitBtn, true);
+      try {
+        const res = await liveBoard.api(task.id + "/memos", "POST", {
+          body,
+          mentionUserIds: [...selectedIds],
+          mentionAll: selectedAll,
+        });
+        if (!memosPanel.isConnected) return;
+        if (Array.isArray(res.members)) state.members = res.members;
+        if (res.memo) state.memos.push(res.memo);
+        textarea.value = "";
+        selectedIds.clear();
+        selectedAll = false;
+        closeMenu();
+        updateSubmit();
+        renderList();
+        syncBadge();
+      } catch (failure) {
+        if (errorEl) {
+          errorEl.textContent = failure.message || "チームメモを投稿できませんでした。";
+          errorEl.hidden = false;
+        }
+      } finally {
+        form.inert = false;
+        window.takaLoading?.setButtonBusy(submitBtn, false);
+        updateSubmit();
+      }
+    });
+  };
+
+  void (async () => {
+    try {
+      const data = await liveBoard.api(task.id + "/memos");
+      if (!memosPanel.isConnected || dialog.dataset.task !== task.id) return;
+      state.loaded = true;
+      state.canPost = Boolean(data.canPost);
+      state.archived = Boolean(data.archived);
+      state.unreadCount = Number(data.unreadCount || 0);
+      state.unreadMentionCount = Number(data.unreadMentionCount || 0);
+      state.members = Array.isArray(data.members) ? data.members : [];
+      state.memos = Array.isArray(data.memos) ? data.memos : [];
+      renderList();
+      mountComposer();
+      syncBadge();
+      if (!memosPanel.hidden) markReadIfNeeded();
+    } catch (failure) {
+      if (!memosPanel.isConnected || dialog.dataset.task !== task.id) return;
+      if (statusEl) statusEl.hidden = true;
+      if (errorEl) {
+        errorEl.textContent = failure.message || "チームメモを取得できませんでした。";
+        errorEl.hidden = false;
+      }
+    }
+  })();
 }

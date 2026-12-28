@@ -156,8 +156,8 @@ test("D1 の通知設定の移行で既存メール・登録端末を引き継�
   const initial = await channelPreferences(store, actor);
   assert.deepEqual(initial, {
     emailEnabled: true,
-    email: { question: true, completion: false, schedule_start: true, schedule_overdue: false, announcement: true },
-    push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false },
+    email: { question: true, completion: false, schedule_start: true, schedule_overdue: false, announcement: true, mention: true },
+    push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false, mention: true },
   });
   assert.equal(await binding.prepare("SELECT registered_at FROM push_subscription WHERE endpoint='device'").first("registered_at"), 123);
   await setChannelPreference(store, actor, { channel: "push", topic: "completion", enabled: true });

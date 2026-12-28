@@ -38,10 +38,10 @@ test("各種メニューに統一アイコンタイルとインラインアイ�
   await readable(page.locator("#account-controls .account-plan-link"));
   await capture(page, "menu-icons-account-pc-1280");
 
-  // 通知設定テーブル（チャンネル見出し + 5 トピックにアイコン）
+  // 通知設定テーブル（チャンネル見出し + 6 トピックにアイコン）
   await page.goto("/app#notifications");
   await expect(page.locator("#notices .channel-th-label svg")).toHaveCount(2);
-  await expect(page.locator("#notices .notice-topic-head .menu-icon-tile svg")).toHaveCount(5);
+  await expect(page.locator("#notices .notice-topic-head .menu-icon-tile svg")).toHaveCount(6);
   await expect(page.locator(".project-pref-row .menu-icon-tile svg")).toHaveCount(3);
   await capture(page, "menu-icons-notifications-pc-1280");
 
@@ -83,7 +83,7 @@ test("各種メニューに統一アイコンタイルとインラインアイ�
   await capture(page, "menu-icons-mcp-dark-390");
 
   await page.goto("/app?menu-dark-notif#notifications");
-  await expect(page.locator("#email-topics .topic-choice-label .menu-icon-tile svg")).toHaveCount(5);
+  await expect(page.locator("#email-topics .topic-choice-label .menu-icon-tile svg")).toHaveCount(6);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await capture(page, "menu-icons-notifications-dark-390");
 

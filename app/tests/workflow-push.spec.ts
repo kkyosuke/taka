@@ -21,9 +21,9 @@ async function expectMobileGroups(page: Page, push: boolean, email: boolean) {
   ] as const) {
     const topics = panel.locator(selector);
     await expect(topics).toBeVisible({ visible: expanded });
-    await expect(topics.getByRole("switch")).toHaveCount(expanded ? 5 : 0);
+    await expect(topics.getByRole("switch")).toHaveCount(expanded ? 6 : 0);
   }
-  await expect(panel.getByRole("switch")).toHaveCount(2 + (push ? 5 : 0) + (email ? 5 : 0));
+  await expect(panel.getByRole("switch")).toHaveCount(2 + (push ? 6 : 0) + (email ? 6 : 0));
 }
 
 async function expectSwitchSizes(page: Page) {
@@ -140,20 +140,20 @@ test("スマホはプッシュとメールを独立して開閉し、オフで�
   await page.setViewportSize({ width: 801, height: 960 });
   const matrix = page.locator("#channel-preferences .channel-table");
   await expect(matrix).toBeVisible();
-  await expect(matrix.getByRole("switch")).toHaveCount(10);
-  await expect(matrix.locator('[data-channel="email"]:disabled')).toHaveCount(5);
-  await expect(matrix.locator('[data-channel="push"]:enabled')).toHaveCount(5);
+  await expect(matrix.getByRole("switch")).toHaveCount(12);
+  await expect(matrix.locator('[data-channel="email"]:disabled')).toHaveCount(6);
+  await expect(matrix.locator('[data-channel="push"]:enabled')).toHaveCount(6);
   await expect(mail).not.toBeChecked();
   await mail.click();
   await expect(status).toContainText("オンにしました");
-  await expect(matrix.locator('[data-channel="email"]:enabled')).toHaveCount(5);
+  await expect(matrix.locator('[data-channel="email"]:enabled')).toHaveCount(6);
   await page.setViewportSize({ width: 800, height: 960 });
   await expectMobileGroups(page, true, true);
   expect(await read()).toEqual(initial);
   expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
 });
 
-test("5種類のプッシュとメールを別々に保存し、再読込・端末解除・別アカウントを区別する", async ({ page }) => {
+test("6種類のプッシュとメールを別々に保存し、再読込・端末解除・別アカウントを区別する", async ({ page }) => {
   await setup(page, "notify-channels");
   await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-channels");
@@ -173,6 +173,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
     ["タスクの完了", false, true],
     ["定期タスクの開始", false, false],
     ["定期タスクの未着手", true, false],
+    ["チームメモの @メンション", true, true],
     ["運営からのお知らせ", false, true],
   ] as const) {
     await expect(toggle(name + "のプッシュ通知")).toBeChecked({ checked: pushOn });
@@ -187,7 +188,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
   }, { times: 1 });
   await push.click();
   await page.setViewportSize({ width: 801, height: 960 });
-  await expect(panel.locator(".channel-table input:disabled")).toHaveCount(10);
+  await expect(panel.locator(".channel-table input:disabled")).toHaveCount(12);
   await page.setViewportSize({ width: 320, height: 568 });
   await expectMobileGroups(page, true, true);
   await expect(email).toBeDisabled();
@@ -199,7 +200,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
   await expect(push).not.toBeChecked();
   await expect(email).toBeChecked();
   await page.setViewportSize({ width: 801, height: 960 });
-  await expect(panel.locator(".channel-table").getByRole("switch")).toHaveCount(10);
+  await expect(panel.locator(".channel-table").getByRole("switch")).toHaveCount(12);
   await expect(status).toBeVisible();
   await push.press("Space");
   await expect(status).toContainText("オンにしました");
@@ -223,8 +224,8 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
   await expect(toggle("返信待ちのメール通知")).toBeChecked();
   expect(await (await page.request.get("/api/tasks/notifications/channels")).json()).toEqual({
     emailEnabled: true,
-    push: { question: false, completion: true, schedule_start: false, schedule_overdue: true, announcement: false },
-    email: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: true },
+    push: { question: false, completion: true, schedule_start: false, schedule_overdue: true, announcement: false, mention: true },
+    email: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: true, mention: true },
   });
   expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
 
@@ -232,7 +233,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
     await page.setViewportSize({ width, height: width < 400 ? 1240 : 1100 });
     if (width <= 800) await expectMobileGroups(page, true, true);
     else {
-      await expect(panel.locator(".channel-table").getByRole("switch")).toHaveCount(10);
+      await expect(panel.locator(".channel-table").getByRole("switch")).toHaveCount(12);
       await expect(device).toBeHidden();
       await expect(push).toBeChecked();
       await expect(email).not.toBeChecked();
@@ -421,7 +422,7 @@ test("Chrome Beta・Devで非対応とされた購読を、設定を開き直し
 async function expectUnavailable(page: Page) {
   await expect(page.locator(".device-push button:visible:enabled")).toHaveCount(0);
   await expect(page.locator("#push-topics")).toBeHidden();
-  await expect(page.locator("#email-group #email-topics").getByRole("switch")).toHaveCount(5);
+  await expect(page.locator("#email-group #email-topics").getByRole("switch")).toHaveCount(6);
 }
 
 test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {

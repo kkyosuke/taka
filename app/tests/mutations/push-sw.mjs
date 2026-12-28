@@ -8,5 +8,6 @@ export default {
     ["pushWorker", "news ? \"/#news\" : \"/app?launch=home\" + hash", "news ? \"/app#news\" : \"/app?launch=home\" + hash"],
     ["pushWorker", "taskLink(event.notification.data?.taskId)", "null"],
     ["pushWorker", "body: assignedToOwner === true", "body: false"],
+    ["pushWorker", "if (topic === \"mention\")", "if (false && topic === \"mention\")"],
   ],
 };

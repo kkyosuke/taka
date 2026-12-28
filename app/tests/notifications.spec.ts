@@ -85,7 +85,7 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   await page.getByRole("link", { name: "通知設定" }).click();
   const master = page.getByRole("switch", { name: "メール通知", exact: true });
   await expect(master).toBeChecked();
-  await expect(page.locator("#email-group #email-topics").getByRole("switch")).toHaveCount(5);
+  await expect(page.locator("#email-group #email-topics").getByRole("switch")).toHaveCount(6);
   const toggle = (name: string) =>
     page.getByRole("switch", { name: name + "のメール通知", exact: true });
   const completion = toggle("タスクの完了");

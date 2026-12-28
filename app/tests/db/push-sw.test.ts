@@ -126,6 +126,7 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
   for (const [topic, body, tag] of [
     ["completion", "タスクが完了しました。", "taka-completion-task-1"],
     ["schedule_start", "定期タスクが始まりました。", "taka-start-task-1"],
+    ["mention", "共有プロジェクトのチームメモでメンションされました。", "taka-mention-task-1"],
   ]) {
     notice = { topic, eventTaskId: "task-1" };
     await emit("push");
@@ -134,7 +135,7 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
     assert.deepEqual({ ...options.data }, { taskId: "task-1" });
     await emit("notificationclick", options.data);
   }
-  assert.deepEqual(opened, Array(3).fill("/app?launch=home#tasks/task-1"));
+  assert.deepEqual(opened, Array(4).fill("/app?launch=home#tasks/task-1"));
   notice = { topic: "announcement", eventTaskId: null };
   await emit("push");
   assert.equal(options.body, "運営からのお知らせが届いています。");
@@ -163,7 +164,7 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
   await emit("push");
   assert.match(options.body!, /Todoと定期タスク/);
   await emit("notificationclick", options.data);
-  assert.deepEqual(opened.slice(4), ["/app?launch=home#todo", "/app?launch=home#todo"]);
+  assert.deepEqual(opened.slice(5), ["/app?launch=home#todo", "/app?launch=home#todo"]);
 });
 
 test("Push 受信時の badgeCount でホーム画面アイコンの件数バッジを更新・解除し、欠落や例外で通知を妨げない", async () => {

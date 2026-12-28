@@ -12,8 +12,10 @@ import { bad, fields, forbidden, value, TaskError, type Input } from "../tasks/v
 import { claimSchedulePush, pendingSchedulePush, pushTtlSeconds } from "./schedule-push.ts";
 import { channelEnabled, projectChannelEnabled } from "./preferences.ts";
 import { eventPush } from "../db/schema/event-push.ts";
+import { mentionPushDelivery } from "../db/schema/memo.ts";
 import { claimEventPush, pendingEventPush } from "./event-push.ts";
 import { claimMemberPush, pendingMemberPush } from "./member-push.ts";
+import { claimMentionPush, pendingMentionPush } from "./mention-push.ts";
 
 export type PushFailureCode = "PUSH_ENDPOINT_UNSUPPORTED" | "PUSH_DEVICE_LIMIT" |
   "PUSH_DEVICE_IN_USE" | "PUSH_SAVE_UNAVAILABLE";
@@ -214,6 +216,7 @@ export async function deliverPush(
     deliverNotices(batch, schedulePush, pendingSchedulePush, claimSchedulePush),
     deliverNotices(batch, eventPush, pendingEventPush, claimEventPush),
     deliverNotices(batch, memberPushDelivery, pendingMemberPush, claimMemberPush),
+    deliverNotices(batch, mentionPushDelivery, pendingMentionPush, claimMentionPush),
   ]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
   return counts;
@@ -293,7 +296,7 @@ async function deliverQuestions({ db, now, credentials, jwtCache, origin, send, 
 
 async function deliverNotices<T extends { job: { endpoint: string; attempts: number }; userId: string }>(
   { db, now, credentials, jwtCache, origin, send, counts }: PushBatch,
-  queue: typeof schedulePush | typeof eventPush | typeof memberPushDelivery,
+  queue: typeof schedulePush | typeof eventPush | typeof memberPushDelivery | typeof mentionPushDelivery,
   pending: (db: TaskDatabase, now: number) => Promise<T[]>,
   claim: (db: TaskDatabase, notice: T, now: number, onSkip?: () => void) => Promise<SQL | undefined>,
 ) {
