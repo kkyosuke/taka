@@ -8,10 +8,10 @@ export default {
   cases: [
     ["billingConfig", "if (anyStripeVar || env.TAKA_STAGE === \"prd\") {", "if (anyStripeVar) {"],
     ["billingConfig", "if (anyStripeVar || env.TAKA_STAGE === \"prd\") {", "if (env.TAKA_STAGE === \"prd\") {"],
+    ["billingConfig", "config.legacyStandardMonthlyPriceIds.includes(priceId)", "false"],
     ["billingConfig", "config.legacyProMonthlyPriceIds.includes(priceId)", "false"],
-    ["billingConfig", "config.legacyPremiumMonthlyPriceIds.includes(priceId)", "false"],
     ["billingConfig", "config.legacyApexMonthlyPriceIds.includes(priceId)", "false"],
-    ["billingConfig", 'case "apex":\n      return config.apexMonthlyPriceId;', 'case "apex":\n      return config.premiumMonthlyPriceId;'],
+    ["billingConfig", 'case "apex":\n      return config.apexMonthlyPriceId;', 'case "apex":\n      return config.proMonthlyPriceId;'],
     ["billingConfig", "priceId === config.apexMonthlyPriceId ||", "false ||"],
     ["billingConfig", "config.legacyReleaseCouponIds.includes(couponId)", "false"],
     ["billingConfig", "if (status === \"incomplete\") return currentPlanId;", "if (false) return currentPlanId;"],

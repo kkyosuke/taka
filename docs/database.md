@@ -85,7 +85,7 @@ erDiagram
 | revision_image | reply_id が主キー。修正依頼と同じタスクにある共有中の提出画像の attachment_id だけを許可する。marks に画像サイズ、番号付き丸印（最大20個）とペンの軌跡（最大64本）を保存する。丸印か線を1つ以上必要とする。0049 で従来の丸印だけの行も引き継ぐ。画像または返信を削除したときは対応する行も消す |
 | attachment_cleanup | object_key ごとの保存予約と削除待ち。公開時に同じ SQL 文で予約を除き、削除時にはトリガーで回収対象に加える |
 | request_template | 名前はボード内で一意。作成方法と再利用する文章・分類・優先度を保存し、依頼 ID や期限を複製しない |
-| board_plan | ボードごとの選択プラン（`tier`: `free` / `pro` / `premium`。0054 の `plan_id` は互換維持のため `free` / `pro` を保持し、`tier` が NULL の既存行は `plan_id` を引き継ぐ）と更新日時。行がない既存・新規ボードは既定で `free` として扱う |
+| board_plan | ボードごとの選択プラン（0086 の正規列 `plan_code`: `free` / `standard` / `pro` / `apex`。互換維持のため 0054 の `plan_id`・0055 の `tier`・0073 の `plan_tier` を保持し、`plan_code` が NULL の既存行は `plan_tier` / `tier` / `plan_id` から正規化して引き継ぐ）と更新日時。行がない既存・新規ボードは既定で `free` として扱う |
 | board_ai_usage | `(board_id, month)` 主キーで日本時間の暦月（`YYYY-MM`）ごとの相棒 AI 利用回数を保持。上限判定と加算を同一 SQL で実行する |
 | board_billing | ボードごとの Stripe 顧客 ID・サブスクリプション ID・価格 ID・契約状態・期間終了日時・期間末解約予約・最終反映イベント時刻を保持。ID 類はクライアントへ返さない |
 | stripe_webhook_event | 処理済みの Stripe Webhook イベント ID（`event_id` 主キー）を記録し、重複配信の二重反映を防ぐ |

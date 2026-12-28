@@ -21,7 +21,7 @@
 #board-instructions .rules-scope-bar .rules-top { margin-bottom:6px; }
 #board-instructions textarea {
   display:block; width:100%; min-width:0; padding:12px 14px; border-radius:14px;
-  font:inherit; font-size:calc(16px * var(--taka-text-scale,1)); line-height:1.65; border:0;
+  font:inherit; font-size:max(16px, calc(16px * var(--taka-text-scale,1))); line-height:1.65; border:0;
   background:var(--field,#f2f6fc); color:inherit;
 }
 #board-instructions .taka-select :is(button[role=combobox],[role=listbox]) {

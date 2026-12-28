@@ -114,11 +114,11 @@ function formatCountLimit(limit: number | null, unit: string): string {
 }
 
 function PlanComparison({ plan, previous }: { plan: PlanDefinition; previous?: PlanDefinition }) {
-  const summary = {
+  const summary: Record<PlanId, string> = {
     free: plan.summary,
-    pro: "無料より相棒 AI の回数・音声時間・保存容量が増加",
-    premium: "Pro ＋ 指示の自動学習。定期タスク作成は無制限",
-    apex: "Premium ＋ 共有プロジェクト数が無制限。音声時間も増加",
+    standard: "無料より共有・定期・AI エージェントをフル解放（相棒 AI はお試し枠）",
+    pro: "Standard ＋ 相棒 AI・音声会話の拡張と指示の自動学習",
+    apex: "Pro ＋ 相棒 AI・音声会話・保存容量をさらに拡張",
   };
   const learning = supportsInstructionLearning(plan.id);
   function row(label: string, value: string, gain = false) {
@@ -982,8 +982,8 @@ export default function BoardPlanPanel({
         await submitSubscriptionAction("change_plan", targetId);
         return;
       }
-      // Any board without an active Stripe subscription (including pre-Stripe direct-mode Pro/Premium)
-      // may start Stripe Checkout for Pro or Premium.
+      // Any board without an active Stripe subscription (including pre-Stripe direct-mode paid plans)
+      // may start Stripe Checkout for Standard, Pro, or Apex.
       if (!isPaidPlanId(targetId)) return;
       await openBillingRedirect(
         "/api/billing/checkout",

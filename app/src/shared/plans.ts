@@ -1,10 +1,10 @@
 // Single source of truth for board plans and their limits across server, UI, and tests.
 // Keep this module free of ORM/SDK dependencies.
 
-export const planIds = ["free", "pro", "premium", "apex"] as const;
+export const planIds = ["free", "standard", "pro", "apex"] as const;
 export type PlanId = (typeof planIds)[number];
 
-export const paidPlanIds = ["pro", "premium", "apex"] as const;
+export const paidPlanIds = ["standard", "pro", "apex"] as const;
 export type PaidPlanId = (typeof paidPlanIds)[number];
 
 export type PlanLimits = Readonly<{
@@ -58,8 +58,8 @@ function monthlyPricing(regularMonthlyPriceYen: number, discount: PlanDiscount) 
 
 // Active subscriptions keep these prices, even when switching paid tiers.
 export const previousPlanPrices = Object.freeze({
-  pro: monthlyPricing(600, releaseHalfPriceDiscount),
-  premium: monthlyPricing(1000, releaseHalfPriceDiscount),
+  standard: monthlyPricing(600, releaseHalfPriceDiscount),
+  pro: monthlyPricing(1000, releaseHalfPriceDiscount),
   apex: monthlyPricing(2000, releaseHalfPriceDiscount),
 });
 
@@ -79,7 +79,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
   free: Object.freeze({
     id: "free",
     name: "無料",
-    summary: "個人利用や少数の AI 連携を試すための標準プラン",
+    summary: "個人利用や少数の AI 連携・相棒 AI を試すための標準プラン",
     regularMonthlyPriceYen: 0,
     monthlyPriceYen: 0,
     discount: null,
@@ -94,47 +94,47 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
       projectMembersLimit: 2,
     }),
   }),
+  standard: Object.freeze({
+    id: "standard",
+    name: "Standard",
+    summary: "共有・定期タスク・複数 AI 連携をフルに使い、相棒 AI はお試し枠で使うプラン",
+    ...monthlyPricing(500, releaseDiscount),
+    limits: Object.freeze({
+      attachmentStorageLimitBytes: 5 * GiB,
+      monthlyAiCallsLimit: 30,
+      monthlyLiveSecondsLimit: 180,
+      liveSessionMaxSeconds: 180,
+      monthlyScheduledTasksLimit: null,
+      activeAgentLimit: 25,
+      sharedProjectsLimit: null,
+      projectMembersLimit: 50,
+    }),
+  }),
   pro: Object.freeze({
     id: "pro",
     name: "Pro",
-    summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
-    ...monthlyPricing(600, releaseDiscount),
-    limits: Object.freeze({
-      attachmentStorageLimitBytes: 1 * GiB,
-      monthlyAiCallsLimit: 300,
-      monthlyLiveSecondsLimit: 900,
-      liveSessionMaxSeconds: 180,
-      monthlyScheduledTasksLimit: 30,
-      activeAgentLimit: 5,
-      sharedProjectsLimit: 5,
-      projectMembersLimit: 5,
-    }),
-  }),
-  premium: Object.freeze({
-    id: "premium",
-    name: "Premium",
-    summary: "多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン",
+    summary: "全機能に加えて相棒 AI・音声会話・指示の自動学習を日常的に活用するプラン",
     ...monthlyPricing(2000, releaseDiscount),
     limits: Object.freeze({
-      attachmentStorageLimitBytes: 5 * GiB,
-      monthlyAiCallsLimit: 1000,
-      monthlyLiveSecondsLimit: 2700,
+      attachmentStorageLimitBytes: 10 * GiB,
+      monthlyAiCallsLimit: 150,
+      monthlyLiveSecondsLimit: 900,
       liveSessionMaxSeconds: 300,
       monthlyScheduledTasksLimit: null,
-      activeAgentLimit: 10,
-      sharedProjectsLimit: 15,
-      projectMembersLimit: 15,
+      activeAgentLimit: 25,
+      sharedProjectsLimit: null,
+      projectMembersLimit: 50,
     }),
   }),
   apex: Object.freeze({
     id: "apex",
     name: "Apex",
-    summary: "大人数の共有プロジェクトや長時間の音声会話、多数の AI を本格運用する最上位プラン",
+    summary: "相棒 AI・長時間の音声会話・大容量保存を最大限に活用する最上位プラン",
     ...monthlyPricing(6000, releaseDiscount),
     limits: Object.freeze({
       attachmentStorageLimitBytes: 20 * GiB,
-      monthlyAiCallsLimit: 3000,
-      monthlyLiveSecondsLimit: 7200,
+      monthlyAiCallsLimit: 450,
+      monthlyLiveSecondsLimit: 2700,
       liveSessionMaxSeconds: 600,
       monthlyScheduledTasksLimit: null,
       activeAgentLimit: 25,
@@ -156,13 +156,13 @@ export const liveVoicePlanPolicy: Readonly<Record<PlanId, LiveVoicePlanPolicy>> 
     maxDurationSec: planCatalog.free.limits.liveSessionMaxSeconds!,
     monthlySecondsLimit: planCatalog.free.limits.monthlyLiveSecondsLimit,
   }),
+  standard: Object.freeze({
+    maxDurationSec: planCatalog.standard.limits.liveSessionMaxSeconds!,
+    monthlySecondsLimit: planCatalog.standard.limits.monthlyLiveSecondsLimit,
+  }),
   pro: Object.freeze({
     maxDurationSec: planCatalog.pro.limits.liveSessionMaxSeconds!,
     monthlySecondsLimit: planCatalog.pro.limits.monthlyLiveSecondsLimit,
-  }),
-  premium: Object.freeze({
-    maxDurationSec: planCatalog.premium.limits.liveSessionMaxSeconds!,
-    monthlySecondsLimit: planCatalog.premium.limits.monthlyLiveSecondsLimit,
   }),
   apex: Object.freeze({
     maxDurationSec: planCatalog.apex.limits.liveSessionMaxSeconds!,
@@ -234,14 +234,14 @@ export function nextUpgradePlanId(planId: PlanId): PlanId | null {
 }
 
 export function supportsInstructionLearning(planId: PlanId): boolean {
-  return planId === "premium" || planId === "apex";
+  return planId === "pro" || planId === "apex";
 }
 
 export function planVisualSpec(planId: PlanId): string {
   switch (planId) {
-    case "pro":
+    case "standard":
       return "星バッジ・オーロラ演出";
-    case "premium":
+    case "pro":
       return "王冠バッジ・豪華オーロラ演出";
     case "apex":
       return "頂点クレスト・プリズム最上位演出";

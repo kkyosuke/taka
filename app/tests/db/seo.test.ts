@@ -168,7 +168,7 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
   assert.match(html, /割引終了の30日前にメール/);
   assert.doesNotMatch(html, /契約を続ける限り割引が続きます/);
   assert.ok(html.includes(releaseDiscount.shortLabel));
-  for (const id of ["free", "pro", "premium", "apex"] as const) {
+  for (const id of ["free", "standard", "pro", "apex"] as const) {
     const plan = planCatalog[id];
     const cardMatch = html.match(
       new RegExp(`<article[^>]*data-plan-card="${id}"[\\s\\S]*?<\\/article>`),
@@ -250,7 +250,7 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
     );
   }
   assert.ok(
-    html.includes("1 回あたり無料・Pro 最大 3 分／Premium 最大 5 分／Apex 最大 10 分"),
+    html.includes("1 回あたり無料・Standard 最大 3 分／Pro 最大 5 分／Apex 最大 10 分"),
     "Missing live voice per-session duration note",
   );
   assert.ok(

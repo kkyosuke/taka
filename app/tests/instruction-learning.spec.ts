@@ -11,7 +11,7 @@ import { setDarkMode } from "./contrast";
 test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.238" } });
 
 for (const width of [390, 1280]) {
-  test("Premium の修正依頼自動学習設定と、お知らせ限定の方針承認（AI同期反映）・却下・取消フローを検証する " + width, async ({ page }) => {
+  test("Pro の修正依頼自動学習設定と、お知らせ限定の方針承認（AI同期反映）・却下・取消フローを検証する " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await login(page, `learning-${width}@example.test`);
@@ -60,7 +60,7 @@ for (const width of [390, 1280]) {
       data: { boardId, mode: "invalid" },
     })).status()).toBe(400);
 
-    // 1) Free プランで「個人設定 → AIへの指示」を開き、Premium 限定案内を確認
+    // 1) Free プランで「個人設定 → AIへの指示」を開き、Pro・Apex 限定案内を確認
     await page.goto("/app?learning-free#instructions");
     const rules = page.locator("#board-instructions");
     const panel = rules.locator("[data-learning-panel]");
@@ -73,17 +73,17 @@ for (const width of [390, 1280]) {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await capture(page, "instruction-learning-free-" + width);
 
-    // 2) 各プランの自動学習の対応状況を確認して Premium へ変更
+    // 2) 各プランの自動学習の対応状況を確認して Pro へ変更
     await panel.locator("[data-learning-upsell] a").click();
     await expect(page).toHaveURL(/#plan$/);
     await page.getByRole("button", { name: "プランを選択" }).click();
     const planDialog = page.locator("dialog.plan-dialog[open]");
-    // Premium の値には比較元の読み上げ用テキストが付く。「非対応」とは区別する。
+    // Pro の値には比較元の読み上げ用テキストが付く。「非対応」とは区別する。
     const supported = /(?:^|\s)対応$/;
     for (const [plan, status] of Object.entries({
       free: /^対象外$/,
-      pro: /^対象外$/,
-      premium: supported,
+      standard: /^対象外$/,
+      pro: supported,
       apex: supported,
     })) {
       const option = planDialog.locator(`.plan-option:has(input[value="${plan}"])`);
@@ -92,12 +92,12 @@ for (const width of [390, 1280]) {
       });
       await expect(learning.getByText(status)).toBeVisible();
     }
-    await planDialog.locator('input[value="premium"]').check();
+    await planDialog.locator('input[value="pro"]').check();
     await planDialog.getByRole("button", { name: "プランを変更" }).click();
     await expect(planDialog).toHaveCount(0);
 
     // 3) AIへの指示画面に戻って 都度確認 → 自動反映 を切り替え・永続化確認
-    await page.goto("/app?learning-premium#instructions");
+    await page.goto("/app?learning-pro#instructions");
     await expect(panel.locator("[data-learning-upsell]")).toBeHidden();
     await expect(panel.locator('input[value="confirm"]')).toBeEnabled();
     await panel.locator("label").filter({ hasText: "都度確認" }).click();
@@ -107,7 +107,7 @@ for (const width of [390, 1280]) {
     await page.reload();
     await expect(panel.locator('input[value="auto"]')).toBeChecked();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await capture(page, "instruction-learning-premium-" + width);
+    await capture(page, "instruction-learning-pro-" + width);
 
     // 4) 完了タスクを作成し、テスト用 DB に「都度確認（方針）2 件」と「自動反映 1 件」を登録
     const taskRes = await aiApi("", { title: "確認画面のレイアウト改善", projectId: project.id }, 201);
@@ -119,6 +119,7 @@ for (const width of [390, 1280]) {
     const autoProposalId = randomUUID();
     const now = Date.now();
     const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    sqlite.exec("PRAGMA busy_timeout = 15000;");
     try {
       sqlite.prepare(`
         INSERT INTO instruction_revision (board_id, version, project_id, agent_id, instructions, created_at, hook, source)

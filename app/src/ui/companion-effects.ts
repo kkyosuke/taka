@@ -95,7 +95,7 @@ function burstPieces(layer: HTMLElement, bubbles: boolean, plan: PlanId = "free"
   }
 
   const animations: Animation[] = [];
-  if (tier === "pro") {
+  if (tier === "standard") {
     for (const delay of [0, 140]) {
       animations.push(spawnRing(layer, "celebrate-ring", delay, 760, 3.2));
     }
@@ -158,7 +158,7 @@ function burstPieces(layer: HTMLElement, bubbles: boolean, plan: PlanId = "free"
     return animations;
   }
 
-  // Premium: triple aurora rings + aurora stars, feathers, and confetti/bubbles.
+  // Pro: triple aurora rings + aurora stars, feathers, and confetti/bubbles.
   for (const delay of [0, 150, 310]) {
     animations.push(spawnRing(layer, "celebrate-aurora-ring", delay, 900, 3.8));
   }
@@ -194,7 +194,7 @@ export const spin: Celebrate = (bird, burst, plan = "free") => {
     { transform: "translate(0,-28px) rotate(960deg) scale(1.12)", offset: .78, easing: "ease-out" },
     { transform: "translateY(3px) rotate(1080deg) scale(1.07,.92)", offset: .91, easing: "ease-out" },
     { transform: "translateY(0) rotate(1080deg) scale(1)" },
-  ] : tier === "premium" ? [
+  ] : tier === "pro" ? [
     { transform: "translateY(0) rotate(0deg) scale(1)", easing: "ease-in" },
     { transform: "translateY(6px) rotate(-10deg) scale(1.08,.9)", offset: .1, easing: "ease-out" },
     { transform: "translate(24px,-34px) rotate(180deg) scale(1.06)", offset: .32 },
@@ -202,7 +202,7 @@ export const spin: Celebrate = (bird, burst, plan = "free") => {
     { transform: "translate(0,-24px) rotate(540deg) scale(1.1)", offset: .76, easing: "ease-out" },
     { transform: "translateY(3px) rotate(720deg) scale(1.06,.93)", offset: .9, easing: "ease-out" },
     { transform: "translateY(0) rotate(720deg) scale(1)" },
-  ] : tier === "pro" ? [
+  ] : tier === "standard" ? [
     { transform: "translateY(0) rotate(0deg) scale(1)", easing: "ease-in" },
     { transform: "translateY(5px) rotate(-10deg) scale(1.06,.92)", offset: .13, easing: "ease-out" },
     { transform: "translateY(-28px) rotate(110deg) scale(1.05)", offset: .35 },
@@ -219,7 +219,7 @@ export const spin: Celebrate = (bird, burst, plan = "free") => {
     { transform: "translateY(2px) rotate(360deg) scale(1.05,.94)", offset: .87, easing: "ease-out" },
     { transform: "translateY(0) rotate(360deg) scale(1)" },
   ];
-  const duration = tier === "apex" ? 1340 : tier === "premium" ? 1120 : tier === "pro" ? 840 : 740;
+  const duration = tier === "apex" ? 1340 : tier === "pro" ? 1120 : tier === "standard" ? 840 : 740;
   return [
     bird.animate(frames, { id: "todo-celebrate", duration, endDelay: 800 }),
     ...burstPieces(burst, false, tier),
@@ -228,20 +228,20 @@ export const spin: Celebrate = (bird, burst, plan = "free") => {
 
 export const spreadWings: Celebrate = (bird, burst, plan = "free") => {
   const tier = resolvePlanId(plan);
-  const duration = tier === "apex" ? 1840 : tier === "premium" ? 1680 : tier === "pro" ? 1500 : 1440;
+  const duration = tier === "apex" ? 1840 : tier === "pro" ? 1680 : tier === "standard" ? 1500 : 1440;
   const bodyFrames = tier === "apex" ? [
     { transform: "none" },
     { transform: "translateY(-24px) rotate(-12deg) scale(1.09)" },
     { transform: "translateY(-34px) rotate(12deg) scale(1.13)" },
     { transform: "translateY(-22px) rotate(-8deg) scale(1.07)" },
     { transform: "none" },
-  ] : tier === "premium" ? [
+  ] : tier === "pro" ? [
     { transform: "none" },
     { transform: "translateY(-20px) rotate(-10deg) scale(1.06)" },
     { transform: "translateY(-28px) rotate(10deg) scale(1.1)" },
     { transform: "translateY(-18px) rotate(-7deg) scale(1.05)" },
     { transform: "none" },
-  ] : tier === "pro" ? [
+  ] : tier === "standard" ? [
     { transform: "none" },
     { transform: "translateY(-16px) rotate(-8deg) scale(1.04)" },
     { transform: "translateY(-21px) rotate(8deg) scale(1.06)" },
@@ -254,8 +254,8 @@ export const spreadWings: Celebrate = (bird, burst, plan = "free") => {
     { transform: "translateY(-9px) rotate(-4deg)" },
     { transform: "none" },
   ];
-  const wingPeak = tier === "apex" ? 34 : tier === "premium" ? 30 : tier === "pro" ? 27 : 24;
-  const wingScale = tier === "apex" ? 1.5 : tier === "premium" ? 1.44 : tier === "pro" ? 1.4 : 1.36;
+  const wingPeak = tier === "apex" ? 34 : tier === "pro" ? 30 : tier === "standard" ? 27 : 24;
+  const wingScale = tier === "apex" ? 1.5 : tier === "pro" ? 1.44 : tier === "standard" ? 1.4 : 1.36;
   return [
     bird.animate(bodyFrames, { id: "todo-celebrate", duration, endDelay: 300, easing: "ease-in-out" }),
     ...Array.from(bird.querySelectorAll(".hayate-flap, .hayate-wave"), wing => wing.animate([
@@ -286,7 +286,7 @@ export function reactTap(
   }
 
   const animations: Animation[] = [];
-  if (tier === "pro") {
+  if (tier === "standard") {
     animations.push(image.animate([
       { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
       { translate: "0 4px", rotate: "0deg", scale: "1.06 .92", offset: .16, easing: "ease-out" },
@@ -348,7 +348,7 @@ export function reactTap(
     return { animations, duration: 1080 };
   }
 
-  // Premium: 360° spin-hop + aurora shockwave ring + aurora/gold star sparkles.
+  // Pro: 360° spin-hop + aurora shockwave ring + aurora/gold star sparkles.
   // Keep rotate on a single 0deg -> 360deg span (0.14 -> 0.78) and omit translate at 0.78
   // so neither the rotation nor the vertical arc stalls at the apex (180deg).
   animations.push(image.animate([

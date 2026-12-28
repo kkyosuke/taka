@@ -1,3 +1,21 @@
+html:has(> body[data-authenticated]) {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:where(
+  html:has(> body[data-authenticated]),
+  body[data-authenticated],
+  body[data-authenticated] *
+) {
+  touch-action: pan-x pan-y;
+}
+:where(
+  body[data-authenticated] input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]),
+  body[data-authenticated] textarea,
+  body[data-authenticated] select
+) {
+  font-size: max(16px, 1em);
+}
 @media (max-width: 800px) {
   /* Suppress only the viewport's vertical edge effects; keep touch scrolling
      and horizontal gestures native. */
@@ -2283,7 +2301,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     transform: translate3d(0, 0, 0);
     backface-visibility: hidden;
     will-change: transform;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
   }
   /* Keep both slots in the grid before the board handlers attach. */
   body[data-authenticated] nav .mobile-board-nav[hidden] {
@@ -3000,9 +3018,9 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 .profile-plan-badge { display:none; }
 .profile-avatar-frame { position:relative; display:grid; place-items:center; flex:none; isolation:isolate; }
 
-/* Aurora plan badge ring for Pro, Premium, and Apex accounts.
+/* Aurora plan badge ring for Standard, Pro, and Apex accounts.
    Keeps #profile at exact 44x44 and leaves ::after free for the release dot. */
-body[data-authenticated]:is([data-plan="pro"], [data-plan="premium"], [data-plan="apex"]) {
+body[data-authenticated]:is([data-plan="standard"], [data-plan="pro"], [data-plan="apex"]) {
   & #profile,
   & #account-controls .account-avatar {
     position:relative;
@@ -3072,7 +3090,7 @@ body[data-authenticated]:is([data-plan="pro"], [data-plan="premium"], [data-plan
     background:#fff;
   }
 }
-body[data-authenticated][data-plan="pro"] {
+body[data-authenticated][data-plan="standard"] {
   & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     background:conic-gradient(from 0deg, #06b6d4, #38bdf8, #818cf8, #2dd4bf, #06b6d4);
     box-shadow:0 0 10px #38bdf859;
@@ -3087,7 +3105,7 @@ body[data-authenticated][data-plan="pro"] {
     clip-path:polygon(50% 4%, 64% 36%, 96% 50%, 64% 64%, 50% 96%, 36% 64%, 4% 50%, 36% 36%);
   }
 }
-body[data-authenticated][data-plan="premium"] {
+body[data-authenticated][data-plan="pro"] {
   & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     background:conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #f472b6, #fde047, #34d399);
     box-shadow:0 0 14px #a78bfa70, 0 0 6px #34d39966;
@@ -3118,10 +3136,10 @@ body[data-authenticated][data-plan="apex"] {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  body[data-authenticated][data-plan="pro"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+  body[data-authenticated][data-plan="standard"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     animation:profile-aurora-spin 12s linear infinite;
   }
-  body[data-authenticated][data-plan="premium"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+  body[data-authenticated][data-plan="pro"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
     animation:profile-aurora-spin 6.5s linear infinite;
   }
   body[data-authenticated][data-plan="apex"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
@@ -5859,7 +5877,7 @@ dialog.radio-briefing-dialog::backdrop {
   background: #ffffff;
   color: #14294c;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
 }
 .radio-briefing__draft-actions {
   display: flex;

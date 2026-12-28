@@ -144,8 +144,8 @@ test("PC 夜間時のカレンダー・ドロップダウン配色分離、取�
   await readable(page.locator("#schedule-calendar .sched-cal-event__title").first());
   await saveEvidence(page, "calendar-desktop-night-contrast-1280.png");
 
-  // Verify keyboard focus preservation across calendar date click re-render
-  const firstDay = page.locator("#schedule-calendar .sched-cal-week-day").first();
+  // Verify keyboard focus preservation across calendar date click re-render (pick a non-today cell so today stays unselected on Mondays)
+  const firstDay = page.locator('#schedule-calendar .sched-cal-week-day:not([data-today="true"])').first();
   const targetDate = await firstDay.getAttribute("data-date");
   await firstDay.focus();
   await firstDay.click();

@@ -131,6 +131,11 @@ try {
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price-all\b/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-30-off\b/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-intro-30-off-6-months\b/);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-intro-30-off-6-months-v4\b/);
+    assert.match(preview, /stripe:index:Product\s+taka-plan-standard\b/);
+    for (const id of ["standard", "pro", "apex"]) {
+      assert.match(preview, new RegExp(`stripe:index:Price\\s+taka-price-${id}-monthly-v4\\b`));
+    }
     for (const id of ["pro", "premium", "apex"]) {
       assert.match(preview, new RegExp(`stripe:index:Price\\s+taka-price-${id}-monthly-v3\\b`));
     }

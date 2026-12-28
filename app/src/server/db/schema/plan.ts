@@ -18,10 +18,11 @@ import { board } from "./board.ts";
 export { stripeSubscriptionStatuses, type StripeSubscriptionStatus };
 
 // Boards without a row default to the free plan.
-// `plan_id` preserves 0054's ('free', 'pro') CHECK and `tier` preserves 0055's
-// ('free', 'pro', 'premium') CHECK for additive zero-downtime rollout;
-// `plan_tier` (added in 0073) stores the canonical tier ('free' | 'pro' | 'premium' | 'apex')
-// and falls back to `tier` then `plan_id` when NULL.
+// `plan_id` preserves 0054's ('free', 'pro') CHECK, `tier` preserves 0055's
+// ('free', 'pro', 'premium') CHECK, and `plan_tier` preserves 0073's
+// ('free', 'pro', 'premium', 'apex') CHECK for additive zero-downtime rollout;
+// `plan_code` (added in 0086) stores the canonical tier ('free' | 'standard' | 'pro' | 'apex')
+// and falls back to normalized legacy `plan_tier` / `tier` / `plan_id` when NULL.
 export const boardPlan = sqliteTable(
   "board_plan",
   {
@@ -30,7 +31,8 @@ export const boardPlan = sqliteTable(
       .references(() => board.id),
     planId: text("plan_id", { enum: ["free", "pro"] }).notNull().default("free"),
     tier: text("tier", { enum: ["free", "pro", "premium"] }),
-    planTier: text("plan_tier", { enum: planIds }),
+    planTier: text("plan_tier", { enum: ["free", "pro", "premium", "apex"] }),
+    planCode: text("plan_code", { enum: planIds }),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
@@ -39,6 +41,10 @@ export const boardPlan = sqliteTable(
     check(
       "board_plan_canonical_tier",
       sql`${t.planTier} IS NULL OR ${t.planTier} IN ('free', 'pro', 'premium', 'apex')`,
+    ),
+    check(
+      "board_plan_code",
+      sql`${t.planCode} IS NULL OR ${t.planCode} IN ('free', 'standard', 'pro', 'apex')`,
     ),
   ],
 );

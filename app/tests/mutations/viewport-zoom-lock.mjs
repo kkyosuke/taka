@@ -2,6 +2,9 @@ export default {
   files: {
     "mockupIndex": "../docs/mockups/index.html",
     "viewportZoomLock": "public/live/viewport-zoom-lock.js",
+    "boardCss": "public/live/board.css",
+    "filtersCss": "../docs/mockups/filters.css",
+    "instructionsCss": "public/live/instructions.css",
   },
   cases: [
     ["viewportZoomLock", "if (opts.inCalendar || opts.inImageEditor) return false;", "if (opts.inImageEditor) return false;"],
@@ -9,6 +12,17 @@ export default {
     ["viewportZoomLock", "if (typeof opts.touchesLength === \"number\" && opts.touchesLength > 1) return true;", "if (typeof opts.touchesLength === \"number\" && opts.touchesLength >= 1) return true;"],
     ["viewportZoomLock", "if (typeof opts.scale === \"number\" && Number.isFinite(opts.scale) && opts.scale !== 1) return true;", "if (false) return true;"],
     ["viewportZoomLock", "if (opts.inImageEditor) return false;", "if (false) return false;"],
-    ["mockupIndex", "maximum-scale=1,user-scalable=no,", ""],
+    ["viewportZoomLock", "if (opts.inImageEditor || opts.inEditable) return false;", "if (opts.inImageEditor) return false;"],
+    ["viewportZoomLock", "if (opts.inImageEditor || opts.inEditable) return false;", "if (opts.inEditable) return false;"],
+    ["viewportZoomLock", "if (dt < 0 || dt > DOUBLE_TAP_WINDOW_MS) return false;", "if (dt < 0) return false;"],
+    ["viewportZoomLock", "if (Math.hypot(opts.x - prev.x, opts.y - prev.y) > DOUBLE_TAP_MAX_DISTANCE_PX) return false;", "if (false) return false;"],
+    ["viewportZoomLock", "if (isInteractiveEnabled(tapScope.interactive)) {\n        dispatchTapClick(tapScope.interactive, x, y);\n      }", "if (false) {\n        dispatchTapClick(tapScope.interactive, x, y);\n      }"],
+    ["viewportZoomLock", "          detail: 1,", "          detail: 0,"],
+    ["viewportZoomLock", "targetDoc.addEventListener(\"gestureend\", handleGestureEvent, { passive: false, capture: true });", ""],
+    ["viewportZoomLock", "targetDoc.addEventListener(\"gesturestart\", handleGestureEvent, { passive: false, capture: true });", "targetDoc.addEventListener(\"gesturestart\", handleGestureEvent, { passive: false, capture: false });"],
+    ["mockupIndex", "minimum-scale=1,maximum-scale=1,user-scalable=no,", ""],
+    ["boardCss", "touch-action: pan-x pan-y;", "touch-action: manipulation;"],
+    ["filtersCss", "  font-size: 16px;", "  font-size: 14px;"],
+    ["instructionsCss", "font-size:max(16px, calc(16px * var(--taka-text-scale,1)));", "font-size:calc(16px * var(--taka-text-scale,1));"],
   ],
 };
