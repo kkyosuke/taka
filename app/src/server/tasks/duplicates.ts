@@ -1,8 +1,15 @@
-import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  MAX_DUPLICATE_SUGGESTIONS,
+  MIN_DUPLICATE_QUERY_LENGTH,
+  normalizeDuplicateText,
+  rankDuplicateCandidates,
+} from "../../shared/duplicate-suggest.ts";
 import { canEditProjectTasks } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
-import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
+import { taskNumber } from "../db/schema/task-number.ts";
+import { projectAccessExistsSql, resolveProjectAccess, resolveTaskAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   bad,
@@ -163,4 +170,119 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
     throw error;
   }
   return duplicateGroup(db, effectiveActor, id, projectScope);
+}
+
+const MAX_DUPLICATE_SCAN_ROWS = 250;
+
+export async function suggestDuplicates(db: TaskDatabase, actor: Actor, input: Input) {
+  if (!actor.userId) forbidden();
+  fields(input, "title", "description", "projectId", "excludeTaskId", "onlyRepresentatives");
+  const rawTitle = input.title === undefined || input.title === null ? "" : input.title;
+  const rawDescription =
+    input.description === undefined || input.description === null ? "" : input.description;
+  if (typeof rawTitle !== "string" || rawTitle.length > 160) {
+    bad("タイトルを確認してください。");
+  }
+  if (typeof rawDescription !== "string" || rawDescription.length > 10000) {
+    bad("作業内容を確認してください。");
+  }
+  if (
+    "onlyRepresentatives" in input &&
+    typeof input.onlyRepresentatives !== "boolean"
+  ) {
+    bad();
+  }
+  const onlyRepresentatives = input.onlyRepresentatives === true;
+  const projectId =
+    input.projectId === undefined || input.projectId === null
+      ? null
+      : value(input.projectId, 128);
+  const excludeTaskId =
+    input.excludeTaskId === undefined || input.excludeTaskId === null
+      ? null
+      : value(input.excludeTaskId, 128);
+
+  let targetBoardId = actor.boardId;
+  let scopedProjectId: string | undefined;
+
+  if (excludeTaskId) {
+    const taskAccess = await resolveTaskAccess(db, actor, excludeTaskId);
+    if (!taskAccess) missing();
+    if (taskAccess.boardId !== actor.boardId) {
+      targetBoardId = taskAccess.boardId;
+      scopedProjectId = taskAccess.projectId!;
+    }
+  }
+
+  if (projectId) {
+    const projectAccess = await resolveProjectAccess(db, actor, projectId);
+    if (!projectAccess) missing();
+    if (excludeTaskId && targetBoardId !== projectAccess.boardId) {
+      forbidden();
+    }
+    if (scopedProjectId && scopedProjectId !== projectAccess.projectId) {
+      forbidden();
+    }
+    if (projectAccess.boardId !== actor.boardId) {
+      targetBoardId = projectAccess.boardId;
+      scopedProjectId = projectAccess.projectId;
+    }
+  }
+
+  const compact = normalizeDuplicateText(`${rawTitle} ${rawDescription}`).replace(/\s+/g, "");
+  if (compact.length < MIN_DUPLICATE_QUERY_LENGTH) {
+    return { suggestions: [] };
+  }
+
+  const rows = await db
+    .select({
+      id: task.id,
+      number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`.as("task_number"),
+      title: task.title,
+      description: task.description,
+      projectId: task.projectId,
+      duplicateOf: task.duplicateOf,
+      status: summary.status,
+      updatedAt: sql<number>`coalesce(${taskState.updatedAt}, ${task.createdAt})`.as("effective_updated_at"),
+    })
+    .from(task)
+    .innerJoin(taskState, eq(task.id, taskState.taskId))
+    .leftJoin(taskCandidate, eq(task.id, taskCandidate.taskId))
+    .where(
+      and(
+        eq(task.boardId, targetBoardId),
+        scopedProjectId ? eq(task.projectId, scopedProjectId) : undefined,
+        excludeTaskId ? ne(task.id, excludeTaskId) : undefined,
+        onlyRepresentatives ? isNull(task.duplicateOf) : undefined,
+        visible,
+      ),
+    )
+    .orderBy(desc(task.createdAt), asc(task.id))
+    .limit(MAX_DUPLICATE_SCAN_ROWS);
+
+  const ranked = rankDuplicateCandidates(
+    {
+      title: rawTitle,
+      description: rawDescription,
+      projectId: scopedProjectId ?? projectId,
+    },
+    rows,
+    {
+      excludeId: excludeTaskId,
+      onlyRepresentatives,
+      limit: MAX_DUPLICATE_SUGGESTIONS,
+    },
+  );
+
+  return {
+    suggestions: ranked.map(({ candidate, score, reason }) => ({
+      id: candidate.id,
+      number: candidate.number ?? null,
+      title: candidate.title,
+      status: candidate.status,
+      projectId: candidate.projectId ?? null,
+      score,
+      reason,
+    })),
+  };
 }

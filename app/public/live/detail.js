@@ -336,7 +336,7 @@ async function openTask(row, origin) {
         <h2 class="detail-action-heading">${readOnly ? "添付ファイル" : "このタスクでできること"}</h2>
         ${readOnly ? "" : workControls(task)}
         ${readOnly ? "" : taskControls(task)}
-        ${readOnly ? "" : duplicateSection(task.duplicateGroup)}
+        ${readOnly ? "" : duplicateSection(task.duplicateGroup, task)}
         ${attachmentSection(readOnly)}
       </div>
       </div></div>
@@ -412,7 +412,41 @@ function detailUtilityHeader(id, title, glyph, count, action, short, mobileGlyph
   </div>`;
 }
 
-function duplicateSection(group) {
+function suggestedDuplicatesFor(task) {
+  const api = window.takaDuplicateSuggest;
+  if (!task || !api || !Array.isArray(rows)) return [];
+  const candidates = [];
+  for (const r of rows) {
+    const raw = r.raw;
+    if (!raw || r.id === task.id || raw.duplicateOf || raw.isDuplicateChild) continue;
+    if (task.sharedProject ? raw.projectId !== task.projectId : raw.sharedProject) continue;
+    candidates.push({
+      id: r.id,
+      number: raw.number ?? r.number ?? null,
+      title: raw.title,
+      description: raw.description ?? null,
+      status: raw.status,
+      projectId: raw.projectId ?? null,
+      duplicateOf: raw.duplicateOf ?? (raw.isDuplicateChild ? "__child__" : null),
+      updatedAt: raw.updatedAt ?? raw.createdAt ?? null,
+    });
+  }
+  return api.rankCandidates(
+    {
+      title: task.title,
+      description: task.description ?? "",
+      projectId: task.projectId ?? null,
+    },
+    candidates,
+    {
+      excludeId: task.id,
+      onlyRepresentatives: true,
+      limit: api.MAX_SUGGESTIONS,
+    },
+  );
+}
+
+function duplicateSection(group, task) {
   if (!group) return "";
   const relatedLink = (t, representative = false) =>
     `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span><small>${representative ? "代表タスク · " : ""}${statusLabels[t.status]}</small></a>`;
@@ -421,6 +455,27 @@ function duplicateSection(group) {
   const selectLabel = group.representativeId ? "変更" : "まとめる";
   const action = !group.members.length
     ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}"><span class="detail-action-full">${selectLabel}</span><span class="detail-utility-affordance">${icon(detailUtilityIcons.chevron)}</span></button>` : "";
+  const suggestions = !group.representativeId && !group.members.length && task?.canEditTasks !== false
+    ? suggestedDuplicatesFor(task)
+    : [];
+  const suggestionsHtml = suggestions.length
+    ? `<div class="dup-suggest-inline" aria-label="似ているタスクの候補">
+        <p class="dup-suggest-inline-head">似ているタスクの候補</p>
+        <ul class="dup-suggest-inline-list">
+          ${suggestions.map(({ candidate, reason }) => {
+            const code = candidate.number ? "#" + candidate.number : "";
+            const statusText = statusLabels[candidate.status] || candidate.status;
+            return `<li class="dup-suggest-inline-item">
+              <a class="dup-suggest-inline-link" href="${link(candidate, currentPage)}">
+                <span class="dup-suggest-inline-title">${code ? `<span class="dup-suggest-code">${escapeHtml(code)}</span> ` : ""}${escapeHtml(candidate.title)}</span>
+                <small class="dup-suggest-inline-meta">${escapeHtml(statusText)} · ${escapeHtml(reason)}</small>
+              </a>
+              <button type="button" class="dup-suggest-quick-btn taka-busy-btn" data-duplicate-quick-link="${escapeHtml(candidate.id)}" aria-label="${escapeHtml(candidate.title)}を代表にまとめる">代表にまとめる</button>
+            </li>`;
+          }).join("")}
+        </ul>
+      </div>`
+    : "";
   return `<section class="task-duplicates detail-utility" aria-labelledby="duplicate-heading">
     ${detailUtilityHeader("duplicate-heading", "同じ作業のまとめ", "group", count + "件", action, "まとめ")}
     ${group.representative ? `<ul class="detail-utility-list"><li>${relatedLink(group.representative, true)} <button class="detail-utility-quiet" type="button" data-duplicate-detach aria-label="まとめを解除">解除</button></li></ul>` :
@@ -429,6 +484,7 @@ function duplicateSection(group) {
       `<li>${relatedLink(member)} <button class="detail-utility-quiet" type="button" data-duplicate-detach="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.title)}のまとめを解除">解除</button></li>`
     ).join("")}</ul>` : ""}
     ${count === 0 ? '<p class="detail-utility-muted duplicate-empty">まとまっているタスクはありません。</p>' : ""}
+    ${suggestionsHtml}
     <p role="alert" hidden></p>
   </section>`;
 }
@@ -442,6 +498,7 @@ function bindDuplicateActions(task, row, origin) {
     await liveBoard.api(id + "/duplicates", "PATCH", { representativeId, version });
   };
   const reload = () => {
+    void liveBoard.sync?.(true);
     const isOpen = typeof detailIsOpen === "function" ? detailIsOpen() : dialog.open;
     if (!isOpen || dialog.dataset.task !== row.id) return;
     void openTask(row, origin);
@@ -449,11 +506,28 @@ function bindDuplicateActions(task, row, origin) {
   section.addEventListener("click", async (event) => {
     const select = event.target.closest("[data-duplicate-select]");
     const detach = event.target.closest("[data-duplicate-detach]");
+    const quickLink = event.target.closest("[data-duplicate-quick-link]");
     if (select) {
       openDuplicatePicker(task, async (id) => {
         await save(row.id, id, group.version);
         reload();
       }, select);
+    } else if (quickLink && !quickLink.disabled) {
+      const targetId = quickLink.dataset.duplicateQuickLink;
+      if (!targetId) return;
+      const quickButtons = [...section.querySelectorAll("[data-duplicate-quick-link]")];
+      for (const btn of quickButtons) btn.disabled = true;
+      window.takaLoading?.setButtonBusy(quickLink, true);
+      alert.hidden = true;
+      try {
+        await save(row.id, targetId, group.version);
+        reload();
+      } catch (error) {
+        alert.textContent = error.message;
+        alert.hidden = false;
+        window.takaLoading?.setButtonBusy(quickLink, false);
+        for (const btn of quickButtons) btn.disabled = false;
+      }
     } else if (detach && !detach.disabled) {
       const member = group.members.find((m) => m.id === detach.dataset.duplicateDetach);
       detach.disabled = true;
@@ -491,15 +565,33 @@ function openDuplicatePicker(task, save, opener) {
       r.id !== task.id &&
       (task.sharedProject ? r.raw.projectId === task.projectId : !r.raw.sharedProject),
   );
+  const suggestedRank = new Map(
+    suggestedDuplicatesFor(task).map((entry, idx) => [entry.candidate.id, idx]),
+  );
   const selectCandidates = () => {
     const query = input.value.trim().toLocaleLowerCase();
     const prev = target.value;
     const exactNumber = isTaskNumberQuery(query);
-    target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
-      .filter((r) => exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query))
-      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${statusLabels[r.raw.status]}`, r.id)));
+    const matched = candidates.filter((r) =>
+      exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query),
+    );
+    if (!query && suggestedRank.size > 0) {
+      matched.sort((a, b) => {
+        const ra = suggestedRank.has(a.id) ? suggestedRank.get(a.id) : Number.MAX_SAFE_INTEGER;
+        const rb = suggestedRank.has(b.id) ? suggestedRank.get(b.id) : Number.MAX_SAFE_INTEGER;
+        return ra - rb;
+      });
+    }
+    target.replaceChildren(
+      new Option("代表タスクを選択", ""),
+      ...matched.map((r) => {
+        const prefix = suggestedRank.has(r.id) ? "★ 候補 · " : "";
+        return new Option(`${prefix}${r.raw.title} · ${taskCode(r)} · ${statusLabels[r.raw.status]}`, r.id);
+      }),
+    );
     if ([...target.options].some((o) => o.value === prev)) target.value = prev;
     submit.disabled = !target.value;
+    target.refreshChoice?.();
   };
   input.oninput = selectCandidates;
   target.onchange = () => { submit.disabled = !target.value; };
