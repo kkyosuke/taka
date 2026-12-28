@@ -753,7 +753,8 @@ function createHayateLiveController({
       }
       if (msg.type === "interrupted") {
         stopPlayback();
-        if (toolTurn) finishTurn();
+        // A barge-in can start a new transcript before turnComplete.
+        finishTurn();
         setState(muted ? "muted" : "listening");
         updateLiveView();
         return;

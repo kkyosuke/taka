@@ -214,8 +214,10 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     // Compact only completed turns. The client commits the summary once, on a
     // successful reply, and keeps the full transcript for display until close.
     let memory: Memory | undefined;
-    if (history.length > 1 && JSON.stringify(history).length > 24000) {
-      let keep = 1;
+    // A short correction or clarification often depends on the exchange
+    // immediately before it. Never compact either side of that pair.
+    if (history.length > 2 && JSON.stringify(history).length > 24000) {
+      let keep = 2;
       while (keep < history.length && JSON.stringify(history.slice(-keep - 1)).length < 9000) keep++;
       const consumed = history.length - keep;
       const prefix = { summary, history: history.slice(0, consumed) };

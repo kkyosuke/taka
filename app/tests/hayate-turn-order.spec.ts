@@ -157,3 +157,20 @@ test("先の画像は待機文に再添付せず、作成には別途確認が�
   await chat.getByRole("button",{name:"今回は作らない"}).click();
   expect(writes).toBe(0);
 });
+
+for (const key of ["boardId","currentUserId"] as const) {
+  test("返信待ちに "+key+" が変わると古い回答と後続の作成依頼を破棄", async ({page}) => {
+    const {chat,field,send,requests,release} = await delayedChat(page,key.toLowerCase());
+    try {
+      await field.fill("タスクを作成して");
+      await send.click();
+      await expect(chat.getByText("回答後に送信",{exact:true})).toBeVisible();
+      await page.evaluate(key => {
+        const board = (window as unknown as {takaBoard:Record<string,()=>string>}).takaBoard;
+        board[key] = () => "another-session";
+      },key);
+    } finally {release();}
+    await expect(chat).toHaveCount(0);
+    expect(requests).toEqual(["こんにちは"]);
+  });
+}

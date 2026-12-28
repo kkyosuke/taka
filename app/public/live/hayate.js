@@ -1127,6 +1127,16 @@ function hayateFollowUpReady(next, draft, keys, hasImages) {
     next.keys.length === keys.length && next.keys.every((key, i) => key === keys[i]);
 }
 
+// Keep the topic and the final recommendation within the existing wire
+// limits. Never split a UTF-16 surrogate pair or imply the excerpts are adjacent.
+function hayateExcerpt(text, limit) {
+  if (text.length <= limit) return text;
+  const gap = "\n（中略）\n";
+  const head = Math.floor((limit - gap.length) / 2);
+  return text.slice(0, head).replace(/[\uD800-\uDBFF]$/, "") + gap +
+    text.slice(head + gap.length - limit).replace(/^[\uDC00-\uDFFF]/, "");
+}
+
 function openHayate(orb = null, consultation = null, options = null) {
   if (document.querySelector(".hayate-ask[open]")) return;
   const companion = window.takaCompanion.current;
@@ -1228,6 +1238,10 @@ function openHayate(orb = null, consultation = null, options = null) {
   let flight = [];
   let returning = false;
   let board = liveBoard.boardId();
+  let user = liveBoard.currentUserId();
+  function sameSession() {
+    return (!board || board === liveBoard.boardId()) && (!user || user === liveBoard.currentUserId());
+  }
   // Keep the live conversation (including unsent files) in its original dialog.
   // The routed detail remains the sole owner of task actions and permissions.
   let returningToChat;
@@ -1553,6 +1567,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     board ??= data.boardId;
     dialog.dataset.boardId = board;
     showProjects(data);
+    user ??= data.currentUserId;
     feedback = hayateFeedback(dialog, board);
     quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
@@ -1811,7 +1826,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
-    if (board && data.boardId !== board) return close();
+    if (!sameSession()) return close();
     if (!quick) bindBoard(data);
     feedback.clear();
     answer.replaceChildren();
@@ -1836,16 +1851,20 @@ function openHayate(orb = null, consultation = null, options = null) {
     let preparing = true, completed = false;
     try {
       const images = await attachments.message(selected);
-      if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
+      if (ticket !== generation || !dialog.open) return;
+      if (!sameSession()) return close();
       preparing = false;
       const result = await liveBoard.api("ask", "POST", {
         ...(images.length ? { images } : {}),
         ...(sentContexts.length ? { contexts: sentContexts.map(hayateContextRef) } : {}),
         question: text, consent: true, workspace: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
-        ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
+        ...(history.length ? { history: history.map(t => ({
+          question: hayateExcerpt(t.question, 10000), answer: hayateExcerpt(t.answer, 5000),
+        })) } : {}),
       });
-      if (!dialog.open || liveBoard.boardId() !== board) return;
+      if (!dialog.open) return;
+      if (!sameSession()) return close();
       attachments.sent(selected, ticket === generation ? result.tool : undefined);
       if (ticket !== generation) return;
       const contextPrefix = sentContexts.length
@@ -1870,7 +1889,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       }
     } catch (error) {
       chat.discardPreview();
-      if (ticket === generation && dialog.open && liveBoard.boardId() === board) {
+      if (!sameSession()) return close();
+      if (ticket === generation && dialog.open) {
         deferred = field.value;
         field.value = draft;
         contexts.restore(sentContexts);
@@ -2029,9 +2049,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     companion,
     screen,
     async getBoard() {
-      const current = liveBoard.overview();
-      if (current) return current;
-      await liveBoard.initialRead();
+      if (!liveBoard.overview()) await liveBoard.initialRead();
+      if (!sameSession()) return close();
       return liveBoard.overview();
     },
     getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
@@ -2041,7 +2060,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       if (!dialog.open) return;
       const data = liveBoard.overview();
       if (!data) return;
-      if (board && data.boardId !== board) return close();
+      if (!sameSession()) return close();
       if (!quick) bindBoard(data);
       lockProjectForSession();
       const targets = voiceSelection();
@@ -2066,7 +2085,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         const prompt = chat.start(turn.question, false, [], targets);
         history.push(turn);
         group.finish = (question, spoken) => {
-          turn.question = question.slice(0, 10000);
+          turn.question = hayateExcerpt(question, 10000);
           const text = prompt.querySelector(".hayate-prompt-text") || prompt;
           setChatText(text, turn.question);
           if (!spoken || parts.some(part => part.answer === spoken)) return;
@@ -2089,7 +2108,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       if (!dialog.open) return;
       const data = liveBoard.overview();
       if (!data) return;
-      if (board && data.boardId !== board) return close();
+      if (!sameSession()) return close();
       if (!quick) bindBoard(data);
       lockProjectForSession();
       chat.start(spokenQ, false, [], []);
