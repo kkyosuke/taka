@@ -18,4 +18,11 @@ export const IOS_SAFARI_E2E_SPECS = [
   "tests/choice-icons.spec.ts",
   "tests/legal.spec.ts",
   "tests/detail-layout.spec.ts",
+  "tests/mobile-shared-sky.spec.ts",
+  "tests/todo-mobile-queue-controls.spec.ts",
+  "tests/pwa-startup.spec.ts",
+  "tests/release-notice.spec.ts",
+  "tests/radio-mode.spec.ts",
+  "tests/project-settings.spec.ts",
+  "tests/revision-image.spec.ts",
 ] as const;

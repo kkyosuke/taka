@@ -357,20 +357,36 @@ function createHayateLiveController({
     }
   }
 
+  function unlockOutputAudio() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!outputCtx) {
+      try {
+        outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
+      } catch {
+        try {
+          outputCtx = new AudioCtx();
+        } catch {
+          outputCtx = null;
+        }
+      }
+    }
+    if (outputCtx && outputCtx.state === "suspended") void outputCtx.resume?.();
+    return outputCtx;
+  }
+
   function playAudioChunk(base64) {
     const samples = decodePcm16ToFloat32(base64);
     if (!samples.length) return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
     try {
-      if (!outputCtx) outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
-      if (outputCtx.state === "suspended") void outputCtx.resume?.();
-      const buffer = outputCtx.createBuffer(1, samples.length, LIVE_OUTPUT_SAMPLE_RATE);
+      const ctx = unlockOutputAudio();
+      if (!ctx) return;
+      const buffer = ctx.createBuffer(1, samples.length, LIVE_OUTPUT_SAMPLE_RATE);
       buffer.copyToChannel(samples, 0);
-      const source = outputCtx.createBufferSource();
+      const source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(outputCtx.destination);
-      const now = outputCtx.currentTime;
+      source.connect(ctx.destination);
+      const now = ctx.currentTime;
       const startAt = Math.max(now + 0.01, nextPlayTime);
       nextPlayTime = startAt + buffer.duration;
       activeSources.add(source);
@@ -586,14 +602,7 @@ function createHayateLiveController({
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     try {
-      if (!outputCtx) {
-        try {
-          outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
-          if (outputCtx.state === "suspended") void outputCtx.resume?.();
-        } catch {
-          outputCtx = null;
-        }
-      }
+      unlockOutputAudio();
       inputCtx = new AudioCtx();
       if (inputCtx.state === "suspended") void inputCtx.resume?.();
       inputSource = inputCtx.createMediaStreamSource(stream);
@@ -638,6 +647,10 @@ function createHayateLiveController({
       stop({ silent: true });
       return;
     }
+
+    // Unlock Web Audio playback synchronously inside the tap gesture before any await,
+    // because iOS Safari drops transient user activation across network and permission awaits.
+    unlockOutputAudio();
 
     const boardData = await getBoard();
     if (myGen !== generation || !dialog.open || document.hidden) {

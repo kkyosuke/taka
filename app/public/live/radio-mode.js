@@ -398,13 +398,18 @@
       const rec = new Recognition();
       recognition = rec;
       rec.lang = "ja-JP";
+      const baseReplyText = pendingReplyText;
       dictateBtn.disabled = true;
       statusEl.textContent = "聞き取り中…話し終わるとプレビューに表示されます。";
       rec.onresult = (event) => {
         if (recognition !== rec || !dialog.open) return;
-        const text = event.results?.[event.resultIndex]?.[0]?.transcript || "";
-        if (!text) return;
-        pendingReplyText = (pendingReplyText ? pendingReplyText + " " : "") + text;
+        const spoken = (
+          typeof window !== "undefined" && typeof window.takaVoicePtt?.extractVoiceTranscript === "function"
+            ? window.takaVoicePtt.extractVoiceTranscript(event.results)
+            : event.results?.[event.resultIndex]?.[0]?.transcript || ""
+        ).trim();
+        if (!spoken) return;
+        pendingReplyText = baseReplyText ? baseReplyText + " " + spoken : spoken;
         draftInput.value = pendingReplyText;
         draftBox.hidden = false;
         statusEl.textContent = "内容を確認して「この内容で送信」を押してください。";

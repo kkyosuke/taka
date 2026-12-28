@@ -41,7 +41,10 @@ const revisionImages = (() => {
           decision.dispatchEvent(new Event("change", { bubbles:true }));
           render();
           parent?.close();
-          requestAnimationFrame(() => (change.isConnected ? change : decision).focus({ preventScroll:true }));
+          requestAnimationFrame(() => {
+            if (document.activeElement === field) return;
+            (change.isConnected ? change : decision).focus({ preventScroll:true });
+          });
         },
       });
     }
