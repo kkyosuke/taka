@@ -179,6 +179,8 @@ test("runSmokeAgainstDriver は W3C WebDriver セッション作成・ナビゲ�
   let asyncStep = 0;
   let failOnStep = -1;
 
+  let sessionAttempts = 0;
+  let failFirstSession = true;
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
@@ -193,6 +195,19 @@ test("runSmokeAgainstDriver は W3C WebDriver セッション作成・ナビゲ�
         return;
       }
       if (req.method === "POST" && req.url === "/session") {
+        sessionAttempts++;
+        if (failFirstSession && sessionAttempts === 1) {
+          res.statusCode = 500;
+          res.end(
+            JSON.stringify({
+              value: {
+                error: "session not created",
+                message: "The session timed out while waiting for its RWIApplication to appear.",
+              },
+            }),
+          );
+          return;
+        }
         res.end(JSON.stringify({ value: { sessionId: "sim-session-1" } }));
         return;
       }
@@ -241,17 +256,22 @@ test("runSmokeAgainstDriver は W3C WebDriver セッション作成・ナビゲ�
   const { port } = server.address() as AddressInfo;
   const endpoint = `http://127.0.0.1:${port}`;
 
-  const result = await runSmokeAgainstDriver({
-    driverEndpoint: endpoint,
-    baseURL: "http://localhost:3144",
-    device: { udid: "44444444-4444-4444-4444-444444444444", name: "iPhone 16" },
-    readOtp: async (email) => {
-      assert.equal(email, "ios-sim-smoke@example.test");
-      return "123456";
-    },
+  let result: SimulatorSmokeSnapshot | undefined;
+  await assert.doesNotReject(async () => {
+    result = await runSmokeAgainstDriver({
+      driverEndpoint: endpoint,
+      baseURL: "http://localhost:3144",
+      device: { udid: "44444444-4444-4444-4444-444444444444", name: "iPhone 16" },
+      sessionRetryDelayMs: 0,
+      readOtp: async (email) => {
+        assert.equal(email, "ios-sim-smoke@example.test");
+        return "123456";
+      },
+    });
   });
 
-  assert.equal(result.board.taskLatestKindAfterReply, "reply");
+  assert.equal(sessionAttempts, 2);
+  assert.equal(result?.board.taskLatestKindAfterReply, "reply");
   const sessionReq = requests.find((r) => r.method === "POST" && r.url === "/session");
   assert.deepEqual(sessionReq?.body, {
     capabilities: {
@@ -274,11 +294,13 @@ test("runSmokeAgainstDriver は W3C WebDriver セッション作成・ナビゲ�
   requests.length = 0;
   asyncStep = 0;
   failOnStep = 1;
+  failFirstSession = false;
   await assert.rejects(
     runSmokeAgainstDriver({
       driverEndpoint: endpoint,
       baseURL: "http://localhost:3144",
       device: { udid: "44444444-4444-4444-4444-444444444444", name: "iPhone 16" },
+      sessionRetryDelayMs: 0,
       readOtp: async () => "123456",
     }),
     /javascript error/,

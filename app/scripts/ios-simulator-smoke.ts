@@ -237,12 +237,27 @@ export function createWebDriverClient(endpoint: string, fetchImpl: typeof fetch 
       }
       throw new Error(`WebDriver did not become ready within ${timeoutMs}ms (${lastError})`);
     },
-    async newSession(capabilities: ReturnType<typeof buildSafariDriverCapabilities>): Promise<string> {
-      const value = await request<{ sessionId?: string }>("POST", "/session", capabilities);
-      if (!value?.sessionId) {
-        throw new Error("WebDriver POST /session did not return a sessionId.");
+    async newSession(
+      capabilities: ReturnType<typeof buildSafariDriverCapabilities>,
+      { attempts = 3, retryDelayMs = 3_000 }: { attempts?: number; retryDelayMs?: number } = {},
+    ): Promise<string> {
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+          const value = await request<{ sessionId?: string }>("POST", "/session", capabilities);
+          if (!value?.sessionId) {
+            throw new Error("WebDriver POST /session did not return a sessionId.");
+          }
+          return value.sessionId;
+        } catch (err) {
+          lastError = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          const transient = /session not created|timed out|RWIApplication/i.test(msg);
+          if (!transient || attempt === attempts) throw err;
+          if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
       }
-      return value.sessionId;
+      throw lastError;
     },
     async setTimeouts(sessionId: string, timeouts: { script?: number; pageLoad?: number; implicit?: number }) {
       await request("POST", `/session/${sessionId}/timeouts`, timeouts);
@@ -268,16 +283,21 @@ export async function runSmokeAgainstDriver({
   device,
   readOtp,
   fetchImpl = fetch,
+  sessionRetryDelayMs = 3_000,
 }: {
   driverEndpoint: string;
   baseURL: string;
   device: Pick<SimulatorDevice, "udid" | "name">;
   readOtp: (email: string) => Promise<string>;
   fetchImpl?: typeof fetch;
+  sessionRetryDelayMs?: number;
 }): Promise<SimulatorSmokeSnapshot> {
   const client = createWebDriverClient(driverEndpoint, fetchImpl);
   await client.waitReady();
-  const sessionId = await client.newSession(buildSafariDriverCapabilities(device));
+  const sessionId = await client.newSession(buildSafariDriverCapabilities(device), {
+    attempts: 3,
+    retryDelayMs: sessionRetryDelayMs,
+  });
 
   try {
     await client.setTimeouts(sessionId, { script: 60_000, pageLoad: 60_000, implicit: 0 });
@@ -628,6 +648,12 @@ async function main(): Promise<void> {
     execFileSync("xcrun", ["simctl", "boot", device.udid], { stdio: "inherit" });
   }
   execFileSync("xcrun", ["simctl", "bootstatus", device.udid, "-b"], { stdio: "inherit" });
+  // Pre-launch MobileSafari while db:migrate and next dev start so RWIApplication is ready for safaridriver.
+  try {
+    execFileSync("xcrun", ["simctl", "launch", device.udid, "com.apple.mobilesafari"], { stdio: "inherit" });
+  } catch {
+    /* safaridriver will launch MobileSafari on demand if pre-launch fails */
+  }
 
   const appPort = Number(process.env.TAKA_IOS_SIM_PORT) || 3144;
   const driverPort = Number(process.env.TAKA_SAFARIDRIVER_PORT) || 4444;

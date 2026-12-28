@@ -14,5 +14,6 @@ export default {
     ["smoke", "if (board.pushStatusLabel !== \"追加が必要\" || !board.pushStatusText.includes(\"ホーム画面に追加\")) {", "if (false) {"],
     ["smoke", "await client.deleteSession(sessionId);", ""],
     ["smoke", "document.querySelector('input[autocomplete=\"username\"], input[type=\"email\"]')", "document.querySelector('input[type=\"email\"]')"],
+    ["smoke", "const transient = /session not created|timed out|RWIApplication/i.test(msg);", "const transient = false;"],
   ],
 };
