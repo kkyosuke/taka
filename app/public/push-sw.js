@@ -43,6 +43,12 @@ function noticeOptions({ topic, taskId, eventTaskId, assignedToOwner, oneOff }) 
     return { body: "タスクが完了しました。", tag: "taka-completion-" + eventTaskId, data };
   if (topic === "schedule_start")
     return { body: "定期タスクが始まりました。", tag: "taka-start-" + eventTaskId, data };
+  if (topic === "mention")
+    return {
+      body: "共有プロジェクトのチームメモでメンションされました。",
+      tag: "taka-mention-" + eventTaskId,
+      data,
+    };
   return null;
 }
 

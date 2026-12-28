@@ -113,6 +113,7 @@ function migrationSteps() {
     ["0088_task_documents", read("0088_task_documents.sql")],
     ["0089_task_templates", read("0089_task_templates.sql")],
     ["0090_parallel_workflows", read("0090_parallel_workflows.sql")],
+    ["0091_team_memos", read("0091_team_memos.sql")],
   ];
   return cachedSteps;
 }

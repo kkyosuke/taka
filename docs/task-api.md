@@ -105,7 +105,10 @@ unset TAKA_API_KEY
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`（または `report`）。返信後の再開、または進行中の作業の完了。所有者の承認（`reviewDecision: "approve"`）直後は返信の最新 `version` でそのまま `/complete` を呼べる（再開と完了を一括記録）。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
 | POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
-| GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`emailEnabled` はメール通知全体の真偽値（既定は true）。`push` と `email` は全体のオン・オフにかかわらず、それぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`announcement` の真偽値を返す |
+| GET /:id/memos | 人（共有メンバー） | 共有プロジェクト内タスクの人専用チームメモ一覧、メンバー候補、未読件数を返す。AI／MCP からは 403 で取得不可 |
+| POST /:id/memos | 人（共有メンバー・閲覧者含む） | `body`（1〜2,000 字）と任意の `mentionUserIds` / `mentionAll` でチームメモを 201 で作成。`@全員`・`@メンバー名` で自分以外の共有メンバーへメール／プッシュ通知を予約する。AI 履歴へは送信されない |
+| POST /:id/memos/read | 人（共有メンバー） | 対象タスクのチームメモを現在時刻まで既読にする |
+| GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`emailEnabled` はメール通知全体の真偽値（既定は true）。`push` と `email` は全体のオン・オフにかかわらず、それぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`mention`、`announcement` の真偽値を返す |
 | PATCH /notifications/channels | 人 | 種類別には `{"channel":"push","topic":"completion","enabled":true}` の形式で 1 件を保存する。メール全体の切り替えだけは `topic` を省き、`{"channel":"email","enabled":false}` で種類別の選択を保ったまま停止する。保存した設定を同じ形式で返す。端末の[プッシュ通知の登録](web-push.md)は別に行う |
 | GET /notifications | 人 | 従来のメール設定 4 種類（`schedule_overdue` を除く）を種類ごとの真偽値で取得 |
 | PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で上記のメール設定 1 項目を保存。`/notifications/channels` の `email` と同じ設定を使う |

@@ -272,6 +272,7 @@ body[data-authenticated] .identity::after {
 .menu-icon-tile[data-menu-tone="question"] { --menu-icon: #205bda; }
 .menu-icon-tile[data-menu-tone="check"] { --menu-icon: #0f766e; }
 .menu-icon-tile[data-menu-tone="alert"] { --menu-icon: #c2410c; }
+.menu-icon-tile[data-menu-tone="mention"] { --menu-icon: #6d28d9; }
 .preferences-list a svg + svg,
 .s-line > svg:last-child {
   margin-left: auto;

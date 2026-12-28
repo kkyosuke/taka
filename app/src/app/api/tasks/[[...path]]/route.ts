@@ -13,6 +13,8 @@ import { configurePush, PushError, testPush } from "@/server/notifications/push"
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
 import { takeMemberPushNotice } from "@/server/notifications/member-push";
+import { takeMentionPushNotice } from "@/server/notifications/mention-push";
+import { createTaskMemo, listTaskMemos, markTaskMemosRead } from "@/server/tasks/memos";
 import { allowPushTest, authSecret, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
 import { manageSchedule, previewSchedule, scheduleCalendar } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
@@ -196,6 +198,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (sharedNotice?.kind === "event") {
         return json({ topic: sharedNotice.topic, eventTaskId: sharedNotice.taskId, badgeCount });
       }
+      const mentionNotice = await takeMentionPushNotice(db, actor, input);
+      if (mentionNotice) {
+        return json({ topic: mentionNotice.topic, eventTaskId: mentionNotice.taskId, badgeCount });
+      }
       // Installed legacy workers interpret any taskId as an overdue reminder.
       return json({ ...reminder, badgeCount });
     }
@@ -366,6 +372,19 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       }
       if (sub === "preferences" && path.length === 3 && method === "PATCH") {
         return json(await updateProjectPreferences(db, actor, projectId, await parseBody(request)));
+      }
+      missing();
+    }
+    if (action === "memos" && id) {
+      if (!actor.userId) forbidden();
+      if (path.length === 2 && method === "GET") {
+        return json(await listTaskMemos(db, actor, id));
+      }
+      if (path.length === 2 && method === "POST") {
+        return json(await createTaskMemo(db, actor, id, await parseBody(request)), 201);
+      }
+      if (path.length === 3 && path[2] === "read" && method === "POST") {
+        return json(await markTaskMemosRead(db, actor, id));
       }
       missing();
     }

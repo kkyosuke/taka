@@ -6,6 +6,7 @@ import {
   notificationPreference,
   notificationTopics,
 } from "../db/schema/operations.ts";
+import { mentionNotificationPreference } from "../db/schema/memo.ts";
 import { projectMemberPreference } from "../db/schema/sharing.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, type Input } from "../tasks/validation.ts";
@@ -19,21 +20,23 @@ export const defaults: Record<Topic, boolean> = {
 };
 
 type ChannelTopic = (typeof notificationChannelTopics)[number];
-const channelDefaults: Record<"email" | "push", Record<ChannelTopic, boolean>> = {
-  email: { ...defaults, schedule_overdue: false },
+const mentionDefault = true;
+const channelDefaults: Record<"email" | "push", Record<ChannelTopic | "mention", boolean>> = {
+  email: { ...defaults, schedule_overdue: false, mention: mentionDefault },
   push: {
     question: true,
     completion: false,
     schedule_start: false,
     schedule_overdue: true,
     announcement: false,
+    mention: mentionDefault,
   },
 };
 
 // The account starts with mail enabled, including when every individual
 // topic is off. Toggling the account switch never changes those choices.
 const emailDefault = true;
-function defaultEnabled(channel: "email" | "push", topic: ChannelTopic | "all") {
+function defaultEnabled(channel: "email" | "push", topic: ChannelTopic | "mention" | "all") {
   return topic === "all" ? emailDefault : channelDefaults[channel][topic];
 }
 
@@ -75,12 +78,16 @@ export async function setPreference(
 
 export async function channelPreferences(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
-  const [emailRows, rows] = await db.batch([
+  const [emailRows, rows, mentionRows] = await db.batch([
     db
       .select()
       .from(notificationPreference)
       .where(eq(notificationPreference.userId, actor.userId)),
     db.select().from(setting).where(eq(setting.userId, actor.userId)),
+    db
+      .select()
+      .from(mentionNotificationPreference)
+      .where(eq(mentionNotificationPreference.userId, actor.userId)),
   ]);
   const email = { ...defaults };
   for (const row of emailRows) email[row.topic] = row.enabled;
@@ -92,6 +99,9 @@ export async function channelPreferences(db: TaskDatabase, actor: Actor) {
   for (const row of rows) {
     if (row.topic === "all") result.emailEnabled = row.enabled;
     else result[row.channel][row.topic] = row.enabled;
+  }
+  for (const row of mentionRows) {
+    result[row.channel].mention = row.enabled;
   }
   return result;
 }
@@ -107,9 +117,23 @@ export async function setChannelPreference(
   const { channel, enabled } = input;
   const topic = channel === "email" && !("topic" in input)
     ? "all"
-    : notificationChannelTopics.find((t) => t === input.topic);
+    : input.topic === "mention"
+      ? "mention"
+      : notificationChannelTopics.find((t) => t === input.topic);
   if (!topic || (channel !== "email" && channel !== "push") || typeof enabled !== "boolean")
     bad();
+  if (topic === "mention") {
+    const updatedAt = enabled === mentionDefault ? 0 : now;
+    await db
+      .insert(mentionNotificationPreference)
+      .values({ userId: actor.userId, channel, enabled, updatedAt })
+      .onConflictDoUpdate({
+        target: [mentionNotificationPreference.userId, mentionNotificationPreference.channel],
+        set: { enabled, updatedAt: now },
+        setWhere: ne(mentionNotificationPreference.enabled, enabled),
+      });
+    return { channel, topic, enabled };
+  }
   if (channel === "email" && topic !== "schedule_overdue" && topic !== "all") {
     await setPreference(db, actor, { topic, enabled }, now);
   } else {
@@ -153,6 +177,33 @@ export function channelEnabled(
   return channel === "email" && topic !== "all"
     ? and(enabled("all"), enabled(topic))
     : enabled(topic);
+}
+
+// Shared-project team memo @mention channel check (default ON for both email and push).
+// Email delivery also respects the account-wide email master switch.
+export function mentionChannelEnabled(
+  db: TaskDatabase,
+  userId: string | SQLWrapper,
+  channel: "email" | "push",
+  at?: number | SQLWrapper,
+) {
+  const muted = db
+    .select({ one: sql`1` })
+    .from(mentionNotificationPreference)
+    .where(
+      and(
+        eq(mentionNotificationPreference.userId, userId),
+        eq(mentionNotificationPreference.channel, channel),
+        or(
+          eq(mentionNotificationPreference.enabled, false),
+          at === undefined ? undefined : gt(mentionNotificationPreference.updatedAt, at),
+        ),
+      ),
+    );
+  const topicAllowed = notExists(muted);
+  return channel === "email"
+    ? and(channelEnabled(db, userId, "email", "all", at), topicAllowed)!
+    : topicAllowed;
 }
 
 // Per-project opt-out check for email/push notifications (works for both owners and shared members).

@@ -17,8 +17,8 @@ const other = { boardId: "c", userId: "v" };
 const agent = { boardId: "b", agentId: "a" };
 const initial = {
   emailEnabled: true,
-  email: { question: true, completion: true, schedule_start: false, schedule_overdue: false, announcement: true },
-  push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false },
+  email: { question: true, completion: true, schedule_start: false, schedule_overdue: false, announcement: true, mention: true },
+  push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false, mention: true },
 };
 
 function fixture(t: TestContext) {
@@ -34,12 +34,12 @@ function fixture(t: TestContext) {
   return { sqlite, db: localDatabase(sqlite) };
 }
 
-test("5種類のメールとプッシュを独立して変更し、旧メール設定と同じ値を保つ", async (t) => {
+test("6種類のメールとプッシュを独立して変更し、旧メール設定と同じ値を保つ", async (t) => {
   const { db, sqlite } = fixture(t);
   assert.deepEqual(await channelPreferences(db, owner), initial);
   const expected = structuredClone(initial);
   for (const channel of ["email", "push"] as const) {
-    for (const topic of ["question", "completion", "schedule_start", "schedule_overdue", "announcement"] as const) {
+    for (const topic of ["question", "completion", "schedule_start", "schedule_overdue", "announcement", "mention"] as const) {
       const enabled = !initial[channel][topic];
       const input = { channel, topic, enabled };
       assert.deepEqual(await setChannelPreference(db, owner, input), input);
