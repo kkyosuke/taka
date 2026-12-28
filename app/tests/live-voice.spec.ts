@@ -815,7 +815,7 @@ for (const width of [390, 1280]) {
       const panel = chat.locator(".hayate-workspace[open]");
       await expect(panel).toContainText("この内容で公開してもよいですか？");
       await panel.getByText("チャットに戻る").click();
-      await expect(stage.locator("[data-live-selection]")).toContainText("公開前の内容を確認");
+      await expect(chat.locator(".hayate-context-dock")).toContainText("公開前の内容を確認");
       expect(await drain()).toContainEqual({ type: "selection", taskIds: [id] });
       const detail = await call("これはどんな質問？", "get_task", { number: 1 }, "公開してよいか聞いています。");
       expect(JSON.stringify(detail)).toContain("この内容で公開してもよいですか？");
@@ -837,7 +837,7 @@ for (const width of [390, 1280]) {
       expect(JSON.stringify(messages)).not.toContain("あす午前");
       expect((await api("/" + id)).events.at(-1)).toMatchObject({ kind: "reply", body: "あす午前に公開してください" });
       expect(await call("残っている？", "search_tasks", { group: "判断待ち" }, "残りは0件です。")).toMatchObject({ total: 0 });
-      await stage.locator("[data-live-selection] button").click();
+      await chat.locator(".hayate-context-dock .hayate-ctx-remove").click();
       expect(await drain()).toContainEqual({ type: "selection", taskIds: [] });
       await stage.locator("[data-live-end]").click();
       expect(textPosts).toHaveLength(0);

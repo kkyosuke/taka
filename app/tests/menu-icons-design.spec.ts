@@ -124,12 +124,12 @@ test("Todoのあとで確認メニュー・絞り込みシート・チャット�
   await expect(filterSheet.locator(".menu-inline-icon")).toHaveCount(4);
   await filterSheet.getByRole("button", { name: "キャンセル" }).click();
 
-  // チャットコンテキストピッカーのタブ（タスク / AIへの指示）にアイコンが表示される
+  // チャットコンテキストピッカーのタブ（タスク / 画像 / AIへの指示）にアイコンが表示される
   await openHayateShortcut(page);
   const askDialog = page.locator(".hayate-ask[open]");
   await expect(askDialog).toBeVisible();
   await askDialog.locator(".hayate-context-button").click();
   const picker = askDialog.locator(".hayate-context-picker");
   await expect(picker).toBeVisible();
-  await expect(picker.locator(".hayate-ctx-picker-tabs [role='tab'] svg")).toHaveCount(2);
+  await expect(picker.locator(".hayate-ctx-picker-tabs [role='tab'] svg")).toHaveCount(3);
 });

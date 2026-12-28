@@ -223,7 +223,7 @@ function todoHayateOrigin(dialog = null) {
 function returnHayate(dialog, flight, home) {
   const bird = dialog.querySelector(".ask-bird");
   const current = getComputedStyle(bird).transform;
-  const accents = [...dialog.querySelectorAll("header, form, section:not([hidden]), .ask-weather, .ask-sparks")].map(node => {
+  const accents = [...dialog.querySelectorAll("header, form, section:not([hidden]), .hayate-context-dock:not([hidden]), .ask-weather, .ask-sparks")].map(node => {
     const style = getComputedStyle(node);
     return [node, { opacity: style.opacity, transform: style.transform, clipPath: style.clipPath }];
   });
@@ -906,6 +906,7 @@ function hayateAttachmentDraft(form) {
         image.onload = () => {
           item.loaded = true;
           edit.disabled = locked || item.attempted;
+          if (!closed) changed();
         };
         image.src = url;
       }
@@ -1014,6 +1015,33 @@ function hayateAttachmentDraft(form) {
     },
     count: () => attached().length,
     choices: () => candidates().map(item => item.toggle),
+    contextItems: () => candidates().map(item => ({
+      id: item.id,
+      name: item.name.textContent,
+      url: item.url || "",
+      sent: Boolean(item.sent),
+      included: Boolean(item.included),
+      hiddenInComposer: Boolean(item.row.hidden),
+      loaded: Boolean(item.loaded),
+      attempted: Boolean(item.attempted),
+      hasMemo: Boolean(item.history && imageEditor.memoEntries([item.history]).length > 0),
+      openEdit: () => {
+        if (!locked && item.loaded && !item.attempted) item.edit.click();
+      },
+      remove: () => {
+        if (locked) return;
+        remove(item);
+        fail();
+      },
+    })),
+    openPicker() {
+      if (!locked) select.click();
+    },
+    clearAll() {
+      if (locked) return;
+      for (const item of [...items]) remove(item);
+      fail();
+    },
     deferAll,
     lock,
     close() { closed = true; editor?.close(); duplicate?.close(); },
@@ -1163,7 +1191,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を相棒 AI での回答生成のために送信します。リアルタイム音声会話ではマイク音声も同様に送信します。「相談中」のタスクは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、コンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を相棒 AI での回答生成のために送信します。リアルタイム音声会話ではマイク音声・文字送信とコンテキストのタスク・AIへの指示を同様に送信します（画像はテキスト送信時のみ送ります）。コンテキストは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <button type="button" class="ask-new-chat" aria-label="新しい会話を始める" title="新しい会話を始める">
@@ -1201,6 +1229,16 @@ function openHayate(orb = null, consultation = null, options = null) {
     <div class="hayate-next" hidden>
       <span aria-live="polite"></span><button type="button">送信を取り消す</button>
     </div>
+    <div class="hayate-context-dock" role="region" aria-label="この会話のコンテキスト" hidden>
+      <button type="button" class="hayate-dock-add" aria-label="コンテキストを追加" aria-haspopup="dialog" aria-expanded="false" title="タスク・画像・AIへの指示を管理・追加">
+        ${hayateContextIcons.plus}<span class="hayate-dock-count">追加</span>
+      </button>
+      <span class="hayate-dock-empty" hidden>参照中のコンテキストなし</span>
+      <div class="hayate-context-track">
+        <div class="hayate-context-inline" role="list" aria-label="添付したコンテキスト" hidden></div>
+        <div class="hayate-dock-images" role="list" aria-label="会話の画像コンテキスト" hidden></div>
+      </div>
+    </div>
     <form>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
       <input class="hayate-attach-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple hidden>
@@ -1211,7 +1249,6 @@ function openHayate(orb = null, consultation = null, options = null) {
         ${hayateContextIcons.at}
       </button>
       <div class="ask-message">
-        <div class="hayate-context-inline" role="list" aria-label="添付したコンテキスト" hidden></div>
         <textarea rows="2" maxlength="10000" aria-label="${companion.name}へのメッセージ"
           enterkeyhint="enter" autocomplete="off" placeholder="メッセージ"></textarea>
       </div>
@@ -1356,13 +1393,23 @@ function openHayate(orb = null, consultation = null, options = null) {
     onNavigate: navigateFromContext,
     onDecision: (task, outcome) => decisionHandler(live?.resultNotifier())(task, outcome),
   });
+  let live = null;
+  const dock = dialog.querySelector(".hayate-context-dock");
+  const recentTaskIds = new Set();
   const contexts = hayateContextDraft({
     dialog,
     form,
     field,
+    dock,
     getBoardId: () => board || liveBoard.boardId(),
     getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
     getProjectName: () => selectedProject?.name ?? projectPicker.value()?.name ?? "",
+    getImages: () => attachments.contextItems(),
+    openImagePicker: () => attachments.openPicker(),
+    clearImages: () => attachments.clearAll(),
+    getRecentTaskIds: () => recentTaskIds,
+    isLiveActive: () => Boolean(live?.isActive()),
+    isLiveConnected: () => Boolean(live?.isConnected()),
     onOpenModal: openContextModal,
   });
   const liveTrigger = dialog.querySelector(".hayate-live-trigger");
@@ -1380,7 +1427,6 @@ function openHayate(orb = null, consultation = null, options = null) {
   submit.title = "送信（Ctrl / ⌘ + Enter）";
   submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   let orbVoiceCleanup = null;
-  let live = null;
   function dismiss() {
     if (returning) return;
     orbVoiceCleanup?.(true);
@@ -1518,10 +1564,13 @@ function openHayate(orb = null, consultation = null, options = null) {
     submit.disabled = (sending && !canQueue()) || attachments.busy() || field.readOnly || composing ||
       (!field.value.trim() && !attachments.pending().length && !contexts.hasDraft());
   }
-  form.addEventListener("hayate:attachments", syncSubmit);
+  form.addEventListener("hayate:attachments", () => {
+    contexts.syncDock();
+    syncSubmit();
+  });
   dialog.addEventListener("hayate:updated", e => contexts.update(e.detail));
   function highlightSelection() {
-    const selected = new Set(contexts.pending().filter(item => item.pinned).map(item => item.taskId));
+    const selected = new Set(contexts.pending().filter(item => item.kind === "task").map(item => item.taskId));
     for (const result of dialog.querySelectorAll(".hayate-result")) {
       const checked = selected.has(result.dataset.task);
       const pick = result.parentElement.querySelector(".hayate-pick");
@@ -1577,7 +1626,14 @@ function openHayate(orb = null, consultation = null, options = null) {
     showProjects(data);
     user ??= data.currentUserId;
     feedback = hayateFeedback(dialog, board);
-    quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
+    quick = installHayateQuick({
+      companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments,
+      onTaskCreated(createdCtx) {
+        if (!dialog.open || returning || liveBoard.boardId() !== board) return;
+        recentTaskIds.add(createdCtx.taskId);
+        contexts.rememberCreated(createdCtx);
+      },
+    });
   }
   function showResult(result, turn, sentContexts = []) {
     renderResult(answer, result, turn, sentContexts);
@@ -1611,6 +1667,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       if (!item) {
         turn.answer = answer.textContent = "指定のタスクは見つかりません。番号とプロジェクトを確認してください。";
       } else {
+        if (item.id) recentTaskIds.add(item.id);
         turn.answer = "タスク詳細 #" + item.number + " " + item.title;
         answer.innerHTML = hayateLinks([item]);
         const card = answer.querySelector(".hayate-result");
@@ -1751,7 +1808,10 @@ function openHayate(orb = null, consultation = null, options = null) {
     suggest();
     answer.append(next);
     highlightSelection();
-    for (const item of view.items) lines.push("#" + item.number + " " + item.title);
+    for (const item of view.items) {
+      if (item?.id) recentTaskIds.add(item.id);
+      lines.push("#" + item.number + " " + item.title);
+    }
     turn.answer = [turn.answer, ...lines].filter(Boolean).join("\n");
     if (view.tool === "search_tasks") feedback.show("ai_search",view.items);
     else feedback.show("ai_summary");
@@ -1957,6 +2017,14 @@ function openHayate(orb = null, consultation = null, options = null) {
       kind: "task", taskId: link.dataset.task, number: Number(link.dataset.number),
       title: link.querySelector("strong").textContent, status: link.dataset.status,
     };
+    if (toggle) {
+      const existing = contexts.pending().find(entry => entry.kind === "task" && entry.taskId === item.taskId);
+      if (existing && !existing.pinned) {
+        contexts.removeByKey(hayateContextKey(item));
+        dialog.querySelector(".hayate-pick-feedback").textContent = "タスク #" + item.number + " をチャットから解除しました";
+        return;
+      }
+    }
     if (contexts.pin(item, toggle) && toggle) {
       dialog.querySelector(".hayate-pick-feedback").textContent = "タスク #" + item.number +
         (link.hasAttribute("aria-current") ? " をチャットに追加しました" : " をチャットから解除しました");
@@ -2004,7 +2072,9 @@ function openHayate(orb = null, consultation = null, options = null) {
     lastWidth = width;
     normalHeight = Math.max(normalHeight, height, layoutHeight);
     const loss = normalHeight - height;
-    const editing = phone.matches && (document.activeElement === field ||
+    const active = document.activeElement;
+    const editing = phone.matches && (active === field ||
+      Boolean(active?.matches?.("[data-live-text-input], .hayate-ctx-picker-search")) ||
       dialog.hasAttribute("data-fitting") || dialog.hasAttribute("data-keyboard"));
     dialog.toggleAttribute("data-keyboard", editing && loss > Math.max(96, normalHeight * .15));
     if (!editing || !loss) {
@@ -2050,8 +2120,9 @@ function openHayate(orb = null, consultation = null, options = null) {
       projectContext.hidden = false;
     }
   }
-  // Only explicit selections follow the voice session. Unsent @ references and images stay in the composer.
-  const voiceSelection = () => contexts.pending().filter(item => item.kind === "task" && item.pinned);
+  // Share all conversation contexts (tasks and AI instructions) with the Live voice session.
+  // Images stay visible in the dock as text-only references and are never uploaded over Live audio.
+  const voiceContexts = () => contexts.pending();
   live = window.takaHayateLive?.createHayateLiveController({
     dialog,
     companion,
@@ -2062,8 +2133,9 @@ function openHayate(orb = null, consultation = null, options = null) {
       return liveBoard.overview();
     },
     getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
-    getSelection: voiceSelection,
-    unpin: item => contexts.pin(item, true),
+    getSelection: voiceContexts,
+    onOpenContextPicker: origin => contexts.openPicker({ byAt: false, tab: "task", manage: true, origin }),
+    onSyncContext: () => contexts.syncDock(),
     onResult(result, captions, group) {
       if (!dialog.open) return;
       const data = liveBoard.overview();
@@ -2071,7 +2143,8 @@ function openHayate(orb = null, consultation = null, options = null) {
       if (!sameSession()) return close();
       if (!quick) bindBoard(data);
       lockProjectForSession();
-      const targets = voiceSelection();
+      const currentContexts = voiceContexts();
+      const targets = currentContexts.filter(item => item.kind === "task");
       if (result.tool === "propose_action" || result.tool === "propose_bulk") {
         if (!Array.isArray(result.taskIds) || result.taskIds.length !== targets.length ||
           targets.some((t, i) => t.taskId !== result.taskIds[i]) ||
@@ -2090,7 +2163,7 @@ function openHayate(orb = null, consultation = null, options = null) {
             return [transcript, ...parts.map(part => part.answer)].filter(Boolean).join("\n");
           },
         };
-        const prompt = chat.start(turn.question, false, [], targets);
+        const prompt = chat.start(turn.question, false, [], currentContexts);
         history.push(turn);
         group.finish = (question, spoken) => {
           turn.question = hayateExcerpt(question, 10000);
@@ -2110,7 +2183,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       const output = document.createElement("div");
       output.className = "hayate-live-result";
       answer.append(output);
-      renderResult(output, result, part, targets);
+      renderResult(output, result, part, currentContexts);
     },
     onTurn({ question: spokenQ, answer: spokenA }) {
       if (!dialog.open) return;
@@ -2129,6 +2202,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     },
     onStateChange(next) {
       if (liveTrigger) liveTrigger.setAttribute("aria-pressed", String(next !== "idle"));
+      if (next === "idle" || next === "confirm" || next === "connecting") contexts.closePicker(false);
+      contexts.syncDock();
     },
     onNavigate: navigateFromContext,
   }) ?? null;

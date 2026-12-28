@@ -130,7 +130,7 @@ for (const [width, dark] of [[390, false], [390, true], [1280, false]] as const)
     await picker.getByRole("tab", { name: "AIへの指示" }).click();
     await picker.getByRole("option", { name: /確認依頼・報告するとき/ }).click();
     await expect(picker).toBeHidden();
-    await expect(dialog.locator(".hayate-context-inline .hayate-ctx-chip")).toHaveCount(2);
+    await expect(dialog.locator(".hayate-context-inline .hayate-ctx-chip")).toHaveCount(3);
     await expect(field).toHaveValue("");
 
     await field.fill("このタスクのようなロジック修正ではスクショ不要にしたい");
@@ -140,11 +140,13 @@ for (const [width, dark] of [[390, false], [390, true], [1280, false]] as const)
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({
       contexts: [
+        { kind: "instruction", hook: "on_claim" },
         { kind: "task", taskId: createdTask.id },
         { kind: "instruction", hook: "before_review" },
       ],
     });
     expect(JSON.stringify(queries[1])).toContain("認証トークンのリフレッシュ排他制御");
+    expect(JSON.stringify(queries[1])).toContain("進捗報告は日本語で、結論から短く書く。");
     expect(JSON.stringify(queries[1])).toContain(reviewRule);
     expect(JSON.stringify(queries[1])).not.toContain(createdTask.id);
     await capture(page, `ctx-history-${width}-${dark ? "night" : "day"}`);
@@ -238,9 +240,7 @@ test("タスク詳細からハヤテに相談でき、削除・コンテキス�
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ question: "", contexts: [{ kind: "task", taskId: created.id }] });
 
-  // コンテキスト追加後に Backspace / × ボタンで外せる
-  await dialog.locator(".hayate-context-button").click();
-  await dialog.locator(".hayate-context-picker").getByRole("option", { name: /通知ダイアログの説明文を整える/ }).click();
+  // 送信後もコンテキストは会話内に維持され、Backspace / × ボタンで明示的に外せる
   await expect(taskChip).toBeVisible();
   const field = dialog.locator(".ask-message textarea");
   await field.focus();

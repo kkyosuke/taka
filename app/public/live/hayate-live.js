@@ -155,7 +155,8 @@ function createHayateLiveController({
   getBoard,
   getProjectId,
   getSelection,
-  unpin,
+  onOpenContextPicker,
+  onSyncContext,
   screen,
   onResult,
   onTurn,
@@ -170,6 +171,7 @@ function createHayateLiveController({
   stage.hidden = true;
   form.before(stage);
 
+  const emptySelectionKey = JSON.stringify({ type: "selection", taskIds: [] });
   let state = "idle";
   let socket = null;
   let stream = null;
@@ -192,8 +194,9 @@ function createHayateLiveController({
   let assistantCaption = "";
   let toolTurn = null;
   let workspace = false;
-  let sentSelection = "[]";
+  let sentSelection = emptySelectionKey;
   let prompt = "";
+  let liveTextDraft = "";
 
   function finishTurn(silent = false) {
     const question = userCaption || "（音声会話）";
@@ -219,10 +222,11 @@ function createHayateLiveController({
   }
 
   function sendText(text) {
-    if (!text || text.length > 4000 || !send({ type: "text", text })) return false;
+    const clean = typeof text === "string" ? text.trim() : "";
+    if (!clean || clean.length > 4000 || !send({ type: "text", text: clean })) return false;
     finishTurn();
     prompt = "";
-    userCaption = text;
+    userCaption = clean;
     stopPlayback();
     setState("thinking");
     updateLiveView();
@@ -240,23 +244,21 @@ function createHayateLiveController({
 
   function syncSelection() {
     if (!workspace || !isReady) return;
-    const tasks = getSelection();
-    const taskIds = tasks.map(t => t.taskId);
-    const key = JSON.stringify(taskIds);
-    if (key !== sentSelection && send({ type: "selection", taskIds })) sentSelection = key;
-    const row = stage.querySelector("[data-live-selection]");
-    if (!row) return;
-    row.hidden = tasks.length === 0;
-    row.replaceChildren();
-    for (const item of tasks) {
-      const button = document.createElement("button");
-      button.type = "button";
-      const name = "#" + item.number + " " + item.title;
-      button.setAttribute("aria-label", name + " を相談対象から外す");
-      button.textContent = name + " ×";
-      button.onclick = () => unpin(item);
-      row.append(button);
+    const selected = getSelection?.() || [];
+    const taskIds = [];
+    const instructions = [];
+    for (const item of selected) {
+      if (item.kind === "task") {
+        taskIds.push(item.taskId);
+      } else if (typeof hayateContextRef === "function") {
+        instructions.push(hayateContextRef(item));
+      }
     }
+    const frame = instructions.length
+      ? { type: "selection", taskIds, instructions }
+      : { type: "selection", taskIds };
+    const key = JSON.stringify(frame);
+    if (key !== sentSelection && send(frame)) sentSelection = key;
   }
   let errorText = "";
   let endedText = "";
@@ -321,8 +323,9 @@ function createHayateLiveController({
     clockTimer = null;
     isReady = false;
     workspace = false;
-    sentSelection = "[]";
+    sentSelection = emptySelectionKey;
     prompt = "";
+    liveTextDraft = "";
     if (socket) {
       const ws = socket;
       socket = null;
@@ -511,7 +514,6 @@ function createHayateLiveController({
         <div class="hayate-live-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <p class="hayate-live-status" role="status" aria-live="polite" data-live-status></p>
       </div>
-      <div data-live-selection aria-label="相談中のタスク" hidden></div>
       <div data-live-draft hidden>
         <p></p><button type="button" data-live-send>質問する</button>
         <button type="button" data-live-cancel>取り消す</button>
@@ -520,22 +522,62 @@ function createHayateLiveController({
         <p class="hayate-live-caption hayate-live-caption--user" data-live-input hidden></p>
         <p class="hayate-live-caption hayate-live-caption--model" data-live-output hidden></p>
       </div>
+      <div class="hayate-live-text-row" data-live-text-row ${!isReady ? "hidden" : ""}>
+        <input type="text" class="hayate-live-text-input" data-live-text-input maxlength="4000" autocomplete="off"
+          aria-label="音声会話中に文字で送信" placeholder="文字でも送れます（タスク番号やメモなど）">
+        <button type="button" class="hayate-live-text-send" data-live-text-send aria-label="文字を送信" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+        </button>
+      </div>
       <div class="hayate-live-controls">
+        ${onOpenContextPicker ? `<button type="button" class="hayate-live-context" data-live-context aria-haspopup="dialog" aria-expanded="false" aria-label="コンテキストを追加・管理">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>追加</span>
+        </button>` : ""}
         <button type="button" class="hayate-live-mute" data-live-mute aria-pressed="${String(muted)}">
           <svg viewBox="0 0 24 24" aria-hidden="true">${muted
             ? '<path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.4 5.4M12 18v3M8.5 21h7M3 3l18 18"/>'
             : '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>'}</svg>
           <span>${muted ? "ミュート解除" : "ミュート"}</span>
         </button>
-        <button type="button" class="hayate-live-end" data-live-end>
+        <button type="button" class="hayate-live-end" data-live-end aria-label="会話を終了">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
-          <span>会話を終了</span>
+          <span>終了</span>
         </button>
       </div>
     </div>`;
     stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+    const textInput = stage.querySelector("[data-live-text-input]");
+    const textSendBtn = stage.querySelector("[data-live-text-send]");
+    if (textInput && textSendBtn) {
+      textInput.value = liveTextDraft;
+      const syncTextSend = () => {
+        liveTextDraft = textInput.value;
+        textSendBtn.disabled = !isReady || !liveTextDraft.trim();
+      };
+      const submitLiveText = () => {
+        const clean = textInput.value.trim();
+        if (!clean || !sendText(clean)) return;
+        liveTextDraft = "";
+        textInput.value = "";
+        textSendBtn.disabled = true;
+      };
+      textInput.oninput = syncTextSend;
+      textInput.onkeydown = (event) => {
+        if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        submitLiveText();
+      };
+      textSendBtn.onclick = submitLiveText;
+      syncTextSend();
+    }
+    const ctxBtn = stage.querySelector("[data-live-context]");
+    if (ctxBtn && onOpenContextPicker) {
+      ctxBtn.onclick = () => onOpenContextPicker(ctxBtn);
+    }
     updateLiveView();
     syncSelection();
+    onSyncContext?.();
     stage.querySelector("[data-live-send]").onclick = () => sendText(prompt);
     stage.querySelector("[data-live-cancel]").onclick = () => { prompt = ""; updateLiveView(); };
     stage.querySelector("[data-live-mute]").onclick = () => {
@@ -561,6 +603,10 @@ function createHayateLiveController({
       draft.hidden = !prompt;
       draft.querySelector("p").textContent = prompt;
     }
+    const textRow = stage.querySelector("[data-live-text-row]");
+    if (textRow) textRow.hidden = !isReady;
+    const textSendBtn = stage.querySelector("[data-live-text-send]");
+    if (textSendBtn) textSendBtn.disabled = !isReady || !liveTextDraft.trim();
     const inputEl = stage.querySelector("[data-live-input]");
     if (inputEl) {
       inputEl.textContent = userCaption ? `あなた: ${userCaption}` : "";
@@ -881,6 +927,7 @@ function createHayateLiveController({
       updateLiveView();
     },
     isActive: () => state !== "idle",
+    isConnected: () => isReady && (state === "listening" || state === "thinking" || state === "speaking" || state === "muted"),
     sessionId: () => sessionId,
   };
 }

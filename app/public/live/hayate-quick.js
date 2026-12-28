@@ -80,7 +80,7 @@ function startTaskDelivery(card, companion) {
 }
 
 // The model can propose a brief. Only the active card can submit it.
-function installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
+function installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments, onTaskCreated }) {
   const placeholder = field.placeholder;
   // A lost response may mean this task already exists. Reuse the same
   // registration key if a reply revises it before the next attempt.
@@ -255,12 +255,26 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         status.textContent = "作成しました";
         await courier?.deliver().catch(() => {});
         if (!current()) return;
+        const syncedTask = liveBoard.overview()?.tasks.find(t => t.id === saved.id);
+        const createdCtx = typeof hayateContextFromTask === "function"
+          ? hayateContextFromTask(syncedTask || {
+              id: saved.id,
+              number: saved.number,
+              title: saved.title || title,
+              status: saved.status || "pending",
+              description: saved.description || description,
+              projectId: project?.id || "",
+              projectName: project?.name || "",
+              blockedBy: [],
+            })
+          : null;
         if (review) {
           card.close();
+          if (createdCtx?.number) onTaskCreated?.(createdCtx);
           review.saved(saved);
           return;
         }
-        const number = liveBoard.overview()?.tasks.find(t => t.id === saved.id)?.number;
+        const number = syncedTask?.number ?? saved.number;
         const heading = "タスクを作成しました" + (number ? " #" + number : "");
         turn.answer = heading + " " + text;
         const detail = taskRow("a", heading, icon("M5 12.5l4.5 4.5L19 7"));
@@ -269,6 +283,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
           : "/app" + link(saved, "tasks");
         finish(detail);
+        if (createdCtx) onTaskCreated?.(createdCtx);
         turn.notify?.("画面での操作結果：" + heading);
       } catch (cause) {
         if (current()) {

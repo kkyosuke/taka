@@ -73,7 +73,7 @@ const schemas = {
     ...conditions,
     by: z.enum(["status", "agent", "project", "priority", "morning"]).optional(),
   }).describe("全対象の件数と内訳を集計。朝のレポート（おはよう）はby=morning。"),
-  get_selected_tasks: z.strictObject({}).describe("音声会話の画面で現在選択されている仕事だけを確認する。"),
+  get_selected_tasks: z.strictObject({}).describe("音声会話の画面で現在選択されている仕事やAIへの指示を確認する。"),
   get_task: z.strictObject({ number }).describe("1件の詳しい状況や理由を確認し、結果を読んで回答する。"),
   ask_user: z.strictObject({
     question: line(500),
@@ -475,7 +475,10 @@ export function boardTools(
 
   return async function execute(
     call: Call,
-    live?: { taskIds: readonly string[] },
+    live?: {
+      taskIds: readonly string[];
+      resolvedInstructions?: readonly { readonly kind: "instruction" | "instruction_overview" }[];
+    },
     attachedTasks?: readonly Pick<
       Item,
       | "status"
@@ -533,10 +536,19 @@ export function boardTools(
         selected.push(item);
       }
       if (name === "get_selected_tasks") {
+        const instructions = live.resolvedInstructions ?? [];
         return {
-          data: { total: selected.length, items: selected.map(publicItem) },
-          view: liveView("相談中", selected),
-          message: selected.length ? "選択中のタスクを確認しました。" : "タスクを選択してください。",
+          data: {
+            total: selected.length,
+            items: selected.map(publicItem),
+            ...(instructions.length ? { instructions } : {}),
+          },
+          ...(selected.length || !instructions.length ? { view: liveView("相談中", selected) } : {}),
+          message: selected.length
+            ? "選択中のタスクを確認しました。"
+            : instructions.length
+              ? "選択中のAIへの指示を確認しました。"
+              : "タスクを選択してください。",
         };
       }
       if (name === "propose_action" ? selected.length !== 1 : selected.length < 2)
