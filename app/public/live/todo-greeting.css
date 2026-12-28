@@ -125,7 +125,7 @@
     width: 156px;
     height: 156px;
     border-radius: 50%;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
   }
   #todo-greeting-replay { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #todo-greeting-replay :is(span, svg) {
