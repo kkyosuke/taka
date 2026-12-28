@@ -124,6 +124,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     </div><p class="template-bar-status" role="status" aria-live="polite"></p>` : ""}
     <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
+    ${!task ? '<section class="dup-suggest-box" aria-label="似ているタスクの候補" aria-live="polite" hidden></section>' : ""}
     ${fromMobileAdd || task ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト${optional}<select name="projectId"><option value="">プロジェクトなし</option></select></label>
     <fieldset class="task-tag-picker" hidden></fieldset>
@@ -495,6 +496,112 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     .forEach((b) => (b.onclick = cancel));
   enableVoice(description, description.closest("label").parentElement, true);
   const drawing = task ? null : attachDrawing(form);
+  const dupBox = !task ? form.querySelector(".dup-suggest-box") : null;
+  let dupTimer = null;
+  let dupSeq = 0;
+  let dupDismissedKey = "";
+  const clearDuplicateSuggest = () => {
+    if (dupTimer) {
+      clearTimeout(dupTimer);
+      dupTimer = null;
+    }
+    dupSeq += 1;
+    if (dupBox) {
+      dupBox.hidden = true;
+      dupBox.replaceChildren();
+    }
+  };
+  const renderDuplicateSuggestions = (items, queryKey) => {
+    if (!dupBox || !form.isConnected) return;
+    if (!items.length || dupDismissedKey === queryKey) {
+      dupBox.hidden = true;
+      dupBox.replaceChildren();
+      return;
+    }
+    const basePath = typeof location !== "undefined" && location.pathname ? location.pathname : "/app";
+    dupBox.innerHTML = `<div class="dup-suggest-head">
+      <span class="dup-suggest-title">
+        ${icon("M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01")}
+        <span>似ている既存タスクがあります<span class="dup-suggest-count">（${items.length}件）</span></span>
+      </span>
+      <button type="button" class="dup-suggest-dismiss" data-dup-dismiss aria-label="重複候補を閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
+    </div>
+    <ul class="dup-suggest-list">
+      ${items.map((item) => {
+        const code = item.number ? "#" + item.number : "";
+        const statusText = statusLabels[item.status] || item.status;
+        const href = `${basePath}#tasks/${encodeURIComponent(item.id)}`;
+        return `<li class="dup-suggest-item">
+          <div class="dup-suggest-main">
+            <div class="dup-suggest-meta">
+              ${code ? `<span class="dup-suggest-code">${escapeHtml(code)}</span>` : ""}
+              <span class="dup-suggest-status" data-status="${escapeHtml(item.status)}">${escapeHtml(statusText)}</span>
+              <span class="dup-suggest-reason">${escapeHtml(item.reason)}</span>
+            </div>
+            <div class="dup-suggest-name">${escapeHtml(item.title)}</div>
+          </div>
+          <a class="dup-suggest-link" href="${escapeHtml(href)}" target="_blank" rel="noopener">詳細を確認</a>
+        </li>`;
+      }).join("")}
+    </ul>`;
+    dupBox.dataset.queryKey = queryKey;
+    dupBox.hidden = false;
+  };
+  const scheduleDuplicateSuggest = () => {
+    if (!dupBox || !form.isConnected) return;
+    if (dupTimer) {
+      clearTimeout(dupTimer);
+      dupTimer = null;
+    }
+    const qTitle = title.value.trim();
+    const qDesc = description.value.trim();
+    const qProj = projectId.value || null;
+    const minLen = window.takaDuplicateSuggest?.MIN_QUERY_LENGTH ?? 4;
+    const norm = window.takaDuplicateSuggest?.normalizeText
+      ? window.takaDuplicateSuggest.normalizeText(`${qTitle} ${qDesc}`).replace(/\s+/g, "")
+      : `${qTitle}${qDesc}`.replace(/\s+/g, "");
+    const queryKey = JSON.stringify([qTitle, qDesc, qProj]);
+    if (norm.length < minLen) {
+      dupSeq += 1;
+      dupDismissedKey = "";
+      dupBox.hidden = true;
+      dupBox.replaceChildren();
+      return;
+    }
+    if (dupDismissedKey && dupDismissedKey !== queryKey) {
+      dupDismissedKey = "";
+    }
+    if (dupDismissedKey === queryKey) return;
+    const seq = ++dupSeq;
+    dupTimer = setTimeout(async () => {
+      dupTimer = null;
+      if (seq !== dupSeq || !form.isConnected || form.inert) return;
+      try {
+        const res = await liveBoard.api("duplicates/suggest", "POST", {
+          title: qTitle,
+          description: qDesc,
+          projectId: qProj,
+        });
+        if (seq !== dupSeq || !form.isConnected) return;
+        const list = Array.isArray(res?.suggestions) ? res.suggestions : [];
+        renderDuplicateSuggestions(list, queryKey);
+      } catch {
+        if (seq !== dupSeq || !form.isConnected) return;
+        dupBox.hidden = true;
+      }
+    }, 280);
+  };
+  if (dupBox) {
+    title.addEventListener("input", scheduleDuplicateSuggest);
+    description.addEventListener("input", scheduleDuplicateSuggest);
+    projectId.addEventListener("change", scheduleDuplicateSuggest);
+    dupBox.addEventListener("click", (event) => {
+      if (!event.target.closest("[data-dup-dismiss]")) return;
+      dupDismissedKey = dupBox.dataset.queryKey || JSON.stringify([title.value.trim(), description.value.trim(), projectId.value || null]);
+      dupBox.hidden = true;
+      dupBox.replaceChildren();
+    });
+  }
   if (createHost) {
     // The collapsed choices can contain the entire board. A swipe preview
     // neither needs those nodes nor owns the draft until it becomes interactive.
@@ -514,6 +621,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     window.addEventListener("popstate", leave);
     editor.onclose = () => {
       window.removeEventListener("popstate", leave);
+      clearDuplicateSuggest();
       drawing?.dispose?.();
       editor.remove();
     };
@@ -682,6 +790,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
           })
         : await liveBoard.api("requests", "POST", requestPayload);
       savedOnce = true;
+      clearDuplicateSuggest();
       if (attachment) {
         try { await attachment(saved.id); }
         catch { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
@@ -764,6 +873,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
           }
           if (templateStatus) templateStatus.textContent = `レシピ「${tpl.name}」を反映しました。`;
           if (draft) rememberDraft();
+          scheduleDuplicateSuggest();
           title.focus({ preventScroll: true });
         },
       });

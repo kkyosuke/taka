@@ -43,6 +43,13 @@ import {
 import { awaitsAgentResume, hayateGroups } from "../shared/hayate-groups.ts";
 import { projectMemberRoles, projectRoleLabels } from "../shared/sharing.ts";
 import { isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors } from "../shared/sky-phenomena.ts";
+import {
+  DEFAULT_DUPLICATE_THRESHOLD,
+  MAX_DUPLICATE_SUGGESTIONS,
+  MIN_DUPLICATE_QUERY_LENGTH,
+  normalizeDuplicateText,
+  rankDuplicateCandidates,
+} from "../shared/duplicate-suggest.ts";
 
 Object.assign(window, {
   updateAgentGuide,
@@ -83,6 +90,13 @@ Object.assign(window, {
   }),
   takaSharing: Object.freeze({ roleLabels: projectRoleLabels, memberRoles: projectMemberRoles }),
   skyPhenomena: Object.freeze({ isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors }),
+  takaDuplicateSuggest: Object.freeze({
+    MIN_QUERY_LENGTH: MIN_DUPLICATE_QUERY_LENGTH,
+    DEFAULT_THRESHOLD: DEFAULT_DUPLICATE_THRESHOLD,
+    MAX_SUGGESTIONS: MAX_DUPLICATE_SUGGESTIONS,
+    normalizeText: normalizeDuplicateText,
+    rankCandidates: rankDuplicateCandidates,
+  }),
   takaAgentIcons: Object.freeze({
     presets: agentIconPresetList,
     revisionPattern: agentIconRevisionPattern,

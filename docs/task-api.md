@@ -98,6 +98,7 @@ unset TAKA_API_KEY
 | POST （ルート） | AI | `title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。201 で詳細を返す |
 | PATCH /:id | AI | 上記のうち変更する項目。プロジェクト解除は `projectId: null`。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
+| POST /duplicates/suggest | 人 | `{ title, description?, projectId?, excludeTaskId?, onlyRepresentatives? }` から自ボードまたは参加中共有プロジェクト内の類似タスク候補を最大 3 件（`{ suggestions: [{ id, number, title, status, projectId, score, reason }] }`）返す。正規化後 4 文字未満は空配列。AI キーは 403、別ボード・非参加プロジェクト指定は 404。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
 | POST /:id/claim | AI | 既定で `assignedOnly: true`（自分宛ての未着手のみ引き受け、未割当・担当解除・変更との競合は 409）。未割当タスクを明示的に引き受ける場合のみ `{"assignedOnly":false}` を指定。実行予定のあるタスクは予定時刻以降のみ |
 | POST /:id/progress、/questions | 担当 AI | `version` と `message`（または `report`）で進捗報告または質問。質問には任意で `questionType`、`replyOptions` と `reviewRequired` を指定できる（`questionType: "review"` は既定で `reviewRequired: true`） |

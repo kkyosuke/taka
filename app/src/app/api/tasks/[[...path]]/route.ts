@@ -44,7 +44,7 @@ import {
 } from "@/server/tasks/identity";
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup } from "@/server/tasks/followups";
-import { saveDuplicate } from "@/server/tasks/duplicates";
+import { saveDuplicate, suggestDuplicates } from "@/server/tasks/duplicates";
 import { deleteProjectTag, saveProjectTag, updateTaskTags } from "@/server/tasks/tags";
 import {
   acceptInviteToken,
@@ -445,6 +445,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await manage(db, actor, path, method, input));
     if (method === "POST" && path.length === 4 && action === "followups" && path[3] === "decision")
       return json(await decideFollowup(db, actor, id, path[2], input));
+    if (method === "POST" && path.length === 2 && id === "duplicates" && action === "suggest")
+      return json(await suggestDuplicates(db, actor, input));
     if (method === "POST" && path.length === 0)
       return json(await writeTask(db, actor, input), 201);
     if (method === "PATCH" && path.length === 2 && action === "assignment")

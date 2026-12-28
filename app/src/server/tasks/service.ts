@@ -465,6 +465,7 @@ export function listTasksQuery(
       ...(includeBoardCompletion
         ? {
             number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`.as("task_number"),
+            isDuplicateChild: sql<number>`(${task.duplicateOf} IS NOT NULL)`.as("is_duplicate_child"),
             // The terminal event, not task creation, edits, or state timestamps.
             completedAt: sql<Date | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN ${task.ownerCompletedAt} WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt).as("completed_at"),
           }
