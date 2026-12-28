@@ -6,7 +6,7 @@ test.use({ hasTouch:true });
 
 type SpeechMock = { active:number; peak:number; spoken:SpeechSynthesisUtterance[]; mode:string };
 
-async function openNotices(page:Page, name:string) {
+async function openNotices(page:Page, name:string, withActions = false) {
   await page.addInitScript(() => {
     const spoken: SpeechSynthesisUtterance[] = [];
     const mock = {
@@ -21,7 +21,17 @@ async function openNotices(page:Page, name:string) {
     };
     Object.defineProperty(window, "speechSynthesis", { configurable: true, value: mock });
   });
-  const {ask} = await setup(page,name);
+  const {ask, api, origin} = await setup(page,name);
+  if (withActions) {
+    const own = await page.request.post("/api/tasks/requests", {
+      headers: {origin}, data:{requestId:crypto.randomUUID(),title:"展示資料を配布する", assignedToOwner:true},
+    });
+    expect(own.ok(), await own.text()).toBe(true);
+    const first = await api("", {title:"準備"}, 201);
+    await api("", {title:"会場の設営", dependencyIds:[first.id]}, 201);
+    await api("/"+first.id+"/claim", {assignedOnly:false});
+    await api("/"+first.id+"/complete", {version:1,message:"準備完了"});
+  }
   await ask("イベントの会場を確認");
   await page.clock.setFixedTime(new Date("2026-12-21T07:30:00+09:00"));
   await page.route("**/api/tasks/board", async route => {
@@ -170,4 +180,75 @@ test("読み上げ拒否・中断・無応答時は自動再試行せず、停�
   await dialog.locator("[data-radio-next]").tap();
   await expect(dialog).toContainText("2 / 2");
   await page.unrouteAll({behavior:"wait"});
+});
+
+test("朝の再生画面で自分のTodoと通知・報告を個別に処理し、質問は残す", async ({page}) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const panel = await openNotices(page,"morning-actions",true);
+  const dialog = page.locator(".radio-briefing-dialog");
+  const next = dialog.locator("[data-radio-next]");
+  const action = dialog.locator("[data-radio-action]");
+  const result = dialog.locator("[data-radio-result]");
+  let writes = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(r => release = r);
+  await page.route("**/owner-complete", async route => {
+    if (++writes === 1) return route.fulfill({status:503,json:{error:"unavailable"}});
+    await wait;
+    await route.continue();
+  });
+  for (const [width, theme] of [[320,"dark"],[1280,"light"],[390,"light"]] as const) {
+    await page.setViewportSize({width,height:844});
+    await seedDisplay(page,{theme,textSize:width===320?"largest":"normal"});
+    await page.goto("/app#notices");
+    await page.reload();
+    await panel.locator("[data-morning-radio]").click();
+    await expect(action).toHaveText("朝の報告を確認済みにする");
+    if (width===390) await capture(page,"morning-summary-390");
+    await expect(dialog.locator(".radio-briefing__counter")).toHaveText("1 / 4");
+    await next.click();
+    await expect(action).toBeHidden();
+    await expect(dialog.locator("[data-radio-dictate]")).toBeVisible();
+    await next.click();
+    await expect(action).toHaveText("完了にする");
+    await expect(dialog).toContainText("展示資料を配布する");
+    await readable(action);
+    const box = (await action.boundingBox())!;
+    console.log("morning-action",width,box.width,box.height);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await capture(page,"morning-own-"+width);
+    if (width!==390) await page.keyboard.press("Escape");
+  }
+  await action.tap();
+  await expect(result).not.toBeEmpty();
+  await expect(action).toBeEnabled();
+  await expect(dialog.locator("[data-radio-play]")).toHaveText("再生");
+  const before = await action.boundingBox();
+  await action.press("Enter");
+  await expect(action).toHaveAttribute("aria-busy","true");
+  expect(await action.boundingBox()).toEqual(before);
+  await expect(next).toBeDisabled();
+  await action.evaluate(el => (el as HTMLButtonElement).click());
+  release();
+  await expect(result).toHaveText("完了を記録しました。");
+  expect(writes).toBe(2);
+  await expect(next).toBeFocused();
+  await capture(page,"morning-success-390");
+  await next.click();
+  await expect(dialog).toContainText("会場の設営");
+  await capture(page,"morning-notice-390");
+  await action.tap();
+  await expect(result).toHaveText("通知を確認済みにしました。");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await panel.locator("[data-morning-radio]").tap();
+  await expect(dialog.locator(".radio-briefing__counter")).toContainText("1 / 2");
+  await action.tap();
+  await expect(result).toHaveText("朝の報告を確認済みにしました。");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#notice-heading")).toBeFocused();
+  await page.reload();
+  await expect(panel).toBeHidden();
+  expect(writes).toBe(2);
 });

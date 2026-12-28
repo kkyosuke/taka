@@ -83,7 +83,7 @@
 
   let activeDialog = null;
 
-  function openRadioMode(sourceOverview, { playOnOpen = false } = {}) {
+  function openRadioMode(sourceOverview, { playOnOpen = false, dismiss } = {}) {
     if (typeof document === "undefined") return null;
     if (activeDialog?.open) {
       activeDialog.focus?.();
@@ -96,6 +96,11 @@
         ? liveBoard.snoozed().map((s) => s.questionId)
         : [];
     const segments = buildBriefingSegments(overview, snoozedIds);
+    if (dismiss) {
+      for (const item of liveBoard.morningItems()) {
+        segments.push({ ...item, text: item.text + sanitizeForSpeech(item.title), canReply: false });
+      }
+    }
     const speechSupported =
       typeof window !== "undefined" &&
       typeof window.speechSynthesis?.speak === "function" &&
@@ -135,6 +140,10 @@
         <button type="button" data-radio-next aria-label="次の項目">次へ</button>
         <button type="button" data-radio-rate aria-label="再生速度を変更">1.0x</button>
       </div>
+      <div data-radio-actions hidden>
+        <button type="button" data-radio-action class="radio-briefing__mic"></button>
+        <div data-radio-result role="status"></div>
+      </div>
       <div class="radio-briefing__reply" hidden>
         <div class="radio-briefing__reply-bar">
           <button type="button" data-radio-dictate class="radio-briefing__mic">声で返信を吹き込む</button>
@@ -172,6 +181,9 @@
     const draftInput = draftBox.querySelector("textarea");
     const retryBtn = dialog.querySelector("[data-radio-retry]");
     const sendBtn = dialog.querySelector("[data-radio-send]");
+    const actions = dialog.querySelector("[data-radio-actions]");
+    const action = dialog.querySelector("[data-radio-action]");
+    const result = dialog.querySelector("[data-radio-result]");
     let selectedDecision = "";
     let speechToken = 0;
 
@@ -248,6 +260,13 @@
       prevBtn.disabled = index <= 0;
       nextBtn.disabled = index >= segments.length - 1;
       rateBtn.textContent = rate.toFixed(rate % 1 === 0 ? 1 : 2) + "x";
+      if (dismiss) {
+        actions.hidden = seg.kind === "question";
+        action.hidden = Boolean(seg.result);
+        action.textContent = seg.kind === "summary" ? "朝の報告を確認済みにする"
+          : seg.kind === "owner" ? "完了にする" : "通知を確認済みにする";
+        result.textContent = seg.result || statusMessage || "";
+      }
       replyBox.hidden = !seg.canReply;
       renderDecisionChoices(seg);
       draftBox.hidden = !pendingReplyText;
@@ -256,7 +275,7 @@
     }
 
     function speakCurrent() {
-      if (!speechSupported || !dialog.open || activeDialog !== dialog) return;
+      if (submitting || !speechSupported || !dialog.open || activeDialog !== dialog) return;
       stopSpeech();
       const seg = segments[index];
       if (!seg) return;
@@ -297,6 +316,48 @@
         failed();
       }
     }
+
+    if (dismiss) action.onpointerdown = action.onfocus = () => { if (playing) stopSpeech(); };
+    if (dismiss) action.onclick = async () => {
+      const seg = segments[index];
+      if (submitting || seg.result || seg.kind === "question") return;
+      stopSpeech();
+      stopDictation();
+      submitting = true;
+      action.disabled = prevBtn.disabled = nextBtn.disabled = playBtn.disabled = true;
+      const busyLabel = "記録しています…";
+      result.style.visibility = "hidden";
+      window.takaLoading?.setButtonBusy(action, true, busyLabel);
+      try {
+        const current = liveBoard.overview();
+        if (current?.boardId !== overview.boardId || current.today !== overview.today)
+          throw Error("朝の報告を開き直してください。");
+        if (seg.kind === "summary") {
+          dismiss();
+          seg.result = "朝の報告を確認済みにしました。";
+        } else {
+          await liveBoard.saveMorningItem(overview.boardId, seg);
+          seg.result = seg.kind === "owner" ? "完了を記録しました。" : "通知を確認済みにしました。";
+        }
+        action.hidden = true;
+        result.textContent = seg.result;
+      } catch (err) {
+        result.textContent = err.message || "記録できませんでした。もう一度お試しください。";
+      } finally {
+        submitting = false;
+        result.style.visibility = "";
+        window.takaLoading?.setButtonBusy(action, false, busyLabel);
+        action.disabled = false;
+        prevBtn.disabled = index <= 0;
+        nextBtn.disabled = index >= segments.length - 1;
+        playBtn.disabled = !speechSupported;
+        if (dialog.open) {
+          const target = !seg.result ? action : !nextBtn.disabled ? nextBtn : prevBtn.disabled ? rateBtn : prevBtn;
+          if (document.activeElement === document.body || document.activeElement === action || document.activeElement === dialog)
+            target.focus({ preventScroll: true });
+        }
+      }
+    };
 
     playBtn.onclick = () => {
       if (playing) stopSpeech();
@@ -441,7 +502,11 @@
       stopSpeech();
       stopDictation();
       dialog.remove();
-      if (activeDialog === dialog) activeDialog = null;
+      if (activeDialog === dialog) {
+        activeDialog = null;
+        if (segments[0].result && liveBoard.boardId() === overview.boardId)
+          document.querySelector("#notice-heading")?.focus({ preventScroll: true });
+      }
     };
 
     renderSegment();

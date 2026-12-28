@@ -22,8 +22,8 @@ export default {
     // 2. model.js: notice ack & undo ETag invalidation & forced sync
     [
       "model",
-      "      noticeVersion++;\n      lastBoardEtag = \"\";\n      renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));",
-      "      noticeVersion++;\n      renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));",
+      "    noticeVersion++;\n    lastBoardEtag = \"\";\n    renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));",
+      "    noticeVersion++;\n    renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));",
       "frontend-round2-regressions",
     ],
     [
