@@ -416,24 +416,39 @@ export async function runSmokeAgainstDriver({
         const errors = [];
         window.addEventListener("error", (e) => errors.push(e.message || "error"));
         window.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason || "rejection")));
-        const waitFor = (fn, ms = 25000) =>
+        const waitFor = (label, fn, ms = 25000) =>
           new Promise((resolve, reject) => {
             const deadline = Date.now() + ms;
             const tick = () => {
               const val = fn();
               if (val) return resolve(val);
-              if (Date.now() >= deadline) return reject(new Error("Timed out waiting for DOM state"));
+              if (Date.now() >= deadline) {
+                return reject(
+                  new Error(
+                    "Timed out waiting for " +
+                      label +
+                      " (hash=" +
+                      location.hash +
+                      ", cards=" +
+                      document.querySelectorAll("#cards .card").length +
+                      ", dialogs=" +
+                      document.querySelectorAll("dialog[open]").length +
+                      ")",
+                  ),
+                );
+              }
               setTimeout(tick, 100);
             };
             tick();
           });
 
         (async () => {
-          await waitFor(() => {
+          await waitFor("todo card", () => {
             const load = document.getElementById("load-state");
             const card = document.querySelector("#cards .card");
             return card && (!load || load.hidden);
           });
+          await waitFor("install chip", () => document.body.hasAttribute("data-installable"), 15000).catch(() => {});
 
           const viewport = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
           const appleCapable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute("content") || "";
@@ -454,25 +469,34 @@ export async function runSmokeAgainstDriver({
           let installGuideHasSafariStep = false;
           if (installBtn) {
             installBtn.click();
-            const guide = await waitFor(() => document.querySelector("dialog.install-guide"));
+            const guide = await waitFor("install guide", () => document.querySelector("dialog.install-guide"));
             installGuideHasSafariStep = Boolean(guide.textContent && guide.textContent.includes("Safari の共有ボタン"));
             guide.querySelector("button")?.click();
+            if (guide.isConnected && guide.open && typeof guide.close === "function") guide.close();
+            await waitFor("install guide closed", () => !document.querySelector("dialog.install-guide"));
           }
 
-          // Reply to the seeded question card on Todo.
+          // Reply to the seeded question card on Todo after modal inert state is fully cleared.
           const card = document.querySelector("#cards .card");
-          const textarea = card?.querySelector("textarea");
+          const replyForm = card?.querySelector("form.reply");
+          const textarea = replyForm?.querySelector("textarea") || card?.querySelector("textarea");
           if (textarea) {
             textarea.value = "Simulatorから確認しました";
             textarea.dispatchEvent(new Event("input", { bubbles: true }));
           }
           const sendBtn =
+            replyForm?.querySelector('button[type="submit"]') ||
             card?.querySelector('button[type="submit"]') ||
             [...(card?.querySelectorAll("button") || [])].find((b) => /返信|送信/.test(b.textContent || ""));
           let todoReplySubmitted = false;
           if (sendBtn) {
-            sendBtn.click();
-            await waitFor(() => !document.querySelector("#cards .card textarea") || document.querySelector("#cards .card textarea")?.value === "");
+            await waitFor("reply submit enabled", () => !sendBtn.disabled);
+            if (replyForm && typeof replyForm.requestSubmit === "function") {
+              replyForm.requestSubmit(sendBtn);
+            } else {
+              sendBtn.click();
+            }
+            await waitFor("reply clear", () => !document.querySelector("#cards .card textarea") || document.querySelector("#cards .card textarea")?.value === "");
             todoReplySubmitted = true;
           }
 
@@ -491,16 +515,16 @@ export async function runSmokeAgainstDriver({
 
           // Check #tasks and #schedules overflow.
           location.hash = "#tasks";
-          await waitFor(() => !document.getElementById("page-tasks")?.hidden);
+          await waitFor("tasks page", () => !document.getElementById("page-tasks")?.hidden);
           const tasksOverflow = document.documentElement.scrollWidth > window.innerWidth;
 
           location.hash = "#schedules";
-          await waitFor(() => !document.getElementById("page-schedules")?.hidden);
+          await waitFor("schedules page", () => !document.getElementById("page-schedules")?.hidden);
           const schedulesOverflow = document.documentElement.scrollWidth > window.innerWidth;
 
           // Check non-standalone iOS Push gate in #notifications.
           location.hash = "#notifications";
-          const pushBadge = await waitFor(() => {
+          const pushBadge = await waitFor("push badge", () => {
             const badge = document.querySelector("#notices .device-push h3 small");
             return badge && badge.textContent && badge.textContent !== "確認中" ? badge : null;
           });
