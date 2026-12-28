@@ -1248,7 +1248,7 @@ function hayateContextDraft({
     if (countsEl) {
       countsEl.textContent = `タスク・指示 ${items.length}/${hayateContextMax}件 ・ 画像 ${images.length}/3枚`;
     }
-    const hasAny = items.length > 0 || images.length > 0;
+    const hasAny = manageMode && (items.length > 0 || images.length > 0);
     activeSection.hidden = !hasAny;
     if (!hasAny) {
       activeList.replaceChildren();
@@ -1453,11 +1453,14 @@ function hayateContextDraft({
     picker.dataset.manage = String(manage);
     if (!manage && !isLiveActive?.()) {
       const dialogRect = dialog.getBoundingClientRect();
-      const anchor = dock && !dock.hidden ? dock : form;
-      const anchorRect = anchor.getBoundingClientRect();
-      if (dialogRect.height && anchorRect.top > dialogRect.top) {
-        const bottomOffset = Math.max(12, Math.round(dialogRect.bottom - anchorRect.top + 8));
-        const availableAbove = Math.max(200, Math.round(anchorRect.top - dialogRect.top - 78));
+      const dockRect = dock && !dock.hidden ? dock.getBoundingClientRect() : null;
+      const formRect = form.getBoundingClientRect();
+      const preferredTop = dockRect ? dockRect.top : formRect.top;
+      const roomAbovePreferred = preferredTop - dialogRect.top - 78;
+      const anchorTop = roomAbovePreferred >= 240 ? preferredTop : formRect.top;
+      if (dialogRect.height && anchorTop > dialogRect.top) {
+        const bottomOffset = Math.max(12, Math.round(dialogRect.bottom - anchorTop + 8));
+        const availableAbove = Math.max(220, Math.round(anchorTop - dialogRect.top - 78));
         picker.style.bottom = bottomOffset + "px";
         picker.style.maxHeight = availableAbove + "px";
       }
