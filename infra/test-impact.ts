@@ -46,6 +46,7 @@ const maxSerialTests = 160;
 const sharedFiles = new Set([
   "bun.lock", "infra/ci-scope.ts", "infra/test-impact.ts", "infra/build-test-impact.ts",
   "app/scripts/assets.mjs", "app/src/app/layout.tsx",
+  "app/playwright.ios-suite.ts", "app/playwright.shared.ts",
 ]);
 function isShared(file: string) {
   return sharedFiles.has(file) ||

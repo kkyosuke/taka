@@ -62,7 +62,7 @@ test("PR・preview・中断では通知しない。main と v* タグの本番�
   const jobs = parse(readFileSync("../.github/workflows/ci.yml", "utf8")).jobs;
   const alert = jobs.release_failure;
   assert.deepEqual(alert.needs, [
-    "plan", "checks", "mutations", "e2e", "e2e_pr", "verify",
+    "plan", "checks", "mutations", "e2e", "e2e_pr", "e2e_ios", "verify",
     "release_head", "deploy", "releasable", "release_tag", "deploy_prd",
   ]);
   assert.equal(

@@ -12,6 +12,8 @@
     "typecheck": "node scripts/assets.mjs && tsc --noEmit",
     "lint": "oxlint src tests",
     "test:e2e": "playwright test",
+    "test:e2e:ios": "playwright test -c playwright.ios.config.ts",
+    "test:ios:simulator": "node scripts/ios-simulator-smoke.ts",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:generate": "drizzle-kit generate",
     "test:db": "node --test tests/db/*.test.ts",

@@ -14,7 +14,36 @@ const mutationRunnerPaths = new Set([
 ]);
 const infraMutationExtraPaths = new Set([
   ".github/workflows/ci.yml",
+  ".github/workflows/ios-simulator.yml",
   "app/scripts/deployment-release.mjs",
+]);
+
+const iosWebkitImpactPrefixes = [
+  "app/public/live/",
+  "docs/mockups/",
+  "docs/site/",
+  "app/src/ui/",
+  "app/src/app/login/",
+  "app/src/app/register/",
+  "app/src/app/consent/",
+  "app/src/app/account/",
+];
+
+const iosWebkitImpactExactPaths = new Set([
+  "app/playwright.ios.config.ts",
+  "app/playwright.ios-suite.ts",
+  "app/playwright.shared.ts",
+  "app/public/taka.webmanifest",
+  "app/public/push-sw.js",
+  "app/scripts/assets.mjs",
+  "app/scripts/launch-images.mjs",
+  "app/src/app/app/route.ts",
+  "app/src/app/layout.tsx",
+  "app/src/app/style.css",
+  "app/src/shared/home-screen.ts",
+  "app/src/shared/companions.ts",
+  "app/tests/db/ios-safari-contracts.test.ts",
+  "app/tests/mutations/ios-safari-contracts.mjs",
 ]);
 
 const workerImpactPrefixes = [
@@ -124,12 +153,14 @@ export type VerificationPlan = {
   scope: "docs" | "pr-fast" | "pr-specs" | "full";
   specs: string[];
   worker: boolean;
+  iosWebkit: boolean;
   mutations: MutationTargets;
 };
 
 export type PlanForOptions = {
   exists?: (path: string) => boolean;
   appMutationIndex?: ReadonlyMap<string, readonly string[]>;
+  iosWebkitSpecs?: ReadonlySet<string>;
 };
 
 function emptyMutations(): MutationTargets {
@@ -152,6 +183,36 @@ function addIndexEntry(index: Map<string, Set<string>>, repoPath: string, suite:
     index.set(normalized, suites);
   }
   suites.add(suite);
+}
+
+export function loadIosWebkitSpecs(cwd = process.cwd()): Set<string> {
+  const suiteFile = join(cwd, "app/playwright.ios-suite.ts");
+  if (!existsSync(suiteFile)) return new Set(["app/tests/ios-safari.spec.ts"]);
+  const source = readFileSync(suiteFile, "utf8");
+  const specs = new Set<string>();
+  for (const match of source.matchAll(/["'](tests\/[a-z0-9-]+\.spec\.ts)["']/g)) {
+    specs.add("app/" + match[1]);
+  }
+  return specs;
+}
+
+export function needsIosWebkitCheck(
+  changes: readonly string[],
+  iosSpecs: ReadonlySet<string> = new Set(["app/tests/ios-safari.spec.ts"]),
+): boolean {
+  return changes.some((path) => {
+    const normalized = posix.normalize(path);
+    if (iosWebkitImpactExactPaths.has(normalized) || iosSpecs.has(normalized)) return true;
+    if (iosWebkitImpactPrefixes.some((prefix) => normalized.startsWith(prefix))) return true;
+    if (
+      normalized.startsWith("app/src/app/") &&
+      !normalized.startsWith("app/src/app/api/") &&
+      /\.(?:tsx|css)$/.test(normalized)
+    ) {
+      return true;
+    }
+    return false;
+  });
 }
 
 export function needsWorkerCheck(changes: readonly string[]): boolean {
@@ -283,7 +344,7 @@ export function loadAppMutationIndex(cwd = process.cwd()): Map<string, string[]>
 }
 
 // PRs run lightweight verification plus diff-targeted mutations, impact-based Worker
-// checks, and changed + related/core UI Playwright specs.
+// and Mobile Safari WebKit checks, and changed + related/core UI Playwright specs.
 // Directories below docs/ ship with the app and are never treated as docs-only.
 export function planFor(
   paths: string[],
@@ -294,11 +355,15 @@ export function planFor(
   const exists = options.exists ?? (() => true);
   const appMutationIndex = options.appMutationIndex ?? new Map<string, readonly string[]>();
 
-  if (!paths.length) return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+  if (!paths.length) {
+    return { scope: "full", specs: [], worker: false, iosWebkit: false, mutations: emptyMutations() };
+  }
   const changes = paths.filter((path) => !docPath.test(path));
-  if (!changes.length) return { scope: "docs", specs: [], worker: false, mutations: emptyMutations() };
+  if (!changes.length) {
+    return { scope: "docs", specs: [], worker: false, iosWebkit: false, mutations: emptyMutations() };
+  }
   if (changes.some((path) => mutationRunnerPaths.has(path))) {
-    return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+    return { scope: "full", specs: [], worker: false, iosWebkit: false, mutations: emptyMutations() };
   }
 
   const matchedAppSuites = new Set<string>();
@@ -314,10 +379,11 @@ export function planFor(
     infra: changes.some((path) => path.startsWith("infra/") || infraMutationExtraPaths.has(path)),
   };
   const worker = needsWorkerCheck(changes);
+  const iosWebkit = needsIosWebkitCheck(changes, options.iosWebkitSpecs);
   const specs = relatedSpecsFor(changes, exists);
 
-  if (specs.length) return { scope: "pr-specs", specs, worker, mutations };
-  return { scope: "pr-fast", specs: [], worker, mutations };
+  if (specs.length) return { scope: "pr-specs", specs, worker, iosWebkit, mutations };
+  return { scope: "pr-fast", specs: [], worker, iosWebkit, mutations };
 }
 
 export function verificationPlan(
@@ -329,7 +395,7 @@ export function verificationPlan(
 ): VerificationPlan {
   const full = (reason: string): VerificationPlan => {
     explain(reason);
-    return { scope: "full", specs: [], worker: false, mutations: emptyMutations() };
+    return { scope: "full", specs: [], worker: false, iosWebkit: false, mutations: emptyMutations() };
   };
   if (event !== "pull_request" || !/^[0-9a-f]{40}$/.test(base))
     return full("PR 以外の実行、または比較元を特定できないため全件実行");
@@ -343,7 +409,11 @@ export function verificationPlan(
     const diff = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--");
     const paths = diff.split("\0").filter(Boolean);
     const exists = (path: string) => existsSync(join(cwd, path));
-    const plan = planFor(paths, { exists, appMutationIndex: loadAppMutationIndex(cwd) });
+    const plan = planFor(paths, {
+      exists,
+      appMutationIndex: loadAppMutationIndex(cwd),
+      iosWebkitSpecs: loadIosWebkitSpecs(cwd),
+    });
     if (plan.scope === "docs") {
       explain("説明資料のみ");
       return plan;
@@ -374,12 +444,14 @@ if (import.meta.main) {
   }
   const specs = plan.specs.join(" ");
   const worker = String(plan.worker);
+  const iosWebkit = String(plan.iosWebkit);
   const appMutations = plan.mutations.appSuites.join(",");
   const mcpMutations = String(plan.mutations.mcp);
   const infraMutations = String(plan.mutations.infra);
   const details = [
     specs ? `specs=${specs}` : "",
     plan.worker ? "worker=true" : "",
+    plan.iosWebkit ? "ios_webkit=true" : "",
     appMutations ? `app_mutations=${appMutations}` : "",
     plan.mutations.mcp ? "mcp_mutations=true" : "",
     plan.mutations.infra ? "infra_mutations=true" : "",
@@ -389,6 +461,6 @@ if (import.meta.main) {
   console.log("Verification scope:", plan.scope, details ? `(${details})` : "");
   appendFileSync(
     process.env.GITHUB_OUTPUT!,
-    `scope=${plan.scope}\nspecs=${specs}\nworker=${worker}\napp_mutations=${appMutations}\nmcp_mutations=${mcpMutations}\ninfra_mutations=${infraMutations}\n`,
+    `scope=${plan.scope}\nspecs=${specs}\nworker=${worker}\nios_webkit=${iosWebkit}\napp_mutations=${appMutations}\nmcp_mutations=${mcpMutations}\ninfra_mutations=${infraMutations}\n`,
   );
 }
