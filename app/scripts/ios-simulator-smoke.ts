@@ -297,10 +297,10 @@ export async function runSmokeAgainstDriver({
         const done = arguments[arguments.length - 1];
         const errors = [];
         window.addEventListener("error", (e) => errors.push(e.message || "error"));
-        const deadline = Date.now() + 15000;
+        const deadline = Date.now() + 25000;
         const poll = () => {
           const input = document.querySelector('input[autocomplete="username"], input[type="email"]');
-          if (input) {
+          if (input && !input.disabled) {
             done({
               userAgent: navigator.userAgent,
               emailFontSize: parseFloat(getComputedStyle(input).fontSize) || 0,
@@ -312,9 +312,9 @@ export async function runSmokeAgainstDriver({
           if (Date.now() >= deadline) {
             done({
               userAgent: navigator.userAgent,
-              emailFontSize: 0,
+              emailFontSize: input ? parseFloat(getComputedStyle(input).fontSize) || 0 : 0,
               overflow: true,
-              pageErrors: [...errors, "login email input not found"],
+              pageErrors: [...errors, input ? "login email input stayed disabled" : "login email input not found"],
             });
             return;
           }
@@ -329,14 +329,26 @@ export async function runSmokeAgainstDriver({
       sessionId,
       `
         const [email, done] = arguments;
-        fetch("/api/auth/email-otp/send-verification-otp", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email, type: "sign-in" }),
-        })
-          .then((res) => done({ ok: res.ok, error: res.ok ? undefined : "HTTP " + res.status }))
-          .catch((err) => done({ ok: false, error: String(err) }));
+        (async () => {
+          let lastError = "unknown";
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const res = await fetch("/api/auth/email-otp/send-verification-otp", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ email, type: "sign-in" }),
+              });
+              if (res.ok) return done({ ok: true });
+              lastError = "HTTP " + res.status;
+              if (res.status < 500) break;
+            } catch (err) {
+              lastError = String(err);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+          done({ ok: false, error: lastError });
+        })();
       `,
       [email],
     );
@@ -351,15 +363,26 @@ export async function runSmokeAgainstDriver({
         const [email, otp, done] = arguments;
         (async () => {
           const post = async (url, data, extraHeaders = {}) => {
-            const res = await fetch(url, {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "content-type": "application/json", ...extraHeaders },
-              body: JSON.stringify(data),
-            });
-            const json = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(url + " -> HTTP " + res.status);
-            return json;
+            let lastErr;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                const res = await fetch(url, {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "content-type": "application/json", ...extraHeaders },
+                  body: JSON.stringify(data),
+                });
+                const json = await res.json().catch(() => ({}));
+                if (res.ok) return json;
+                lastErr = new Error(url + " -> HTTP " + res.status);
+                if (res.status < 500) throw lastErr;
+              } catch (err) {
+                lastErr = err;
+                if (err instanceof Error && err.message.includes(" -> HTTP ")) throw err;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 600));
+            }
+            throw lastErr;
           };
           await post("/api/auth/sign-in/email-otp", { email, otp });
           const legalRes = await fetch("/api/legal", { credentials: "same-origin" });
@@ -606,7 +629,8 @@ async function main(): Promise<void> {
   execFileSync("bun", ["run", "db:migrate"], { env: serverEnv, stdio: "inherit" });
 
   const children: ChildProcess[] = [];
-  const server = spawn("bun", ["run", "dev", "--hostname", "127.0.0.1", "--port", String(appPort)], {
+  // Omit --hostname so Node binds dual-stack (::1 + 127.0.0.1) for http://localhost on macOS.
+  const server = spawn("bun", ["run", "dev", "--port", String(appPort)], {
     env: serverEnv,
     stdio: "inherit",
   });
@@ -619,6 +643,11 @@ async function main(): Promise<void> {
 
   try {
     await waitForHttpOk(`${baseURL}/login`);
+    // Pre-compile API/app routes before MobileSafari issues in-page fetches.
+    await Promise.all([
+      fetch(`${baseURL}/api/auth/get-session`).catch(() => {}),
+      fetch(`${baseURL}/app`, { redirect: "manual" }).catch(() => {}),
+    ]);
     const snapshot = await runSmokeAgainstDriver({
       driverEndpoint: `http://127.0.0.1:${driverPort}`,
       baseURL,
