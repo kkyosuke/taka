@@ -516,10 +516,10 @@ function renderBoard({ historyOnly = false } = {}) {
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const period = (r) => periods.has(r) ? `<div class="board-period">${periods.get(r)}</div>` : "";
   const boardCard = (r) =>
-    period(r) + assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    period(r) + assignmentCard(r, `<article class="card task-list-card" data-task-id="${liveBoard ? escapeHtml(r.id) : r.id}">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) => {
     const assign = liveBoard && r.raw.status === "pending";
-    return `${period(r)}<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
+    return `${period(r)}<article class="row task-list-card" data-task-id="${liveBoard ? escapeHtml(r.id) : r.id}" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
       ${taskAvatar(r)}<div>
         <div class="author">${taskTitle(r)}</div>
         ${taskSnippet(r)}
@@ -598,6 +598,7 @@ function renderBoard({ historyOnly = false } = {}) {
       container.querySelector("[data-board-history]")?.focus({ preventScroll: true });
     });
   }
+  window.takaBulkActions?.decorate(activeSurface);
 }
 function renderPlans() {
   dirty.schedules = false;
@@ -719,6 +720,7 @@ dialog.oncancel = (e) => {
   goBack();
 };
 document.addEventListener("click", (e) => {
+  if (window.takaBulkActions?.handleCardClick(e)) return;
   let a = e.target.closest("a");
   if (!a && e.button === 0 && !e.target.closest("button, input, select, textarea, .mobile-task-message")) {
     const card = e.target.closest(".task-list-card");
@@ -817,7 +819,10 @@ function route() {
     if (currentPage === "todo" && !landing) window.takaTodoFlight?.leave();
     const leftCreate = currentPage === "create";
     if (leftCreate) liveBoard?.unmountCreate();
-    if (page !== "tasks") taskFilterBar.close();
+    if (page !== "tasks") {
+      taskFilterBar.close();
+      window.takaBulkActions?.onRouteChange(page);
+    }
     currentPage = page;
     document
       .querySelectorAll("main>section")
