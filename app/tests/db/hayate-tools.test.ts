@@ -596,3 +596,31 @@ test("質問IDをモデルに渡さずにサーバーで返信案を元の質問
   assert.deepEqual(result, { tool: "propose_action", ...args, questionId: question.latestEventId });
   assert.ok(!offer.queries[0].includes(question.latestEventId));
 });
+
+test("長い相談でも具体案と直後の訂正を原文で引き継ぎ、要約や別の会話に混ぜない", async t => {
+  const {db,actor}=await fixture(t);
+  const prior = {question:"受付の混雑にはどう対応する？",answer:"入場口を東西に分け、色別の案内板を置く。"};
+  const correction = {question:"東口だけにして",answer:"東口に色別の案内板を置きます。"};
+  const history = [
+    ...Array.from({length:5},()=>({question:"古い話題",answer:"例".repeat(4500)})),
+    {...prior,answer:"案".repeat(4600)+prior.answer},
+    {...correction,question:"補".repeat(4600)+correction.question},
+  ];
+  const proposal = {title:"東口の混雑対策",description:correction.answer};
+  const {env,queries}=provider([{text:"以前の話題"}, {functionCall:{name:"propose_task",args:proposal}}, {text:"どの内容ですか？"}]);
+  const request = {...input,question:"タスクを作成して"};
+  const result = await askBoard(db,actor,{...request,history},env);
+  assert.equal(result.memory?.consumed,5);
+  assert.doesNotMatch(queries[0],/受付の混雑|東口だけ/);
+  const {contents,systemInstruction,toolConfig}=JSON.parse(queries[1]);
+  assert.equal(toolConfig,undefined);
+  assert.match(systemInstruction.parts[0].text,/直前の回答/);
+  assert.deepEqual(contents.map((c:{role:string})=>c.role),["user","model","user","model","user"]);
+  assert.equal(JSON.parse(contents[0].parts[0].text).question,prior.question);
+  assert.equal(contents[1].parts[0].text,history[5].answer);
+  assert.equal(JSON.parse(contents[2].parts[0].text).question,history[6].question);
+  assert.equal(contents[3].parts[0].text,correction.answer);
+  assert.equal(JSON.parse(contents[4].parts[0].text).question,request.question);
+  await askBoard(db,actor,request,env);
+  assert.doesNotMatch(queries[2],/受付の混雑|東口だけ|色別の案内板/);
+});

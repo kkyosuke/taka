@@ -1021,3 +1021,25 @@ test("Liveで詳細を開き、拒否の確定結果だけを同じ通話とチ�
     expect(textPosts[0]).toMatchObject({ history: [{ question: "1番を開いて" }, { answer: "#1 実行を拒否しました。" }] });
   } finally { await session.close(); }
 });
+
+test("音声の割り込み後も直前の相談と回答を分けて文字の作成依頼へ引き継ぐ", async ({page}) => {
+  const session = await workspaceSession(page,"spoken-followup",390);
+  const { chat, stage, drain, textPosts, upstream } = session;
+  try {
+    const question = "展示の行列を減らすには？";
+    const answer = "予約の時間帯を分けるとよさそうです。";
+    upstream.emit({serverContent:{inputTranscription:{text:"前の話"},outputTranscription:{text:"途中の返答"}}});
+    upstream.emit({serverContent:{interrupted:true}});
+    upstream.emit({serverContent:{inputTranscription:{text:question},outputTranscription:{text:answer},turnComplete:true}});
+    await drain();
+    await stage.locator("[data-live-end]").click();
+    expect(textPosts).toHaveLength(0);
+    const field = chat.locator(".ask-message textarea");
+    await field.fill("タスクを作成して");
+    await field.press("Control+Enter");
+    await expect(chat.locator(".hayate-answer")).toHaveText("履歴を確認しました");
+    expect(textPosts).toEqual([expect.objectContaining({
+      question:"タスクを作成して",history:[{question:"前の話",answer:"途中の返答"},{question,answer}],
+    })]);
+  } finally { await session.close(); }
+});

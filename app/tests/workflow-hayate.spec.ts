@@ -609,3 +609,41 @@ test("ユーザー別のAIレート制限(429)時は待機案内を表示し入�
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
   expect(sent.map((row) => row.question)).toEqual(["こんにちは"]);
 });
+
+test("相談の結論を「タスクを作成して」で提案に引き継ぎ、確定前は保存しない", async ({page}) => {
+  await setup(page,"chat-follow-up");
+  const advice = "配送先の確認漏れにはどう対処する？";
+  const conclusion = "発送前に宛先を二人で照合する。";
+  const title = "発送前の宛先照合";
+  let latest = "";
+  const writes:string[] = [];
+  page.on("request", req => {
+    if (req.method()==="POST" && req.url().endsWith("/api/tasks/requests")) writes.push(req.url());
+  });
+  const sent = await stubHayate(page, question => {
+    if (question === advice) return {text:"背景".repeat(2550)+"\n"+conclusion};
+    return latest.endsWith(conclusion) ? call("propose_task",{title,description:conclusion}) :
+      call("ask_user",{question:"どの内容ですか？"});
+  }, query => {
+    const {contents} = query as {contents:{role:string;parts:{text:string}[]}[]};
+    const previous = contents.at(-2);
+    latest = previous?.role === "model" ? previous.parts[0].text : "";
+  });
+  await page.goto("/app#todo");
+  await openHayateShortcut(page);
+  const chat = page.locator(".hayate-ask");
+  const field = chat.locator(".ask-message textarea");
+  for (const text of [advice,"タスクを作成して"]) {
+    await field.fill(text);
+    await field.press("Control+Enter");
+    await confirmAsk(chat);
+  }
+  expect(sent[1].history?.[0].answer).toContain(conclusion);
+  expect(latest.length).toBeLessThanOrEqual(5000);
+  await openProposal(chat);
+  await expect(chat.locator(".hayate-proposal-body dd")).toHaveText([title,conclusion]);
+  await capture(page,"chat-task-context");
+  expect(writes).toEqual([]);
+  await chat.getByRole("button",{name:"今回は作らない"}).click();
+  expect(writes).toEqual([]);
+});

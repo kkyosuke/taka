@@ -7,6 +7,8 @@ export default {
     "tools": "src/server/tasks/hayate-tools.ts",
   },
   cases: [
+    ["diagnostic", "let keep = 2;", "let keep = 1;"],
+    ["hayatePrompt", "直前の回答で提案した解決策や推敲文", "画面名"],
     ["tools", 'const task = (await tasks()).find(t => t.number === params.number);', 'const task = (await tasks())[0];'],
     ["tools", 'name === "show_task" || name === "show_calendar"', 'name === "show_calendar"'],
     ["diagnostic", "return { ...tool.card, questionId, ...extra };", "return { ...tool.card, ...extra };"],
