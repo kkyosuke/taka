@@ -23,6 +23,16 @@ function waitingReason(t, now = Date.now()) {
   return null;
 }
 
+// Classify the filtered rows at one instant, preserving order and blocker precedence.
+function splitStartWait(items, now = Date.now()) {
+  const regular = [], waiting = [];
+  for (const row of items) {
+    const timed = waitingReason(row.raw, now)?.[0] === "開始時刻待ち";
+    (timed ? waiting : regular).push(row);
+  }
+  return { regular, waiting };
+}
+
 // Each level counts its direct children once. A cancelled child no longer blocks completion.
 const childProgressStages = [
   ["completed", "完了"],

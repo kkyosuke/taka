@@ -64,3 +64,21 @@ test("下辺を子タスクごとに区切り、完了分だけ左から塗り�
   assert.deepEqual(segments(2), [false]);
   assert.equal(bar(3), "");
 });
+
+test("開始時刻待ちだけを順序を保って分離し、先行待ちと開始済みを残す", () => {
+  const split = runInNewContext(readFileSync("public/live/reasons.js", "utf8") + "\nsplitStartWait");
+  const startAt = "2030-01-01T00:00:00Z";
+  const pending = { status: "pending", blockedBy: [] };
+  const rows = [
+    { raw: { ...pending, startAt } },
+    { raw: pending },
+    { raw: { ...pending, startAt, hasPrivateBlocker: true } },
+    { raw: { ...pending, stepStartAt: startAt } },
+    { raw: { ...pending, scheduledAt: startAt, blockedBy: ["a"] } },
+    { raw: { ...pending, scheduledAt: startAt } },
+  ];
+  const before = split(rows, Date.parse(startAt) - 1);
+  assert.deepEqual([...before.waiting], [rows[0], rows[3], rows[5]]);
+  assert.deepEqual([...before.regular], [rows[1], rows[2], rows[4]]);
+  assert.deepEqual([...split(rows, Date.parse(startAt)).regular], rows);
+});
