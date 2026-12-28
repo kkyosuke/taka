@@ -291,6 +291,24 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await field.press("Control+Enter");
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined, project.id, project.id]);
+  await field.fill("来週の案内を準備したい");
+  await field.press("Control+Enter");
+  await confirmAsk(dialog);
+  const proposal = dialog.getByRole("button",{name:/タスク案を確認/});
+  await expect(proposal).toBeVisible();
+  page.once("dialog", prompt=>prompt.dismiss());
+  await dialog.locator(".ask-new-chat").tap();
+  await expect(proposal).toBeVisible();
+  page.once("dialog", prompt=>prompt.accept());
+  await dialog.locator(".ask-new-chat").tap();
+  await expect(picker).toHaveText("未設定");
+  await expect(proposal).toHaveCount(0);
+  await expect(field).not.toBeFocused();
+  await field.fill("こんにちは");
+  await field.press("Control+Enter");
+  await confirmAsk(dialog);
+  expect(payloads).toEqual([undefined,project.id,project.id,project.id,undefined]);
+  expect(await matching()).toMatchObject([{projectId:project.id,quickProjectLocked:true}]);
 });
 
 test.describe("PCの質問欄", () => {

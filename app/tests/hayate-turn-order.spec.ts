@@ -116,6 +116,71 @@ test("待機中に取り消し・再編集した文は送信しない",async({pa
   expect(requests).toEqual(["こんにちは"]);
 });
 
+for (const width of [320,390,1280]) test.describe("新しい会話 "+width,()=>{
+  test.use({isMobile:width<800,hasTouch:width<800});
+  if(width<800) test.use({userAgent:"Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"});
+  test("取消で下書きを保ち、確定後は待機文も遅い回答も引き継がない",async({page})=>{
+    await page.setViewportSize({width,height:844});
+    await seedDisplay(page,width===320 ? {theme:"dark",textSize:"largest"} : {theme:"light"});
+    if(width===320) {
+      await page.emulateMedia({reducedMotion:"reduce"});
+      await page.addInitScript(()=>{
+        const media=window.matchMedia.bind(window);
+        window.matchMedia=q=>media(q==="(display-mode: standalone)"?"all":q);
+      });
+    }
+    const {chat,field,send,requests,sent,release,answer}=await delayedChat(page,"fresh-"+width);
+    const reset=chat.getByRole("button",{name:"新しい会話を始める"});
+    const ended=page.waitForResponse(r=>r.url().endsWith("/ask"));
+    const prompts:string[]=[];
+    page.on("dialog",async prompt=>{
+      prompts.push(prompt.message());
+      if(prompts.length===1) await prompt.dismiss();
+      else await prompt.accept();
+    });
+    try {
+      await field.fill("次の質問");
+      await send.click();
+      const box=(await reset.boundingBox())!;
+      expect(Math.min(box.width,box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.x+box.width).toBeLessThanOrEqual((await chat.locator("h2").boundingBox())!.x);
+      await capture(page,"new-chat-before-"+width);
+      if(width<800) await reset.tap();
+      else await reset.press("Enter");
+      await expect(field).toHaveValue("次の質問");
+      await expect(chat.getByText("回答後に送信",{exact:true})).toBeVisible();
+      await reset.click();
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("下書き");
+      expect(prompts[1]).toContain("回答待ち");
+      await expect(field).toHaveValue("");
+      await expect(chat.locator("header [autofocus]")).toBeFocused();
+      await capture(page,"new-chat-after-"+width);
+    } finally {release();}
+    await (await ended).finished();
+    await field.fill("ありがとう");
+    await send.click();
+    await expect(answer).toContainText("どういたしまして");
+    expect(requests).toEqual(["こんにちは","ありがとう"]);
+    expect(sent[1].conversationId).not.toBe(sent[0].conversationId);
+    for(const key of ["history","summary","focus","contexts","images","projectId"]) expect(sent[1]).not.toHaveProperty(key);
+    await expect(chat.locator(".hayate-chat-history")).toBeEmpty();
+  });
+});
+
+test("新しい会話は通信失敗後もオフラインで切り替えられる",async({page})=>{
+  const {chat,field,requests,release}=await delayedChat(page,"fresh-fail",true);
+  release();
+  await expect(field).toHaveValue("こんにちは");
+  await page.context().setOffline(true);
+  page.once("dialog",prompt=>prompt.accept());
+  await chat.locator(".ask-new-chat").click();
+  await expect(field).toHaveValue("");
+  await expect(field).not.toBeFocused();
+  await expect(chat.locator(".hayate-answer")).toBeEmpty();
+  expect(requests).toEqual(["こんにちは"]);
+});
+
 test("閉じた相談の待機文や応答を次の会話へ渡さない",async({page})=>{
   const {chat,field,send,requests,sent,release}=await delayedChat(page,"close");
   const ended=page.waitForResponse(r=>r.url().endsWith("/ask"));

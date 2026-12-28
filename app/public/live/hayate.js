@@ -1121,6 +1121,11 @@ function bindAskPull(dialog, available, release, header = dialog.querySelector("
   });
 }
 
+// Native close events run later. Do not reopen over a different account or route.
+function canRestartHayate(restart, boardId, userId, url) {
+  return !!restart && restart.boardId === boardId && restart.userId === userId && restart.url === url;
+}
+
 // Only an explicitly submitted, unchanged follow-up may use the completed turn.
 function hayateFollowUpReady(next, draft, keys, hasImages) {
   return !!next && next.draft === draft && !hasImages &&
@@ -1161,8 +1166,11 @@ function openHayate(orb = null, consultation = null, options = null) {
           <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を相棒 AI での回答生成のために送信します。リアルタイム音声会話ではマイク音声も同様に送信します。「相談中」のタスクは外すまで質問のたびに最新の内容を参照します。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
+      <button type="button" class="ask-new-chat" aria-label="新しい会話を始める" title="新しい会話を始める">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11v4a4 4 0 0 1-4 4H9l-5 3V8a4 4 0 0 1 4-4h5M18 2v6m-3-3h6"/></svg>
+      </button>
       <div class="ask-heading">
-        <h2 id="hayate-heading">${companion.name}に聞く</h2>
+        <h2 id="hayate-heading" aria-label="${companion.name}に聞く">${companion.name}<span>に聞く</span></h2>
         <span class="ask-project-context" hidden></span>
       </div>
       <button type="button" aria-label="閉じる" autofocus>
@@ -2139,6 +2147,20 @@ function openHayate(orb = null, consultation = null, options = null) {
     requestDismiss(close);
   };
   window.addEventListener("hashchange", onNavigate);
+  // Keep confirmation synchronous so queued sends cannot advance behind it.
+  // Recreate the dialog only after its media, listeners and history are released.
+  let restart;
+  dialog.querySelector(".ask-new-chat").onclick = () => {
+    if (!dialog.open || returning || composing || dialog.querySelector("dialog[open]")) return;
+    const note = ["新しい会話を始めますか？", "今の会話は閉じ、未確定の案は引き継ぎません。保存済みのタスクや添付は残ります。"];
+    if (hasDraft() || queued) note.push("未送信の下書きや添付の選択は失われます。");
+    if (sending || waitingBoard) note.push("回答待ちと次の送信を終了します。送信済みの質問は取り消せません。");
+    if (live?.isActive() || dialog.querySelector(".voice-active, .ask-voice-hold")) note.push("音声を停止します。");
+    if (!window.confirm(note.join("\n"))) return;
+    restart = { boardId: board, userId: liveBoard.currentUserId(), url: location.href };
+    returning = true;
+    close();
+  };
   dialog.onclose = () => {
     orbVoiceCleanup?.(true);
     live?.stop({ silent: true });
@@ -2153,7 +2175,8 @@ function openHayate(orb = null, consultation = null, options = null) {
     window.removeEventListener("hashchange", onNavigate);
     flight.forEach(animation => animation.cancel());
     dialog.remove();
-    window.takaTodoFlight?.resumeLoading();
+    if (canRestartHayate(restart, liveBoard.boardId(), liveBoard.currentUserId(), location.href)) openHayate();
+    else window.takaTodoFlight?.resumeLoading();
   };
   // Native dialog focus restoration needs a focusable origin even on touch.
   if (orb) orb.closest("a")?.focus({ preventScroll:true });
