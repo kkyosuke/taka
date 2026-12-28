@@ -45,25 +45,31 @@ function showMorning(data, refreshNotices) {
   if (hour < 5 || hour >= 12 || !data.tasks.some(t => Date.parse(t.createdAt) < start)) return;
   const key = "taka.morning." + data.boardId;
   try { if (localStorage.getItem(key) === data.today) return; } catch { /* session only */ }
-  if (panel.dataset.dismissed === data.today) return;
+  if (panel.dataset.dismissed === key + data.today) return;
   panel.hidden = false;
   const html = morningText(data);
-  if (panel.lastReport === html) return;
+  if (panel.lastReport === html && panel.reportId === key + data.today) return;
+  panel.reportId = key + data.today;
   panel.lastReport = html;
   panel.innerHTML = html + `
     <div class="morning-actions">
       <button type="button" data-morning-radio>${morningIcon("M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3M4 13h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2z")}耳で聴く</button>
       <button type="button" data-morning-dismiss>${morningIcon("M5 12l4 4L19 6")}確認済みにする</button>
     </div>`;
-  panel.querySelector("[data-morning-radio]").onclick = event => {
-    const fresh = (typeof liveBoard !== "undefined" && liveBoard?.overview?.()) || data;
-    window.takaRadioMode?.open(fresh, { playOnOpen: event.isTrusted });
-  };
-  panel.querySelector("[data-morning-dismiss]").onclick = () => {
+  function dismiss() {
+    if (panel.reportId !== key + data.today || panel.hidden) throw Error("朝の報告を開き直してください。");
     panel.hidden = true;
-    panel.dataset.dismissed = data.today;
+    panel.dataset.dismissed = key + data.today;
     try { localStorage.setItem(key, data.today); } catch { /* session only */ }
     refreshNotices();
+  }
+  panel.querySelector("[data-morning-radio]").onclick = event => {
+    const fresh = liveBoard.overview();
+    if (fresh?.boardId !== data.boardId || fresh.today !== data.today) return;
+    window.takaRadioMode?.open(fresh, { playOnOpen: event.isTrusted, dismiss });
+  };
+  panel.querySelector("[data-morning-dismiss]").onclick = () => {
+    dismiss();
     $("#notice-heading").focus({ preventScroll:true });
   };
 }

@@ -1417,6 +1417,52 @@ window.takaBoard = (() => {
       actionsEl.append(closeBtn);
     }
   }
+  function removeReadNotice(notice) {
+    noticeVersion++;
+    lastBoardEtag = "";
+    renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+  }
+
+  // Use the Todo eligibility calculation (start time, dependencies, project
+  // preferences and permissions). Rebuild it from current rows before writing.
+  function morningItems() {
+    const own = questions.filter(row => row.ownerTodo && row.raw.assignedToMe &&
+      !row.raw.sharedProject && !row.raw.paused && !drafts.has("owner:" + row.id));
+    const tasks = new Set(data.tasks.filter(t => !t.sharedProject).map(t => t.id));
+    return [
+      ...own.map(({raw}) => ({
+        kind: "owner", id: raw.id, title: raw.title, assignmentVersion: raw.assignmentVersion,
+        speaker: "自分の Todo", text: "自分の Todo です。",
+      })),
+      ...notices.filter(n => tasks.has(n.taskId) && ["stalled", "dependency"].includes(n.kind))
+        .map(n => ({
+          kind: n.kind, id: n.taskId, title: n.title, eventId: n.eventId,
+          speaker: "お知らせ", text: n.kind === "stalled" ? "作業が停滞しています。" : "先行タスクが完了しました。",
+        })),
+    ];
+  }
+
+  let morningBusy = false;
+  async function saveMorningItem(board, item) {
+    if (morningBusy || sending || boardRefreshFailed || !board || board !== data?.boardId ||
+        !morningItems().some(n => n.kind === item.kind && n.id === item.id &&
+          n.assignmentVersion === item.assignmentVersion && n.eventId === item.eventId))
+      throw Error("状況が変わりました。朝の報告を開き直してください。");
+    morningBusy = true;
+    try {
+      if (item.kind === "owner") {
+        await api(item.id + "/owner-complete", "POST", { assignmentVersion: item.assignmentVersion });
+      } else {
+        const notice = { taskId: item.id, eventId: item.eventId, kind: item.kind };
+        await api("todo-notices", "POST", notice);
+        if (board === data?.boardId) removeReadNotice(notice);
+      }
+      if (board === data?.boardId) await syncAfterSave();
+    } finally {
+      morningBusy = false;
+    }
+  }
+
   async function acknowledgeNotice(event) {
     const reviewButton = event.target.closest("button[data-instruction-review]");
     if (reviewButton && !reviewButton.disabled) {
@@ -1438,9 +1484,7 @@ window.takaBoard = (() => {
       await api("todo-notices", "POST", { taskId, eventId, kind });
       if (board !== data?.boardId) return;
       const hadFocus = document.activeElement === button || document.activeElement === document.body;
-      noticeVersion++;
-      lastBoardEtag = "";
-      renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+      removeReadNotice(notice);
       if (location.hash === source) offerNoticeUndo(notice);
       if (hadFocus && document.activeElement === document.body) {
         const panel = $("#todo-notices");
@@ -2470,6 +2514,8 @@ window.takaBoard = (() => {
     syncAfterAgentDeletion,
     resetPullRefresh: options => pullRefresh?.reset(options),
     isReady: () => !!data,
+    morningItems,
+    saveMorningItem,
     overview: () => data && !boardRefreshFailed ? data : null,
     searchConversation,
     progress: id => progress.get(id),

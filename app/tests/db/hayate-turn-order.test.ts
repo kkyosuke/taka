@@ -25,3 +25,17 @@ test("明示送信後の本文・参照対象が変わった場合や画像の�
   assert.equal(ready(next,"続き",[...next.keys,"task:3"],false), false);
   assert.equal(ready(next,"続き",["task:2","task:1"],false), false);
 });
+
+test("長い発話は冒頭と結論を残し、サロゲートペアの途中で切らない", () => {
+  const source = readFileSync("public/live/hayate.js", "utf8");
+  const excerpt = runInNewContext(source.slice(source.indexOf("function hayateExcerpt("),source.indexOf("function openHayate("))+"\nhayateExcerpt");
+  for (const limit of [5000,10000]) {
+    const exact = "あ".repeat(limit);
+    assert.equal(excerpt(exact,limit),exact);
+    const part = (limit-6)/2;
+    const value = excerpt("先".repeat(part-1)+"🌸省略対象の本文🌸"+"末".repeat(part-3)+"追加", limit);
+    assert.ok(value.length <= limit);
+    assert.ok(value.startsWith("先") && value.endsWith("末追加") && value.includes("（中略）"));
+    assert.doesNotMatch(value,/[\uD800-\uDFFF]/u);
+  }
+});
