@@ -164,11 +164,12 @@ body[data-authenticated] .identity::after {
   pointer-events: none;
 }
 body[data-authenticated] .identity::before {
-  inset: auto 52px 0 auto;
-  width: 64px;
+  /* Center the fading landscape on the companion, 79px from the right. */
+  inset: auto 39px 0 auto;
+  width: 80px;
   height: 46px;
   background: var(--landscape-preview-still) center bottom / cover;
-  mask-image: linear-gradient(to right, transparent, black 63%);
+  mask-image: radial-gradient(ellipse 50% 96% at 50% 100%, black 24%, transparent 100%);
 }
 body[data-authenticated] .identity::after {
   inset: auto 57px 8px auto;

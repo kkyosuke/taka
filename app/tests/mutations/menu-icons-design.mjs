@@ -8,6 +8,7 @@ export default {
     "settingsCss": "../docs/mockups/settings.css",
   },
   cases: [
+    ["settingsCss", "ellipse 50% 96% at 50% 100%", "ellipse 90% 96% at 50% 100%"],
     [
       "settingsCss",
       ".menu-icon-tile {\n  display: inline-grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;",
