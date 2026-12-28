@@ -7300,3 +7300,281 @@ dialog :is(button[aria-label="閉じる"], .hayate-proposal-close, .hayate-ctx-p
     color: #bfdbfe;
   }
 }
+
+/* Multi-format attachment badges and previews (Markdown / CSV / TXT / PDF) */
+.attachment-format-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  background: #eaf1fd;
+  color: #1a4796;
+}
+.attachment-format-badge[data-format="pdf"] {
+  background: #fdecec;
+  color: #a61c2e;
+}
+.attachment-format-badge[data-format="csv"] {
+  background: #e6f5ee;
+  color: #146342;
+}
+.attachment-format-badge[data-format="md"] {
+  background: #eceaff;
+  color: #3f309e;
+}
+.attachment-format-badge[data-format="txt"] {
+  background: #eef2f7;
+  color: #3b4f6b;
+}
+
+.attachment-doc {
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.attachment-doc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.attachment-doc-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 11px;
+  background: #edf3fc;
+  gap: 2px;
+}
+.attachment-doc-tab {
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #365078;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.attachment-doc-tab[aria-pressed="true"] {
+  background: #ffffff;
+  color: #123e8f;
+  border-color: #c8daf5;
+}
+.attachment-doc-action {
+  min-height: 36px;
+  padding: 5px 12px;
+  margin-inline-start: auto;
+  font-size: 13px;
+}
+.attachment-doc-meta {
+  font-size: 12px;
+  color: #4f6485;
+  font-variant-numeric: tabular-nums;
+}
+.attachment-doc-status {
+  margin: 0;
+  min-height: 1.35em;
+  font-size: 12px;
+  color: #455c80;
+}
+.attachment-doc-frame,
+.attachment-pdf-frame {
+  display: block;
+  width: 100%;
+  height: 18rem;
+  margin-top: 0;
+  border: 1px solid #c9d8ef;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.attachment-pdf-frame {
+  height: 24rem;
+}
+.attachment-pdf-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  margin-inline-start: auto;
+  border-radius: 10px;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+.attachment-doc-pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid #d1def2;
+  border-radius: 10px;
+  background: #f8fbff;
+  color: #162846;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.attachment-doc-pre.is-nowrap {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.attachment-csv-filter {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid #c5d5ee;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #172848;
+  font-size: 13px;
+}
+.attachment-csv-scroll {
+  width: 100%;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid #d1def2;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.attachment-csv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: #172848;
+}
+.attachment-csv-table th,
+.attachment-csv-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e2ebf7;
+  border-right: 1px solid #ebf1fa;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.attachment-csv-table th:last-child,
+.attachment-csv-table td:last-child {
+  border-right: none;
+}
+.attachment-csv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f1f6fe;
+  padding: 0;
+}
+.attachment-csv-sort {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: #1a3b75;
+  font: inherit;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.attachment-csv-sort-icon {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.attachment-csv-empty {
+  padding: 14px;
+  text-align: center;
+  color: #556b8d;
+  margin: 0;
+}
+
+.work-dialog .attachment-doc .attachment-doc-frame,
+.work-dialog .attachment-doc .attachment-pdf-frame {
+  height: 50dvh;
+}
+.work-dialog .attachment-doc .attachment-doc-pre,
+.work-dialog .attachment-doc .attachment-csv-scroll {
+  max-height: 50dvh;
+}
+
+body:has(#mobile-sky[data-light=night]) .attachment-format-badge {
+  background: rgba(96, 152, 255, 0.22);
+  color: #cfe0ff;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-format-badge[data-format="pdf"] {
+  background: rgba(244, 106, 122, 0.22);
+  color: #ffc8cf;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-format-badge[data-format="csv"] {
+  background: rgba(56, 198, 134, 0.22);
+  color: #b7f5d8;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-format-badge[data-format="md"] {
+  background: rgba(149, 132, 255, 0.24);
+  color: #ddd6ff;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-format-badge[data-format="txt"] {
+  background: rgba(164, 184, 214, 0.2);
+  color: #d7e3f4;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-doc-tabs {
+  background: rgba(255, 255, 255, 0.08);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-doc-tab {
+  color: #c5d6f0;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-doc-tab[aria-pressed="true"] {
+  background: #1b2c48;
+  color: #eef5ff;
+  border-color: rgba(130, 173, 245, 0.45);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-doc-meta,
+body:has(#mobile-sky[data-light=night]) .attachment-doc-status {
+  color: #b2c5e3;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-doc-pre {
+  background: #101b2e;
+  color: #e6eefc;
+  border-color: rgba(142, 174, 224, 0.28);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-filter {
+  background: #101b2e;
+  color: #eef4ff;
+  border-color: rgba(142, 174, 224, 0.35);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-scroll {
+  background: #101b2e;
+  border-color: rgba(142, 174, 224, 0.28);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-table {
+  color: #e6eefc;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-table thead th {
+  background: #182842;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-sort {
+  color: #d7e7ff;
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-table th,
+body:has(#mobile-sky[data-light=night]) .attachment-csv-table td {
+  border-color: rgba(142, 174, 224, 0.2);
+}
+body:has(#mobile-sky[data-light=night]) .attachment-csv-empty {
+  color: #aec1de;
+}

@@ -903,18 +903,84 @@ test("連携：担当検索と次回予定の境界、計画・引き継ぎの�
 test("連携：画像の返却と成果物だけの大きなリクエストを検査する", async () => {
   const image = await call("get_attachment", { task_id: "task", attachment_id: "file" });
   assert.deepEqual(image.content[1], { type: "image", data: "AQ==", mimeType: "image/png" });
+  const multiBackend = {
+    ...tasks,
+    attachment: async (_taskId: string, id: string) => {
+      if (id === "html") return { media: "text/html", data: "<p>hello</p>" };
+      if (id === "md") return { media: "text/markdown", data: "# Title\n- item" };
+      if (id === "csv") return { media: "text/csv", data: "a,b\n1,2" };
+      if (id === "txt") return { media: "text/plain", data: "plain memo" };
+      if (id === "pdf") return { media: "application/pdf", data: "JVBERi0xLjQKJSVFT0Y=" };
+      return { media: "image/png", data: "AQ==" };
+    },
+  };
+  const htmlRes = await call("get_attachment", { task_id: "task", attachment_id: "html" }, multiBackend);
+  assert.equal(htmlRes.structuredContent.media, "text/html");
+  assert.equal(htmlRes.structuredContent.html, "<p>hello</p>");
+  assert.equal(htmlRes.content.length, 1);
+  for (const [id, media, expected] of [
+    ["md", "text/markdown", "# Title\n- item"],
+    ["csv", "text/csv", "a,b\n1,2"],
+    ["txt", "text/plain", "plain memo"],
+  ] as const) {
+    const res = await call("get_attachment", { task_id: "task", attachment_id: id }, multiBackend);
+    assert.equal(res.structuredContent.media, media);
+    assert.equal(res.structuredContent.text, expected);
+    assert.equal(res.content.length, 1);
+  }
+  const pdfRes = await call("get_attachment", { task_id: "task", attachment_id: "pdf" }, multiBackend);
+  assert.equal(pdfRes.structuredContent.media, "application/pdf");
+  assert.equal(pdfRes.structuredContent.encoding, "base64");
+  assert.equal(pdfRes.structuredContent.data, "JVBERi0xLjQKJSVFT0Y=");
+  assert.equal(pdfRes.content.length, 1);
+
   const base = { task_id: "task", version: 1, name: "report.html" };
   const html = "x".repeat(140000);
   const saved = await call("submit_artifact", { ...base, html });
   assert.equal(saved.structuredContent.data, Buffer.from(html).toString("base64"));
+
+  const mdSaved = await call("submit_artifact", {
+    task_id: "task",
+    version: 1,
+    name: "summary.md",
+    text: "# まとめ\n- 項目1",
+  });
+  assert.equal(mdSaved.structuredContent.data, Buffer.from("# まとめ\n- 項目1", "utf8").toString("base64"));
+  const csvSaved = await call("submit_artifact", {
+    task_id: "task",
+    version: 1,
+    name: "metrics.csv",
+    text: "col,val\nA,10\n",
+  });
+  assert.equal(csvSaved.structuredContent.data, Buffer.from("col,val\nA,10\n", "utf8").toString("base64"));
+  const txtSaved = await call("submit_artifact", {
+    task_id: "task",
+    version: 1,
+    name: "notes.txt",
+    text: "確認メモ",
+  });
+  assert.equal(txtSaved.structuredContent.data, Buffer.from("確認メモ", "utf8").toString("base64"));
+  const pdfBase64 = Buffer.from("%PDF-1.4\n" + "0".repeat(1_000_000) + "\n%%EOF\n").toString("base64");
+  const pdfSaved = await call("submit_artifact", {
+    task_id: "task",
+    version: 1,
+    name: "proposal.pdf",
+    data_base64: pdfBase64,
+  });
+  assert.equal(pdfSaved.structuredContent.data, pdfBase64);
+
   assert.equal((await call("submit_artifact", { ...base, html, data_base64: "AQ==" })).isError, true);
+  assert.equal((await call("submit_artifact", { ...base, html, text: "dup" })).isError, true);
   assert.equal((await call("submit_artifact", { ...base, html, name: "image.png" })).isError, true);
+  assert.equal((await call("submit_artifact", { ...base, name: "report.html", text: "wrong" })).isError, true);
+  assert.equal((await call("submit_artifact", { ...base, name: "changes.diff", text: "@@ -1 +1 @@" })).isError, true);
+  assert.equal((await call("submit_artifact", { ...base, name: "changes.patch", text: "@@ -1 +1 @@" })).isError, true);
   assert.equal((await call("submit_artifact", base)).isError, true);
   assert.equal(
     (
       await post({
         method: "tools/call",
-        params: { name: "submit_artifact", arguments: { ...base, html: "x".repeat(768 * 1024) } },
+        params: { name: "submit_artifact", arguments: { ...base, data_base64: "A".repeat(7_600_000) } },
       })
     ).status,
     413,

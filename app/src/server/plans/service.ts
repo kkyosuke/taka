@@ -249,7 +249,7 @@ export function boardPlanOverviewQuery(
       .select({
         planId: boardPlanTierSql(boardId),
         updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
-        attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
+        attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId}) + (SELECT coalesce(sum(size), 0) FROM task_document WHERE board_id = ${boardId})`,
         monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
         monthlyLiveSeconds: effectiveMonthlyLiveSecondsSql(boardId, month, nowMs),
         monthlyScheduledTasks: monthlyScheduledTaskCountSql(boardId, startMs, endMs),

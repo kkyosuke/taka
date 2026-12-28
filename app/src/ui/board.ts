@@ -1,5 +1,12 @@
 import { updateAgentGuide } from "./agent-guide.ts";
-import { attachmentLimits, previewScale } from "../shared/attachments.ts";
+import {
+  attachmentExtensionForMedia,
+  attachmentLimits,
+  isImageAttachmentMedia,
+  isTextAttachmentMedia,
+  maxBytesForMedia,
+  previewScale,
+} from "../shared/attachments.ts";
 import {
   agentIconPresetList,
   agentIconRevisionPattern,
@@ -42,6 +49,12 @@ Object.assign(window, {
   awaitsAgentResume,
   hayateGroups,
   attachmentLimits,
+  takaAttachmentTypes: Object.freeze({
+    extensionLabel: attachmentExtensionForMedia,
+    isImage: isImageAttachmentMedia,
+    isText: isTextAttachmentMedia,
+    maxBytes: maxBytesForMedia,
+  }),
   previewScale,
   takaScheduleValidation: Object.freeze({ MAX_STEP_DAY_OFFSET, validateStepStarts }),
   takaTaskStart: Object.freeze({

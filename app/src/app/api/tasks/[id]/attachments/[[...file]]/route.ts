@@ -3,8 +3,9 @@ import { getSession, getTaskDatabase } from "@/lib/auth";
 import { consentRequired } from "@/server/legal";
 import { resolveSessionAccess } from "@/server/tasks/identity";
 import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
-import { previewHeaders } from "@/server/attachments/content";
+import { pdfPreviewHeaders, previewHeaders, renderMarkdownAttachmentHtml } from "@/server/attachments/content";
 import { deleteAttachment, listAttachments, readAttachment, saveAttachment, shareAttachment } from "@/server/attachments/service";
+import { isTextAttachmentMedia } from "@/shared/attachments";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string; file?: string[] }> };
@@ -38,11 +39,31 @@ async function handle(request: Request, context: Context) {
       return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
     }
     if (file.length === 1 && request.method === "GET") {
-      const { media, bytes } = await readAttachment(db, actor, id, file[0], getAttachmentBucket());
-      return new Response(bytes, { headers: {
-        ...previewHeaders,
-        "Content-Type": media === "text/html" ? "text/html; charset=utf-8" : media,
-      } });
+      const { name, media, bytes } = await readAttachment(db, actor, id, file[0], getAttachmentBucket());
+      const render = new URL(request.url).searchParams.get("render");
+      if (media === "text/markdown" && render === "html") {
+        const html = renderMarkdownAttachmentHtml(bytes);
+        return new Response(new Uint8Array(html), {
+          headers: {
+            ...previewHeaders,
+            "Content-Type": "text/html; charset=utf-8",
+          },
+        });
+      }
+      if (media === "application/pdf") {
+        return new Response(bytes, {
+          headers: {
+            ...pdfPreviewHeaders(name),
+            "Content-Type": "application/pdf",
+          },
+        });
+      }
+      return new Response(bytes, {
+        headers: {
+          ...previewHeaders,
+          "Content-Type": isTextAttachmentMedia(media) ? `${media}; charset=utf-8` : media,
+        },
+      });
     }
     missing();
   } catch (error) {

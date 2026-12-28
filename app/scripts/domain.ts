@@ -110,6 +110,7 @@ function migrationSteps() {
     ["0085_task_start_at", read("0085_task_start_at.sql")],
     ["0086_plan_tier_standard", read("0086_plan_tier_standard.sql")],
     ["0087_pricing_revision_standard_legal", read("0087_pricing_revision_standard_legal.sql")],
+    ["0088_task_documents", read("0088_task_documents.sql")],
   ];
   return cachedSteps;
 }

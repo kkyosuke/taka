@@ -725,3 +725,47 @@ body .reply .review-decision .revision-draft button:first-child {
   background:var(--header-shortcut-tint,#eaf7f3); color:var(--soft,#175045);
   font-size:13px; line-height:1.55;
 }
+.work-dialog.artifact-viewer .artifact-thumb-doc {
+  flex-direction:column;
+  gap:1px;
+  background:#eef2ff;
+  color:#2b3e8c;
+  font-size:10px;
+  font-weight:700;
+  line-height:1;
+}
+.work-dialog.artifact-viewer .artifact-thumb-doc svg {
+  width:16px;
+  height:16px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:2;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.work-dialog.comparing.comparing-docs .comparison-slider {
+  display:none;
+}
+@media (max-width: 800px) {
+  .work-dialog.artifact-viewer .attachment-preview:has(.attachment-doc) {
+    display:block;
+  }
+  .work-dialog.comparing.comparing-docs .attachment-preview {
+    display:grid;
+    gap:12px;
+    overflow:visible;
+  }
+  .work-dialog.comparing.comparing-docs .attachment-preview > div {
+    grid-area:auto;
+    clip-path:none;
+    background:transparent;
+  }
+  .work-dialog.comparing.comparing-docs .attachment-preview strong {
+    display:block;
+    margin-bottom:4px;
+    font-size:13px;
+  }
+  .work-dialog.comparing.comparing-docs .attachment-preview::after {
+    display:none;
+  }
+}

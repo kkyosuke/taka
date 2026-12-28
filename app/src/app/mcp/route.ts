@@ -109,7 +109,12 @@ async function respond(request: Request) {
       attachments: (id, cursor) => listAttachments(db, actor, id, cursor ?? null),
       attachment: async (id, file) => {
         const { media, bytes } = await readAttachment(db, actor, id, file, getAttachmentBucket());
-        return { media, data: Buffer.from(bytes).toString(media === "text/html" ? "utf8" : "base64") };
+        const isUtf8 =
+          media === "text/html" ||
+          media === "text/markdown" ||
+          media === "text/csv" ||
+          media === "text/plain";
+        return { media, data: Buffer.from(bytes).toString(isUtf8 ? "utf8" : "base64") };
       },
       submitArtifact: (id, version, name, data) => submitArtifact(db, actor, id, version, name, data, getAttachmentBucket()),
       proposeFollowup: (id, input) => proposeFollowup(db, actor, id, input),

@@ -782,7 +782,7 @@ function bindTaskActions(task) {
 
 function attachmentSection(readOnly = false) {
   const { notice } = attachmentSharing;
-  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB" +
+  const hint = "PNG・JPEG・静的 HTML・Markdown・CSV・テキスト · 最大 512 KiB／PDF · 最大 5 MB" +
     (notice ? "" : "<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
   return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
     ${readOnly
@@ -790,7 +790,7 @@ function attachmentSection(readOnly = false) {
       : `<form>
       ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
         `<label class="detail-utility-action attachment-choose">
-          <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm" aria-label="ファイルを選ぶ">
+          <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm,.md,.markdown,.csv,.txt,.pdf" aria-label="ファイルを選ぶ">
           <span class="attachment-pick-full">${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
           <span class="detail-utility-affordance" aria-hidden="true">${icon(detailUtilityIcons.plus)}</span>
         </label>`, undefined, "clip")}
@@ -871,7 +871,9 @@ function bindAttachments(task, readOnly = false) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "detail-utility-file";
-    open.innerHTML = `<span aria-hidden="true">${icon(detailUtilityIcons[file.media === "text/html" ? "file" : "image"])}</span><span class="attachment-filename"></span><span class="attachment-view-label">表示</span>`;
+    const badge = attachmentFormatBadge(file.media);
+    const glyph = isImageAttachment(file.media) ? "image" : "file";
+    open.innerHTML = `<span aria-hidden="true">${icon(detailUtilityIcons[glyph])}</span><span class="attachment-filename"></span><span class="attachment-format-badge" data-format="${escapeHtml(badge.toLowerCase())}">${escapeHtml(badge)}</span><span class="attachment-view-label">表示</span>`;
     open.querySelector(".attachment-filename").textContent = file.name;
     open.setAttribute("aria-label", file.name + " をプレビュー");
     open.onclick = () => {
@@ -979,9 +981,25 @@ function bindAttachments(task, readOnly = false) {
       if (!file || submit.disabled || event.submitter !== submit) return;
       alert.hidden = true;
       const extension = file.name.toLowerCase().split(".").at(-1);
-      const media = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", html: "text/html", htm: "text/html" }[extension];
-      if (!media || !file.size || file.size > 512 * 1024) {
-        fail(new Error("512 KiB 以下の PNG・JPEG・HTML を選んでください。"));
+      const media = {
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        html: "text/html",
+        htm: "text/html",
+        md: "text/markdown",
+        markdown: "text/markdown",
+        csv: "text/csv",
+        txt: "text/plain",
+        pdf: "application/pdf",
+      }[extension];
+      const maxBytes = window.takaAttachmentTypes?.maxBytes?.(media) ?? (media === "application/pdf" ? 5 * 1024 * 1024 : 512 * 1024);
+      if (!media) {
+        fail(new Error("PNG・JPEG・HTML・Markdown・CSV・テキスト・PDF を選んでください。"));
+        return;
+      }
+      if (!file.size || file.size > maxBytes) {
+        fail(new Error(media === "application/pdf" ? "PDF ファイルは 5 MB 以下にしてください。" : "512 KiB 以下の PNG・JPEG・HTML・Markdown・CSV・テキストを選んでください。"));
         return;
       }
       submit.disabled = true;
@@ -989,7 +1007,7 @@ function bindAttachments(task, readOnly = false) {
       try {
         const stored = await api(base, {
           method: "POST",
-          headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name), ...attachmentSharing.headers },
+          headers: { "Content-Type": media, "X-Attachment-Name": encodeURIComponent(file.name), ...attachmentSharing.headers },
           body: file,
         });
         if (!section.isConnected) return;

@@ -65,7 +65,105 @@ const artifactButtonIcons = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   html:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M13.5 6l-3 12"/></svg>',
+  doc:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h4"/></svg>',
 };
+
+function attachmentFormatBadge(media) {
+  if (window.takaAttachmentTypes?.extensionLabel) {
+    return window.takaAttachmentTypes.extensionLabel(media);
+  }
+  switch (media) {
+    case "image/png": return "PNG";
+    case "image/jpeg": return "JPEG";
+    case "text/html": return "HTML";
+    case "text/markdown": return "MD";
+    case "text/csv": return "CSV";
+    case "text/plain": return "TXT";
+    case "application/pdf": return "PDF";
+    default: return "FILE";
+  }
+}
+
+function isImageAttachment(media) {
+  if (window.takaAttachmentTypes?.isImage) {
+    return window.takaAttachmentTypes.isImage(media);
+  }
+  return media === "image/png" || media === "image/jpeg";
+}
+
+function parseCsvRows(source) {
+  const input = String(source || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && field === "") {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && input[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  while (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "") {
+    rows.pop();
+  }
+  return rows;
+}
+
+async function copyAttachmentText(button, text, statusEl) {
+  const original = button.dataset.idleLabel || button.textContent;
+  button.dataset.idleLabel = original;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    button.textContent = "コピー済み";
+    if (statusEl) statusEl.textContent = "内容をコピーしました。";
+    setTimeout(() => {
+      if (button.isConnected) button.textContent = original;
+    }, 1800);
+  } catch {
+    if (statusEl) statusEl.textContent = "コピーできませんでした。";
+  }
+}
 
 function artifactButton(task) {
   const count = Number(task?.artifactCount) || 0;
@@ -82,7 +180,363 @@ function artifactButton(task) {
   );
 }
 
+function markdownPreviewElement(file, path) {
+  const wrap = document.createElement("div");
+  wrap.className = "attachment-doc attachment-doc-md";
+  wrap.dataset.attachmentFormat = "md";
+
+  const bar = document.createElement("div");
+  bar.className = "attachment-doc-bar";
+
+  const tabs = document.createElement("div");
+  tabs.className = "attachment-doc-tabs";
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "表示切替");
+
+  const viewBtn = document.createElement("button");
+  viewBtn.type = "button";
+  viewBtn.className = "attachment-doc-tab";
+  viewBtn.setAttribute("aria-pressed", "true");
+  viewBtn.textContent = "プレビュー";
+
+  const rawBtn = document.createElement("button");
+  rawBtn.type = "button";
+  rawBtn.className = "attachment-doc-tab";
+  rawBtn.setAttribute("aria-pressed", "false");
+  rawBtn.textContent = "原文";
+  tabs.append(viewBtn, rawBtn);
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "detail-utility-quiet attachment-doc-action";
+  copyBtn.textContent = "コピー";
+
+  bar.append(tabs, copyBtn);
+
+  const status = document.createElement("p");
+  status.className = "attachment-doc-status";
+  status.setAttribute("role", "status");
+
+  const iframe = document.createElement("iframe");
+  iframe.className = "attachment-doc-frame";
+  iframe.title = file.name + " のプレビュー";
+  iframe.setAttribute("sandbox", "");
+  iframe.referrerPolicy = "no-referrer";
+  iframe.src = path + "?render=html";
+
+  const pre = document.createElement("pre");
+  pre.className = "attachment-doc-pre";
+  pre.tabIndex = 0;
+  pre.hidden = true;
+
+  let rawText = null;
+  let loading = null;
+  async function loadRaw() {
+    if (rawText !== null) return rawText;
+    if (!loading) {
+      loading = fetch(path).then(async (res) => {
+        if (!res.ok) throw new Error("Markdown の原文を取得できませんでした。");
+        rawText = await res.text();
+        return rawText;
+      });
+    }
+    return loading;
+  }
+
+  viewBtn.onclick = () => {
+    viewBtn.setAttribute("aria-pressed", "true");
+    rawBtn.setAttribute("aria-pressed", "false");
+    iframe.hidden = false;
+    pre.hidden = true;
+  };
+  rawBtn.onclick = async () => {
+    viewBtn.setAttribute("aria-pressed", "false");
+    rawBtn.setAttribute("aria-pressed", "true");
+    iframe.hidden = true;
+    pre.hidden = false;
+    if (rawText === null) {
+      pre.textContent = "読み込み中…";
+      try {
+        pre.textContent = await loadRaw();
+      } catch (err) {
+        pre.textContent = err.message;
+      }
+    }
+  };
+  copyBtn.onclick = async () => {
+    try {
+      const content = await loadRaw();
+      await copyAttachmentText(copyBtn, content, status);
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  };
+
+  wrap.append(bar, iframe, pre, status);
+  return wrap;
+}
+
+function csvPreviewElement(file, path) {
+  const wrap = document.createElement("div");
+  wrap.className = "attachment-doc attachment-doc-csv";
+  wrap.dataset.attachmentFormat = "csv";
+
+  const bar = document.createElement("div");
+  bar.className = "attachment-doc-bar";
+
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "attachment-csv-filter";
+  search.placeholder = "表内を検索…";
+  search.setAttribute("aria-label", file.name + " の表内を検索");
+
+  const meta = document.createElement("span");
+  meta.className = "attachment-doc-meta";
+  meta.textContent = "読み込み中…";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "detail-utility-quiet attachment-doc-action";
+  copyBtn.textContent = "コピー";
+  copyBtn.disabled = true;
+
+  bar.append(search, meta, copyBtn);
+
+  const status = document.createElement("p");
+  status.className = "attachment-doc-status";
+  status.setAttribute("role", "status");
+
+  const scroll = document.createElement("div");
+  scroll.className = "attachment-csv-scroll";
+
+  wrap.append(bar, scroll, status);
+
+  const MAX_RENDERED_ROWS = 500;
+  let headers = [];
+  let dataRows = [];
+  let sortCol = -1;
+  let sortDir = 1;
+  let rawText = "";
+
+  function compareCells(a, b) {
+    const av = (a ?? "").trim();
+    const bv = (b ?? "").trim();
+    const an = Number(av.replaceAll(",", ""));
+    const bn = Number(bv.replaceAll(",", ""));
+    if (av !== "" && bv !== "" && Number.isFinite(an) && Number.isFinite(bn)) {
+      return an - bn;
+    }
+    return av.localeCompare(bv, "ja", { numeric: true, sensitivity: "base" });
+  }
+
+  function renderTable() {
+    const query = search.value.trim().toLocaleLowerCase();
+    let filtered = query
+      ? dataRows.filter((row) => row.some((cell) => cell.toLocaleLowerCase().includes(query)))
+      : [...dataRows];
+    if (sortCol >= 0) {
+      filtered.sort((a, b) => compareCells(a[sortCol], b[sortCol]) * sortDir);
+    }
+    const truncated = filtered.length > MAX_RENDERED_ROWS;
+    const shown = truncated ? filtered.slice(0, MAX_RENDERED_ROWS) : filtered;
+    meta.textContent = query
+      ? `${filtered.length} / ${dataRows.length}行`
+      : `${dataRows.length}行 · ${headers.length}列`;
+
+    const table = document.createElement("table");
+    table.className = "attachment-csv-table";
+
+    const thead = document.createElement("thead");
+    const trHead = document.createElement("tr");
+    headers.forEach((col, idx) => {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.setAttribute(
+        "aria-sort",
+        sortCol === idx ? (sortDir === 1 ? "ascending" : "descending") : "none",
+      );
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "attachment-csv-sort";
+      const label = document.createElement("span");
+      label.textContent = col || `列 ${idx + 1}`;
+      const indicator = document.createElement("span");
+      indicator.className = "attachment-csv-sort-icon";
+      indicator.setAttribute("aria-hidden", "true");
+      indicator.textContent = sortCol === idx ? (sortDir === 1 ? "▲" : "▼") : "⇅";
+      btn.append(label, indicator);
+      btn.onclick = () => {
+        if (sortCol === idx) sortDir = -sortDir;
+        else {
+          sortCol = idx;
+          sortDir = 1;
+        }
+        renderTable();
+      };
+      th.append(btn);
+      trHead.append(th);
+    });
+    thead.append(trHead);
+    table.append(thead);
+
+    const tbody = document.createElement("tbody");
+    if (!shown.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = Math.max(1, headers.length);
+      td.className = "attachment-csv-empty";
+      td.textContent = query ? "一致する行がありません。" : "データ行はありません。";
+      tr.append(td);
+      tbody.append(tr);
+    } else {
+      for (const row of shown) {
+        const tr = document.createElement("tr");
+        for (let i = 0; i < headers.length; i++) {
+          const td = document.createElement("td");
+          td.textContent = row[i] ?? "";
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+    }
+    table.append(tbody);
+    scroll.replaceChildren(table);
+    status.textContent = truncated ? `先頭 ${MAX_RENDERED_ROWS} 行を表示しています（全 ${filtered.length} 行）。` : "";
+  }
+
+  search.oninput = () => renderTable();
+  copyBtn.onclick = () => void copyAttachmentText(copyBtn, rawText, status);
+
+  fetch(path)
+    .then(async (res) => {
+      if (!res.ok) throw new Error("CSV を取得できませんでした。");
+      rawText = await res.text();
+      if (!wrap.isConnected) return;
+      const parsed = parseCsvRows(rawText);
+      if (!parsed.length) {
+        meta.textContent = "0行";
+        const empty = document.createElement("p");
+        empty.className = "attachment-csv-empty";
+        empty.textContent = "空の CSV ファイルです。";
+        scroll.replaceChildren(empty);
+        copyBtn.disabled = false;
+        return;
+      }
+      const width = parsed.reduce((m, r) => Math.max(m, r.length), 1);
+      headers = Array.from({ length: width }, (_, i) => parsed[0][i] ?? "");
+      dataRows = parsed.slice(1).map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
+      copyBtn.disabled = false;
+      renderTable();
+    })
+    .catch((err) => {
+      if (!wrap.isConnected) return;
+      meta.textContent = "";
+      status.textContent = err.message;
+    });
+
+  return wrap;
+}
+
+function textPreviewElement(file, path) {
+  const wrap = document.createElement("div");
+  wrap.className = "attachment-doc attachment-doc-txt";
+  wrap.dataset.attachmentFormat = "txt";
+
+  const bar = document.createElement("div");
+  bar.className = "attachment-doc-bar";
+
+  const wrapBtn = document.createElement("button");
+  wrapBtn.type = "button";
+  wrapBtn.className = "attachment-doc-tab";
+  wrapBtn.setAttribute("aria-pressed", "true");
+  wrapBtn.textContent = "折り返し";
+
+  const meta = document.createElement("span");
+  meta.className = "attachment-doc-meta";
+  meta.textContent = "読み込み中…";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "detail-utility-quiet attachment-doc-action";
+  copyBtn.textContent = "コピー";
+  copyBtn.disabled = true;
+
+  bar.append(wrapBtn, meta, copyBtn);
+
+  const pre = document.createElement("pre");
+  pre.className = "attachment-doc-pre";
+  pre.tabIndex = 0;
+  pre.textContent = "読み込み中…";
+
+  const status = document.createElement("p");
+  status.className = "attachment-doc-status";
+  status.setAttribute("role", "status");
+
+  let rawText = "";
+  wrapBtn.onclick = () => {
+    const next = wrapBtn.getAttribute("aria-pressed") !== "true";
+    wrapBtn.setAttribute("aria-pressed", String(next));
+    pre.classList.toggle("is-nowrap", !next);
+  };
+  copyBtn.onclick = () => void copyAttachmentText(copyBtn, rawText, status);
+
+  wrap.append(bar, pre, status);
+
+  fetch(path)
+    .then(async (res) => {
+      if (!res.ok) throw new Error("テキストファイルを取得できませんでした。");
+      rawText = await res.text();
+      if (!wrap.isConnected) return;
+      pre.textContent = rawText;
+      const lines = rawText ? rawText.split("\n").length : 0;
+      meta.textContent = `${lines}行 · ${rawText.length}文字`;
+      copyBtn.disabled = false;
+    })
+    .catch((err) => {
+      if (!wrap.isConnected) return;
+      pre.textContent = err.message;
+      meta.textContent = "";
+    });
+
+  return wrap;
+}
+
+function pdfPreviewElement(file, path) {
+  const wrap = document.createElement("div");
+  wrap.className = "attachment-doc attachment-doc-pdf";
+  wrap.dataset.attachmentFormat = "pdf";
+
+  const bar = document.createElement("div");
+  bar.className = "attachment-doc-bar";
+
+  const label = document.createElement("span");
+  label.className = "attachment-doc-meta";
+  label.textContent = "PDF ドキュメント";
+
+  const openLink = document.createElement("a");
+  openLink.className = "detail-utility-action attachment-pdf-open";
+  openLink.href = path;
+  openLink.target = "_blank";
+  openLink.rel = "noopener noreferrer";
+  openLink.textContent = "新しいタブで開く ↗";
+
+  bar.append(label, openLink);
+
+  const frame = document.createElement("iframe");
+  frame.className = "attachment-pdf-frame";
+  frame.title = file.name + " のプレビュー";
+  frame.referrerPolicy = "no-referrer";
+  frame.src = path;
+
+  wrap.append(bar, frame);
+  return wrap;
+}
+
 function previewElement(file, path) {
+  if (file.media === "text/markdown") return markdownPreviewElement(file, path);
+  if (file.media === "text/csv") return csvPreviewElement(file, path);
+  if (file.media === "text/plain") return textPreviewElement(file, path);
+  if (file.media === "application/pdf") return pdfPreviewElement(file, path);
   const html = file.media === "text/html";
   const element = document.createElement(html ? "iframe" : "img");
   if (html) {
@@ -215,6 +669,10 @@ async function showArtifacts(button) {
       media.className = "artifact-thumb-media artifact-thumb-html";
       media.setAttribute("aria-hidden", "true");
       media.innerHTML = `${artifactButtonIcons.html}<span>HTML</span>`;
+    } else if (!isImageAttachment(file.media)) {
+      media.className = "artifact-thumb-media artifact-thumb-doc";
+      media.setAttribute("aria-hidden", "true");
+      media.innerHTML = `${artifactButtonIcons.doc}<span>${escapeHtml(attachmentFormatBadge(file.media))}</span>`;
     } else {
       media.className = "artifact-thumb-media";
       const img = document.createElement("img");
@@ -252,7 +710,7 @@ async function showArtifacts(button) {
   function syncViewerChrome(file) {
     viewerCount.textContent = `${list.selectedIndex + 1} / ${files.length}`;
     viewerCount.hidden = files.length === 0;
-    viewerMeta.textContent = `${file.name} · ${formatTime(file.submittedAt)}`;
+    viewerMeta.textContent = `${attachmentFormatBadge(file.media)} · ${file.name} · ${formatTime(file.submittedAt)}`;
     viewerMeta.hidden = false;
     filmstrip.hidden = files.length < 2 || !before.hidden;
     const thumbs = filmstrip.querySelectorAll(".artifact-thumb");
@@ -272,27 +730,33 @@ async function showArtifacts(button) {
     block.append(caption, previewElement(file, base + "/" + encodeURIComponent(file.id)));
     return block;
   };
+  const sliderComparable = (f) => isImageAttachment(f.media) || f.media === "text/html";
   before.onchange = list.onchange = () => {
     const file = files[list.selectedIndex];
     if (!file) return;
     syncViewerChrome(file);
-    annotate.hidden = !before.hidden || !revisionImages.canEdit(form) || file.media === "text/html";
+    annotate.hidden = !before.hidden || !revisionImages.canEdit(form) || !isImageAttachment(file.media);
     annotate.disabled = !file.shared;
     annotate.innerHTML = file.shared ? annotationLabel : "担当 AI に画像を共有すると書き込めます";
     if (before.hidden) {
+      box.classList.remove("comparing-docs");
       preview.replaceChildren(previewElement(file, base + "/" + encodeURIComponent(file.id)));
       return;
     }
     if (before.value === list.value) before.selectedIndex = list.selectedIndex === 0 ? 1 : 0;
     for (const option of before.options) option.disabled = option.value === list.value;
     before.syncChoice?.();
-    preview.replaceChildren(frame(files[before.selectedIndex], "変更前"), frame(file, "変更後"));
+    const prevFile = files[before.selectedIndex];
+    const stackDocs = !(sliderComparable(prevFile) && sliderComparable(file));
+    box.classList.toggle("comparing-docs", stackDocs);
+    preview.replaceChildren(frame(prevFile, "変更前"), frame(file, "変更後"));
     range.value = "50";
     range.oninput();
   };
   compare.onclick = () => {
     before.hidden = !before.hidden;
     box.classList.toggle("comparing", !before.hidden);
+    if (before.hidden) box.classList.remove("comparing-docs");
     compare.textContent = before.hidden ? "変更前と比較" : "比較を閉じる";
     if (!before.hidden) before.selectedIndex = Math.min(list.selectedIndex + 1, files.length - 1);
     list.onchange();

@@ -215,8 +215,8 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 | --- | --- |
 | POST /:id/work | `{version,kind}`。進行中は `pause` で一時停止、`restart` で解除。`handoff` は `targetId` と `note` が必須。進行中または回答済みの再開待ちで利用可能 |
 | POST /:id/proposals/:proposalId/decision | `{version,decision}`。approve または reject。同じ判断の再送は作成や担当変更を繰り返さない |
-| POST /:id/attachments | 所有者のアップロード。Web では `X-Attachment-Share: assigned` を指定し、追加と同時に担当 AI に共有する。未指定は従来どおり非共有。不明な値は拒否する。同一画像の再試行では保存済みの共有設定を変えない |
-| PATCH /:id/attachments/:fileId | `{shared: true}` で現在および将来の担当 AI に共有。false で共有終了。GET /:id/attachments?artifacts=1 は AI 提出物を新しい順に取得 |
+| POST /:id/attachments | 所有者のアップロード。PNG・JPEG・静的 HTML・Markdown（`.md`/`.markdown`）・CSV（`.csv`）・テキスト（`.txt`、各 512 KiB 以下）および PDF（`.pdf`、5 MB 以下）に対応（`.diff` 等非対応形式は 415）。Web では `X-Attachment-Share: assigned` を指定し、追加と同時に担当 AI に共有する。未指定は従来どおり非共有。不明な値は拒否する。同一ファイルの再試行では保存済みの共有設定を変えない |
+| GET /:id/attachments/:fileId、PATCH /:id/attachments/:fileId | 添付本文の取得（Markdown は `?render=html` で安全なサニタイズ済み HTML プレビューを返却、PDF は安全な inline ヘッダー付き）。PATCH の `{shared: true}` で現在および将来の担当 AI に共有。false で共有終了。GET /:id/attachments?artifacts=1 は AI 提出物を新しい順に取得 |
 | GET /templates、POST /templates、DELETE /templates/:id | 作成方法別テンプレートの一覧、保存、削除。保存内容は name、quick、title、description、priority、projectId |
 
 ### 一覧の絞り込み
