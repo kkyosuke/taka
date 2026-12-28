@@ -121,7 +121,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
   await modal.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
   const initial=await bounds();
   await expect(modal.locator(".hayate-proposal-project")).toHaveText("未設定");
-  await expect(modal.locator(".ask-project-icon svg")).toBeVisible();
+  await expect(modal.locator(".hayate-proposal-project .ask-project-icon svg")).toBeVisible();
 
   await capture(page,"confirm-"+shot);
   try {
@@ -139,6 +139,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
     await expect(loading).toContainText(name);
     await expect(loading.locator("img")).toHaveAttribute("src", dark ? "/brand/nagi.svg" : "/brand/mascot.svg");
     await expect(create).toBeDisabled();
+    await expect(modal.locator(".hayate-plan")).toHaveJSProperty("inert", true);
     await page.keyboard.press("Escape");
     await expect(modal).toBeVisible();
     await create.dispatchEvent("click");
@@ -158,6 +159,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
   await expect(loading).toHaveCount(0);
   await expect(modal.locator(".hayate-delivery")).toHaveCount(0);
   await expect(create).toBeEnabled();
+  await expect(modal.locator(".hayate-plan")).toHaveJSProperty("inert", false);
   expect(await bounds()).toEqual(initial);
   try {
     if (width===320) await create.tap(); else await create.click();

@@ -126,7 +126,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     tools.allows("propose_task") &&
     attachedTasks.every((t) => t.canEdit !== false)
   )
-    tools = withTaskAction(tools, attachedTasks.length);
+    tools = withTaskAction(tools, attachedTasks.length, input.workspace === true);
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";

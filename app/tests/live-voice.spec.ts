@@ -883,6 +883,47 @@ test("Liveの選択肢を同じ通話へ返し、予定表と作成案を表示�
   } finally { await session.close(); }
 });
 
+test("Liveで2件作成後、日付の照会から指定した1件だけ編集案を確認して確定できる", async ({ page }) => {
+  const session = await workspaceSession(page, "live-edit-plan", 390);
+  const { chat, call, drain, api } = session;
+  try {
+    for (const title of ["会場に連絡", "受付に連絡"]) {
+      await call(title, "propose_task", { title, description: "開場時刻を伝える。",
+        ...(title === "会場に連絡" && { startAt: "2030-01-01", dueOn: "2030-01-01" }) }, "作成案を出しました。");
+      await openProposal(chat);
+      await chat.getByRole("button", { name: "タスクを作成", exact: true }).click();
+      await expect(chat.locator(".hayate-answer [data-outcome=created]")).toBeVisible();
+    }
+    const answer = chat.locator(".hayate-answer");
+    const tasks = (await api("")).tasks;
+    const first = tasks.find((t: { title: string }) => t.title === "会場に連絡");
+    const second = tasks.find((t: { title: string }) => t.title === "受付に連絡");
+    await call("受付のタスクは日付が入ってない？", "get_task", { number: 2 }, "開始と期限が未設定です。");
+    await expect(answer.locator(".hayate-result")).toContainText("開始 未設定 ・ 期限 未設定");
+    await capture(page, "live-plan-status-390");
+    await answer.getByRole("button", { name: "日付・依頼を編集" }).click();
+    const editor = page.locator("#request-editor[open]");
+    await expect(editor.locator("[name=title]")).toHaveValue(second.title);
+    await editor.getByText("キャンセル").click();
+    const ack = await call("受付の方だけ開始と期限を1月2日にして", "propose_action",
+      { action: "edit", number: 2, startAt: "2030-01-02", dueOn: "2030-01-02" }, "編集案を確認してください。");
+    expect(ack).toEqual({ displayed: true, requiresUserConfirmation: true, numbers: [2] });
+    await expect(answer).toContainText("#2 受付に連絡");
+    await capture(page, "live-plan-proposal-390");
+    await answer.getByRole("button", { name: "編集案を確認" }).click();
+    await expect(editor.locator("[name=startTime]")).toHaveValue("00:00");
+    await expect(editor.locator("[name=dueOn]")).toHaveValue("2030-01-02");
+    expect((await api("/" + second.id)).dueOn).toBeNull();
+    await capture(page, "live-plan-confirm-390");
+    await editor.getByRole("button", { name: "変更を確定" }).click();
+    await expect(answer).toContainText("変更を保存しました");
+    expect(await drain()).toContainEqual({ type: "text", text: "画面での操作結果：#2 の変更を保存しました" });
+    expect(await api("/" + second.id)).toMatchObject({ startAt: "2030-01-01T15:00:00.000Z", dueOn: "2030-01-02" });
+    expect(await api("/" + first.id)).toMatchObject({ startAt: "2029-12-31T15:00:00.000Z", dueOn: "2030-01-01" });
+    expect((await api("")).tasks).toHaveLength(2);
+  } finally { await session.close(); }
+});
+
 test("Liveで質問候補を確認して送信し、選択確認と一括操作案を同じ発話にまとめて表示する", async ({ page }) => {
   const session = await workspaceSession(page, "live-bulk", 390);
   const { chat, stage, api, agent, drain, call, upstream } = session;

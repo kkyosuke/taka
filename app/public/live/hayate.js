@@ -1781,6 +1781,27 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
     const list = document.createElement("div");
     list.innerHTML = hayateLinks(view.items.slice(0, preview));
+    if (view.items.length === 1 && view.total === 1) {
+      const item = view.items[0];
+      const dates = document.createElement("span");
+      dates.className = "hayate-result-dates";
+      dates.textContent = hayateTaskDates(item);
+      list.querySelector(".hayate-result").append(dates);
+      if (item.canEditRequest) {
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "hayate-edit-lookup";
+        edit.dataset.task = item.id;
+        edit.textContent = "日付・依頼を編集";
+        edit.setAttribute("aria-haspopup", "dialog");
+        edit.onclick = () => openHayateAction(dialog, item, { action: "edit", fromLookup: true }, edit,
+          decisionHandler(turn.notify), () => {
+            turn.answer = "#" + item.number + " の変更を保存しました";
+            turn.notify?.("画面での操作結果：" + turn.answer);
+          });
+        list.append(edit);
+      }
+    }
     if (view.items.length > preview) {
       const more = document.createElement("details");
       more.className = "hayate-search-more";
@@ -2148,7 +2169,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       if (result.tool === "propose_action" || result.tool === "propose_bulk") {
         if (!Array.isArray(result.taskIds) || result.taskIds.length !== targets.length ||
           targets.some((t, i) => t.taskId !== result.taskIds[i]) ||
-          (result.tool === "propose_action" ? targets.length !== 1 : targets.length < 2)) {
+          (result.tool === "propose_action" ? !hayateActionTarget(targets, result) : targets.length < 2)) {
           result = { answer: "選択が変わりました。対象を確認してもう一度お話しください。" };
         }
       }
@@ -2179,7 +2200,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       }
       const part = { answer: "" };
       group.parts.push(part);
-      if (result.tool?.startsWith("propose_")) part.notify = captions.notify;
+      if (result.tool?.startsWith("propose_") || result.view) part.notify = captions.notify;
       const output = document.createElement("div");
       output.className = "hayate-live-result";
       answer.append(output);

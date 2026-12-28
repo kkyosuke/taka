@@ -159,6 +159,72 @@ test("確認したタイトルと概要を別々に保存し、どちらを変�
   }
 });
 
+test("ハヤテの作成案から日本時間の開始日時・期限・優先度を保存し、再送でも日付を照合する", async t => {
+  const { db, actor } = await fixture(t);
+  const run = boardTools(db, actor, new Date());
+  const args = { title: "見積を送る", description: "見積書を確認して送る", startAt: "2030-01-01", dueOn: "2030-01-01", priority: "high" };
+  const offer = await run({ name: "propose_task", args });
+  assert.deepEqual(offer?.card, { tool: "propose_task", ...args, quickText: args.title + "\n" + args.description });
+  for (const change of [{ startAt: "2030-02-29" }, { dueOn: "2030-02-30" }, { startAt: "2030-01-01T15:00Z" }, { priority: "invalid" }]) {
+    assert.equal(await run({ name: "propose_task", args: { ...args, ...change } }), undefined);
+  }
+  const { description, ...fields } = args;
+  const request = { ...fields, quickText: description, requestId: crypto.randomUUID(), autoAssign: false };
+  const saved = await saveRequest(db, actor, request);
+  assert.equal(saved.startAt?.toISOString(), "2029-12-31T15:00:00.000Z");
+  assert.equal(saved.dueOn, args.dueOn);
+  assert.equal(saved.priority, "high");
+  assert.equal(saved.quickRequest, true);
+  assert.equal((await saveRequest(db, actor, request)).id, saved.id);
+  await assert.rejects(saveRequest(db, actor, { ...request, dueOn: null }), { status: 409 });
+  await assert.rejects(saveRequest(db, actor, { ...request, startAt: "2030-01-02" }), { status: 400 });
+  await assert.rejects(saveRequest(db, actor, { ...request, parentId: saved.id }), { status: 400 });
+});
+
+test("ハヤテは複数の参照から指定された1件だけの編集案を出し、確定前に変更しない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const first = await add("資料の印刷");
+  const second = await add("資料の発送");
+  await add("別件");
+  const taskIds = [first.id, second.id];
+  const contexts = taskIds.map(taskId => ({ kind: "task", taskId }));
+  const args = { action: "edit", number: 2, startAt: "2030-01-01T09:15", dueOn: "2030-01-01", priority: "high" };
+  const edit = { name: "propose_action", args };
+  const { env, queries } = provider([{ functionCall: edit }]);
+  const chat = await askBoard(db, actor, { ...input, workspace: true, boardId: actor.boardId, contexts }, env);
+  const card = { tool: "propose_action", ...args, requestVersion: second.requestUpdatedAt!.getTime() };
+  assert.deepEqual(chat, card);
+  assert.ok(!queries[0].includes(second.id));
+  const run = boardTools(db, actor, new Date());
+  const live = await run(edit, { taskIds });
+  assert.deepEqual(live?.card, { ...card, taskIds });
+  assert.deepEqual(live?.data, { displayed: true, requiresUserConfirmation: true, numbers: [2] });
+  const status = await run({ name: "get_task", args: { number: 2 } }, { taskIds });
+  assert.equal(status?.view?.items[0].dueOn, null);
+  assert.equal(status?.view?.items[0].startAt, null);
+  assert.equal(status?.view?.items[0].priority, "normal");
+  assert.equal(status?.view?.items[0].canEditRequest, true);
+  assert.ok(!status?.card);
+  assert.doesNotMatch(JSON.stringify(status?.data), /requiresUserConfirmation|requestVersion/);
+  const lookup = provider([{ functionCall: { name: "get_task", args: { number: 2 } } }, { text: "日付は未設定です。" }]);
+  const answer = await askBoard(db, actor, { ...input, workspace: true, boardId: actor.boardId, contexts }, lookup.env);
+  assert.ok("view" in answer && answer.view?.items[0].id === second.id);
+  assert.equal(answer.answer, "日付は未設定です。");
+  assert.doesNotMatch(lookup.queries[1], /canEditRequest|requestVersion/);
+  for (const invalid of [{ number: undefined }, { number: 3 }, { action: "reply" }, { taskId: first.id },
+    { requestVersion: 0 }, { startAt: "2030-01-02" }, { title: " " }, { description: "bad\0input" }]) {
+    const bad = await run({ ...edit, args: { ...args, ...invalid } }, { taskIds });
+    assert.ok(!bad?.card);
+  }
+  const clear = { action: "edit", startAt: null, dueOn: null, title: "新しい題名", description: "修正後の概要" };
+  assert.deepEqual((await run({ ...edit, args: clear }, { taskIds: [first.id] }))?.card,
+    { tool: "propose_action", ...clear, requestVersion: first.requestUpdatedAt!.getTime(), taskIds: [first.id] });
+  const invalidSelection = await run(edit, { taskIds: [second.id, crypto.randomUUID()] });
+  assert.deepEqual(invalidSelection, { data: { error: "selection_unavailable" } });
+  const duplicate = await run(edit, { taskIds: [second.id, second.id] });
+  assert.deepEqual(duplicate, { data: { error: "select_tasks_first" } });
+});
+
 test("長い会話は古い発話だけ要約し、参照順と最近の発話を残して次回は再利用", async t=>{
   const {db,actor}=await fixture(t);
   const history=Array.from({length:40},(_,i)=>({question:"発話"+i,answer:"例".repeat(710)}));

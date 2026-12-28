@@ -79,7 +79,7 @@ type Reply = Awaited<ReturnType<typeof askBoard>>;
 // Only return fixed labels. Neither generated prose nor function arguments go into Actions.
 export function grade(test: ChatCase, reply: Reply, detail?: number) {
   if ("tool" in reply) {
-    const pass = "title" in reply
+    const pass = reply.tool === "propose_task"
       ? test.expect === "propose_task" && reply.title.includes(test.subject) &&
         reply.description.includes(test.detail ?? test.subject) &&
         (!test.retain || reply.description.includes(test.retain)) && reply.title !== reply.description
