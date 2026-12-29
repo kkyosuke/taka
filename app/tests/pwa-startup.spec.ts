@@ -232,18 +232,25 @@ test.describe("PC", () => {
     // Unlike the phone, the desktop already has a perch while loading.
     const release = await holdBoard(page);
     await pauseLaunch(page);
-    // Simulate 550ms of CSS time before the launch script arrives.
-    await page.route("**/live/pwa-startup.js", async route => {
-      await expect.poll(() => startup(page).evaluate(stage => {
-        const fallback = stage.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === "startup-failsafe");
-        if (!fallback) return false;
-        fallback.currentTime = 550;
-        return true;
-      })).toBe(true);
-      await route.continue();
-    }, { times: 1 });
+    // Set CSS time at the first read, independent of script preload/cache order.
+    await page.addInitScript(() => {
+      const animations = Element.prototype.getAnimations;
+      Element.prototype.getAnimations = function (...args) {
+        const list = animations.apply(this, args);
+        if (this.matches(".pwa-startup")) {
+          const fallback = list.find(a => a instanceof CSSAnimation && a.animationName === "startup-failsafe");
+          if (fallback) {
+            fallback.currentTime = 550;
+            this.setAttribute("data-test-elapsed", String(fallback.currentTime));
+            Element.prototype.getAnimations = animations;
+          }
+        }
+        return list;
+      };
+    });
     try {
       await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
+      await expect(startup(page)).toHaveAttribute("data-test-elapsed", "550");
       await page.clock.runFor(899);
       await expect(startup(page)).toBeVisible();
       await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
