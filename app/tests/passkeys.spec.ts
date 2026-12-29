@@ -171,7 +171,7 @@ test("登録制限を表示し、確認コードの入力に進まない", async
     if (path === "/register") await page.getByLabel("名前").fill("新規");
     await page.getByLabel("メールアドレス").fill("other@example.test");
     await page.getByRole("button", { name: path === "/register" ? "確認コードを送信" : "次へ" }).click();
-    await expect(page.locator(".login").getByRole("alert")).toHaveText(
+    await expect(page.locator(".taka-toast[role=alert]")).toContainText(
       "この環境では新規登録を制限しています。",
     );
     await expect(page.getByLabel("確認コード", { exact: true })).toHaveCount(0);

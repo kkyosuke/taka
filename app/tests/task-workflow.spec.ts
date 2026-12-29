@@ -87,11 +87,11 @@ test.describe("単発タスクの順次ワークフロー E2E", () => {
     await wfSection.getByLabel("子タスク 2の開始時刻").fill("10:00");
     await chooseOption(wfSection.getByRole("combobox", { name: "子タスク 3の開始日" }), "1");
     await wfSection.getByLabel("子タスク 3の開始時刻").fill("09:00");
-    await expect(dialog.locator("p[role=alert]")).toContainText("子タスク 3 の開始時刻は子タスク 2 以降");
+    await expect(page.locator(".taka-toast[role=alert]")).toContainText("子タスク 3 の開始時刻は子タスク 2 以降");
 
     await chooseOption(wfSection.getByRole("combobox", { name: "子タスク 2の開始日" }), "");
     await expect(wfSection.getByLabel("子タスク 2の開始時刻")).toBeHidden();
-    await expect(dialog.locator("p[role=alert]")).toBeHidden();
+    await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
 
     // Switching assignee to human hides workflow section; switching back restores entered steps
     await chooseOption(dialog.locator("[name=assignedAgentId]"), "__owner__");

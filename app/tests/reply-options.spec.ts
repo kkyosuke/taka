@@ -93,7 +93,7 @@ test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけ�
   });
   const send = todo.locator('button[type="submit"]');
   await send.click();
-  await expect(todo.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
   await expect(todo.locator("textarea")).toHaveValue(final);
   await send.click();
   await expect(todo.locator(".reply-options")).toHaveCount(0);
@@ -259,7 +259,7 @@ test("質問の種類に合わせてTodoと詳細を切り替え、明示した�
     if (questionType === "permission") {
       await page.route("**/api/tasks/*/replies", route => route.abort(), { times: 1 });
       await submit.click();
-      await expect(page.locator("#cards [role=alert]")).toBeVisible();
+      await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
       await expect(form.getByRole("radio", {name: answer})).toBeChecked();
     }
     await submit.click();

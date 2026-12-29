@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="detail.css" />
     <link rel="stylesheet" href="deck.css" />
     <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="../../app/public/live/toast-ui.css" />
   </head>
   <body>
     <header>
@@ -93,7 +94,6 @@
         <details id="todo-notices" hidden>
           <summary>タスクのお知らせ <b>0</b></summary>
           <ul></ul>
-          <p role="alert" hidden></p>
         </details>
         <div id="cards"></div>
         <div id="todo-empty-status" class="sr-only" role="status"></div>
@@ -226,7 +226,7 @@
     </dialog>
     <dialog id="edit-setting" aria-labelledby="edit-title"></dialog>
     <dialog id="w02"></dialog>
-    <div id="sent" role="status" hidden></div>
+    <script src="../../app/public/live/toast-ui.js"></script>
     <script src="data.js"></script>
     <script src="detail.js"></script>
     <template id="courier">

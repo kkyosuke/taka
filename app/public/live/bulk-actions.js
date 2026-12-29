@@ -398,8 +398,7 @@
     if (typeof liveBoard === "undefined" || !liveBoard?.overview?.()) return;
     active = true;
     lastNotice = null;
-    const toast = document.getElementById("bulk-success-toast");
-    if (toast) toast.hidden = true;
+    window.takaToast?.hide?.("bulk");
     if (initialTaskId) {
       selected.add(initialTaskId);
       lastToggledId = initialTaskId;
@@ -542,9 +541,8 @@
     return true;
   }
 
-  async function executeBulk(payload, submitBtn, container, alertEl, verbLabel) {
+  async function executeBulk(payload, submitBtn, container, verbLabel) {
     container.inert = true;
-    if (alertEl) alertEl.hidden = true;
     window.takaLoading?.setButtonBusy(submitBtn, true);
     try {
       const res = await liveBoard.api("bulk", "POST", payload);
@@ -574,10 +572,9 @@
         );
       }
     } catch (error) {
-      if (alertEl) {
-        alertEl.textContent = error.message || "一括操作に失敗しました。";
-        alertEl.hidden = false;
-      }
+      window.takaToast?.error(error.message || "一括操作に失敗しました。", {
+        source: "bulk",
+      });
       container.inert = false;
       window.takaLoading?.setButtonBusy(submitBtn, false);
     }
@@ -585,21 +582,7 @@
 
   function showResultToast(message) {
     announce(message);
-    let toast = document.getElementById("bulk-success-toast");
-    if (!toast) {
-      toast = document.createElement("div");
-      toast.id = "bulk-success-toast";
-      toast.className = "bulk-success-toast";
-      toast.setAttribute("role", "status");
-      toast.setAttribute("aria-live", "polite");
-      document.body.append(toast);
-    }
-    toast.textContent = message;
-    toast.hidden = false;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => {
-      toast.hidden = true;
-    }, 4500);
+    window.takaToast?.success(message, { duration: 4500, source: "bulk" });
   }
 
   function refreshOpenPopoverCount() {
@@ -652,9 +635,7 @@
           <p class="bulk-popover-lead">選択中の <strong data-bulk-selected-count>${count}件</strong> の優先度を選びます（完了・中止済みはスキップ）。</p>
           <div class="bulk-priority-chips" role="group" aria-label="優先度の選択">
             ${PRIORITY_CHOICES.map((p) => `<button type="button" class="bulk-priority-chip is-${p.tone}" data-priority-value="${p.value}">${p.label}</button>`).join("")}
-          </div>
-          <p class="bulk-popover-alert" role="alert" hidden></p>`;
-        const alertEl = pop.querySelector('[role="alert"]');
+          </div>`;
         pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
         for (const chip of pop.querySelectorAll("[data-priority-value]")) {
           chip.onclick = () => {
@@ -664,12 +645,10 @@
             if (taskIds.length >= PRIORITY_CONFIRM_THRESHOLD) {
               pop.innerHTML = `${popoverHeader("優先度を一括変更")}
                 <p class="bulk-popover-lead">選択中の <strong data-bulk-selected-count>${taskIds.length}件</strong> の優先度を「<strong>${info?.label || val}</strong>」に変更しますか？</p>
-                <p class="bulk-popover-alert" role="alert" hidden></p>
                 <div class="bulk-popover-actions">
                   <button type="button" class="bulk-popover-quiet" data-bulk-back>戻る</button>
                   <button type="button" class="s-primary" data-bulk-confirm-priority>優先度を変更</button>
                 </div>`;
-              const confirmAlert = pop.querySelector('[role="alert"]');
               const confirmBtn = pop.querySelector("[data-bulk-confirm-priority]");
               pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
               pop.querySelector("[data-bulk-back]").onclick = () => renderChips();
@@ -678,7 +657,6 @@
                   { action: "priority", taskIds: [...selected], priority: val },
                   confirmBtn,
                   pop,
-                  confirmAlert,
                   "更新",
                 );
               };
@@ -689,7 +667,6 @@
               { action: "priority", taskIds, priority: val },
               chip,
               pop,
-              alertEl,
               "更新",
             );
           };
@@ -717,7 +694,6 @@
           <p class="bulk-popover-lead">選択中の <strong data-bulk-selected-count>${count}件</strong> の担当を変更します（未着手以外はスキップ）。</p>
           <label for="bulk-assign-select">変更先の担当</label>
           <select id="bulk-assign-select" name="agentId"></select>
-          <p class="bulk-popover-alert" role="alert" hidden></p>
           <div class="bulk-popover-actions">
             <button type="button" class="bulk-popover-quiet" data-bulk-cancel>キャンセル</button>
             <button type="submit" class="s-primary">担当を変更</button>
@@ -735,7 +711,6 @@
         if (!m.userId || m.userId === currentUid) continue;
         select.append(new Option(m.name || "メンバー", "member:" + m.userId));
       }
-      const alertEl = form.querySelector('[role="alert"]');
       const submitBtn = form.querySelector('[type="submit"]');
       pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
       form.querySelector("[data-bulk-cancel]").onclick = () => closePopover(true);
@@ -753,7 +728,7 @@
         } else if (val.startsWith("agent:")) {
           payload.agentId = val.slice("agent:".length);
         }
-        void executeBulk(payload, submitBtn, pop, alertEl, "更新");
+        void executeBulk(payload, submitBtn, pop, "更新");
       };
       pop.querySelector('[role="combobox"]')?.focus({ preventScroll: true });
       return;
@@ -765,7 +740,6 @@
           <p class="bulk-popover-lead">選択中の <strong data-bulk-selected-count>${count}件</strong> のプロジェクトを変更します（未着手以外はスキップ）。</p>
           <label for="bulk-project-select">移動先プロジェクト</label>
           <select id="bulk-project-select" name="projectId"></select>
-          <p class="bulk-popover-alert" role="alert" hidden></p>
           <div class="bulk-popover-actions">
             <button type="button" class="bulk-popover-quiet" data-bulk-cancel>キャンセル</button>
             <button type="submit" class="s-primary">プロジェクトを変更</button>
@@ -777,7 +751,6 @@
       for (const p of projects) {
         select.append(new Option(p.shared ? `共有・${p.name}` : p.name, p.id));
       }
-      const alertEl = form.querySelector('[role="alert"]');
       const submitBtn = form.querySelector('[type="submit"]');
       pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
       form.querySelector("[data-bulk-cancel]").onclick = () => closePopover(true);
@@ -788,7 +761,6 @@
           { action: "project", taskIds: [...selected], projectId: select.value || null },
           submitBtn,
           pop,
-          alertEl,
           "更新",
         );
       };
@@ -840,14 +812,12 @@
               ${availableTags.map((tag) => `<label><input type="checkbox" name="tagIds" value="${escapeHtml(tag.id)}">${typeof taskTagBadge === "function" ? taskTagBadge(tag) : escapeHtml(tag.name)}</label>`).join("")}
             </div>
           </fieldset>
-          <p class="bulk-popover-alert" role="alert" hidden></p>
           <div class="bulk-popover-actions">
             <button type="button" class="bulk-popover-quiet" data-bulk-cancel>キャンセル</button>
             <button type="submit" class="s-primary">タグを反映</button>
           </div>
         </form>`;
       const form = pop.querySelector("form");
-      const alertEl = form.querySelector('[role="alert"]');
       const submitBtn = form.querySelector('[type="submit"]');
       pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
       form.querySelector("[data-bulk-cancel]").onclick = () => closePopover(true);
@@ -857,15 +827,15 @@
         const tagMode = form.elements.tagMode.value;
         const checkedTags = [...form.querySelectorAll('input[name="tagIds"]:checked')].map((el) => el.value);
         if (tagMode !== "replace" && !checkedTags.length) {
-          alertEl.textContent = "対象タグを 1 件以上選択してください。";
-          alertEl.hidden = false;
+          window.takaToast?.error("対象タグを 1 件以上選択してください。", {
+            source: "bulk",
+          });
           return;
         }
         void executeBulk(
           { action: "tags", taskIds: [...selected], tagMode, tagIds: checkedTags },
           submitBtn,
           pop,
-          alertEl,
           "更新",
         );
       };
@@ -877,20 +847,18 @@
       pop.innerHTML = `${popoverHeader("タスクを一括中止")}
         <form class="bulk-dialog-form">
           <p class="bulk-popover-lead">選択中の <strong data-bulk-selected-count>${count}件</strong> を中止します。完了済みや未完了サブタスクがある親タスクは自動スキップされます。</p>
-          <p class="bulk-popover-alert" role="alert" hidden></p>
           <div class="bulk-popover-actions">
             <button type="button" class="bulk-popover-quiet" data-bulk-cancel>キャンセル</button>
             <button type="submit" class="bulk-danger-submit">中止を実行</button>
           </div>
         </form>`;
       const form = pop.querySelector("form");
-      const alertEl = form.querySelector('[role="alert"]');
       const submitBtn = form.querySelector('[type="submit"]');
       pop.querySelector("[data-bulk-popover-close]").onclick = () => closePopover(true);
       form.querySelector("[data-bulk-cancel]").onclick = () => closePopover(true);
       form.onsubmit = (e) => {
         e.preventDefault();
-        void executeBulk({ action: "cancel", taskIds: [...selected] }, submitBtn, pop, alertEl, "中止");
+        void executeBulk({ action: "cancel", taskIds: [...selected] }, submitBtn, pop, "中止");
       };
       submitBtn.focus({ preventScroll: true });
     }

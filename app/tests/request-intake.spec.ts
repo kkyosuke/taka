@@ -57,7 +57,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
     const toggle = page.getByRole("switch", { name: /受付依頼の振り分けを許可/ });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await expect(page.locator("#intake-permission-status")).toHaveText("許可しました。");
+    await expect(page.locator(".taka-toast")).toContainText("許可しました。");
     await call(execute, "list_intake", {}, true);
     const inbox = await call<{
       requests: { id: string; assignmentVersion: number; requestVersion: number }[];

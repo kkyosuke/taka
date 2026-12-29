@@ -101,8 +101,7 @@ let page,
   period = 30,
   filter = 0,
   query = "",
-  pageNo = 1,
-  toastTimer;
+  pageNo = 1;
 
 function route() {
   const slug = hosted
@@ -185,11 +184,8 @@ function listStatus(failed = false) {
   results.setAttribute("aria-busy", String(!failed));
   results.innerHTML = statusTable(config[page].head, failed);
 }
-function showToast(message) {
-  clearTimeout(toastTimer);
-  $("#toast").textContent = message;
-  $("#toast").hidden = false;
-  toastTimer = setTimeout(() => ($("#toast").hidden = true), 3200);
+function showToast(message, options = {}) {
+  window.takaToast?.show(message, { source: "admin", ...options });
 }
 
 // The chart uses the same totals as the user list and simulates earlier snapshots.
@@ -445,11 +441,25 @@ function refreshDashboard() {
   }
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
-  $(".monitor").innerHTML = ready && hosted && store.health
-    ? jobPanel(store.health) + performancePanel(store.performance || []) + qualityPanel(store.metrics || [])
-    : hosted && !ready && !failed && window.takaLoading
-      ? window.takaLoading.adminMonitor("監視情報を読み込んでいます…")
-      : "";
+  const monitorEl = $(".monitor");
+  if (ready && hosted && store.health) {
+    monitorEl.removeAttribute("aria-busy");
+    monitorEl.innerHTML =
+      jobPanel(store.health) +
+      performancePanel(store.performance || []) +
+      qualityPanel(store.metrics || []);
+  } else if (hosted && !ready && !failed) {
+    if (monitorEl.querySelector(".operations")) {
+      monitorEl.setAttribute("aria-busy", "true");
+    } else {
+      monitorEl.innerHTML = window.takaLoading
+        ? window.takaLoading.adminMonitor("監視情報を読み込んでいます…")
+        : "";
+    }
+  } else {
+    monitorEl.removeAttribute("aria-busy");
+    monitorEl.innerHTML = "";
+  }
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);
@@ -619,17 +629,19 @@ function openDialog(title, body, buttons = "", submit) {
   form.oninput = (e) => e.target.setCustomValidity("");
   if (!modal.open) modal.showModal();
 }
-async function supportDetail(sender, id) {
-  openDialog(
-    "お問い合わせ詳細",
-    window.takaLoading
-      ? window.takaLoading.dialogBody("読み込んでいます…")
-      : '<p role="status">読み込んでいます…</p>',
-  );
+async function supportDetail(sender, id, { refresh = false } = {}) {
+  if (!refresh) {
+    openDialog(
+      "お問い合わせ詳細",
+      window.takaLoading
+        ? window.takaLoading.dialogBody("読み込んでいます…")
+        : '<p role="status">読み込んでいます…</p>',
+    );
+  }
   const loading = modal.querySelector("form");
   try {
     const inquiry = await store.supportDetail(sender, id);
-    if (!loading.isConnected || !modal.open || page !== "support") return;
+    if (!loading?.isConnected || !modal.open || page !== "support") return;
     const replies = inquiry.replies
       .map((r) => `<article><small>${esc(store.formatDate(r.sentAt))}</small><p class="support-message">${esc(r.body)}</p></article>`)
       .join("");
@@ -642,8 +654,7 @@ async function supportDetail(sender, id) {
       <p class="support-message">${esc(inquiry.body)}</p>
       <div class="support-thread"><h3>返信履歴</h3>${replies || "<p>まだ返信はありません。</p>"}</div>
       <label class="support-reply">返信内容<textarea name="reply" maxlength="3000" rows="5" required></textarea></label>
-      <small>この方のTAKAアカウントだけに表示されます。メールは送信されません。</small>
-      <p class="support-error" role="alert"></p>`,
+      <small>この方のTAKAアカウントだけに表示されます。メールは送信されません。</small>`,
       confirmButton("返信を送信"),
       async (fields) => {
         const form = modal.querySelector("form");
@@ -654,16 +665,21 @@ async function supportDetail(sender, id) {
           if (!form.isConnected || !modal.open || page !== "support") return;
           void store.load(true);
           showToast("返信を送信しました");
-          await supportDetail(sender, id);
+          await supportDetail(sender, id, { refresh: true });
         } catch (error) {
           form.inert = false;
-          form.querySelector(".support-error").textContent = error.message;
+          showToast(error.message || "返信を送信できませんでした。", { tone: "error" });
         }
       },
     );
   } catch (error) {
-    if (loading.isConnected && modal.open)
-      openDialog("お問い合わせ詳細", `<p role="alert">${esc(error.message)}</p><a href="${esc(supportListUrl())}">お問い合わせ一覧へ</a>`);
+    if (loading?.isConnected && modal.open) {
+      if (refresh) {
+        showToast(error.message || "お問い合わせ詳細を更新できませんでした。", { tone: "error" });
+      } else {
+        openDialog("お問い合わせ詳細", `<p role="alert">${esc(error.message)}</p><a href="${esc(supportListUrl())}">お問い合わせ一覧へ</a>`);
+      }
+    }
   }
 }
 const confirmButton = (text, style = "action") =>
@@ -698,7 +714,7 @@ function createUser() {
          <label>パスワード<input name="password" type="password" autocomplete="new-password" required minlength="15" maxlength="128"></label>
          <p>15〜128文字。作成後は表示できません。メール認証・パスキーは使用できません。</p>`;
     submit.textContent = email ? "メール認証で作成" : "ID・パスワードで作成";
-    form.querySelector('[role="alert"]')?.remove();
+    window.takaToast?.hide("admin-modal");
   };
   method.onchange = update;
   update();

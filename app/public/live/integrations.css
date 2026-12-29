@@ -4,7 +4,7 @@
   --link:var(--accent,#174fc1);
   color:var(--bright,#142949);
 }
-#integrations [hidden], .integration-feedback:empty { display:none; }
+#integrations [hidden] { display:none; }
 #integrations :is(.integration-row,.integration-details,.integration-back) svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 #integrations :is(.integration-row,.s-top,.integration-detail-head) svg.github-link { width:30px; height:30px; stroke:none; fill:var(--github-mark,#101828); }
 #integrations :is(button,a):focus-visible { outline:2px solid var(--link); outline-offset:1px; }
@@ -24,7 +24,6 @@
 }
 .integration-state[data-status=connected] { color:#086648; background:#d9f8ea; }
 .integration-state:is([data-status=reconnect],[data-status=unavailable]) { color:#854000; background:#ffedcd; }
-.integration-feedback { color:var(--label); margin:4px 0 14px; font-size:14px; }
 #integration-picker { max-height:calc(100dvh - 42px); overscroll-behavior:contain; }
 #integration-picker .s-top { justify-content:flex-start; }
 #integration-picker .s-top button { color:var(--label); }

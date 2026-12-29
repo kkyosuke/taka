@@ -125,7 +125,7 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await attachments.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" }).click();
   await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
   await expect(attachments.getByRole("button", { name: /検証用メモ.html をプレビュー/ })).toBeVisible();
-  await expect(attachments.getByRole("status")).toHaveText("ファイルを添付しました。");
+  await expect(page.locator(".taka-toast")).toContainText("ファイルを添付しました。");
   if (evidence) {
     await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await card.screenshot({ path: evidence + "/mobile-390.png", animations: "disabled" });
@@ -156,7 +156,7 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
   await file.setInputFiles({ name:"制限確認.png", mimeType:"image/png", buffer:Buffer.alloc(512*1024+1) });
   await confirm.click();
-  await expect(attachments.getByRole("alert")).toContainText("512 KiB 以下");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("512 KiB 以下");
   await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeVisible();
 });

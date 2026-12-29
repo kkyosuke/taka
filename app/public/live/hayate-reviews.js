@@ -20,16 +20,18 @@ function showGithubReviews({ result, previous, dialog, answer, board, quick, fie
   status.setAttribute("role", "status");
   const more = add(panel, "button", "続きを見る", "review-more");
   function error(text, reconnect) {
-    status.textContent = text;
     if (reconnect) {
+      status.textContent = text;
       state.items = [];
       state.next = null;
       list.replaceChildren();
       more.hidden = true;
       remember(0);
       add(status, "a", "外部連携を開く").href = "#integrations";
+      status.scrollIntoView({ block:"nearest" });
+      return;
     }
-    status.scrollIntoView({ block:"nearest" });
+    window.takaToast?.error(text, { source: "hayate-reviews" });
   }
   function rows() {
     list.replaceChildren();
@@ -65,7 +67,9 @@ function showGithubReviews({ result, previous, dialog, answer, board, quick, fie
       pick.onclick = () => {
         if (!active() || !list.contains(pick) || dialog.querySelector(".hayate-task-confirm")) return;
         if (field.value.trim()) {
-          status.textContent = "入力中のメッセージを送信するか、消してから選んでください。";
+          window.takaToast?.info("入力中のメッセージを送信するか、消してから選んでください。", {
+            source: "hayate-reviews",
+          });
           return;
         }
         quick.propose({ title:item.taskTitle, description:item.description }, null, project, {
@@ -112,11 +116,14 @@ function showGithubReviews({ result, previous, dialog, answer, board, quick, fie
   if (result.error) error(result.error, result.reconnect);
   else if (result.position) {
     const row = list.children[result.position - 1];
-    if (!row) status.textContent = "一覧の番号を指定してください。";
+    if (!row) window.takaToast?.info("一覧の番号を指定してください。", { source: "hayate-reviews" });
     else if (row.querySelector("button")) row.querySelector("button").click();
-    else status.textContent = state.items[result.position - 1].stale
-      ? "レビュー依頼が変わりました。もう一度一覧を取得してください。"
-      : result.position + "番目のPRはタスクを作成済みです。";
+    else window.takaToast?.info(
+      state.items[result.position - 1].stale
+        ? "レビュー依頼が変わりました。もう一度一覧を取得してください。"
+        : result.position + "番目のPRはタスクを作成済みです。",
+      { source: "hayate-reviews" },
+    );
   }
   return state;
 }

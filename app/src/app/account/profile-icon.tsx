@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { agentIconRevisionPattern } from "@/shared/agent-icons";
+import { showErrorToast, showSuccessToast } from "@/ui/toast-ui";
 
 const rotationSafeSize = 8 * 1024 * 1024;
 
@@ -40,20 +41,18 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<{ blob: Blob; src: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
   const src = preview?.src ?? (revision ? iconUrl(revision) : null);
 
   async function choose(file?: File) {
     if (!file || busy) return;
     setBusy(true);
-    setError("");
-    setNotice("");
     setPreview(null);
     try {
       setPreview(await makeIcon(file));
     } catch {
-      setError("8 MB 以下の JPEG または PNG を選んでください。");
+      showErrorToast("8 MB 以下の JPEG または PNG を選んでください。", {
+        source: "profile-icon",
+      });
     } finally {
       if (input.current) input.current.value = "";
       setBusy(false);
@@ -63,8 +62,6 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
   async function save(remove = false) {
     if (busy || (!remove && !preview)) return;
     setBusy(true);
-    setNotice("");
-    setError("");
     try {
       const result = await fetch("/api/account/profile-icon", remove ? { method: "DELETE" } : {
         method: "POST", body: preview!.blob, headers: { "Content-Type": "image/jpeg" },
@@ -75,9 +72,15 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
         throw Error("Missing icon revision");
       onSaved(revision);
       setPreview(null);
-      setNotice(remove ? "文字アイコンに戻しました。" : "アイコンを保存しました。");
+      showSuccessToast(
+        remove ? "文字アイコンに戻しました。" : "アイコンを保存しました。",
+        { source: "profile-icon" },
+      );
     } catch {
-      setError("アイコンを更新できませんでした。通信を確認して、もう一度お試しください。");
+      showErrorToast(
+        "アイコンを更新できませんでした。通信を確認して、もう一度お試しください。",
+        { source: "profile-icon" },
+      );
     } finally {
       setBusy(false);
     }
@@ -174,11 +177,6 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
             アイコンを保存
           </button>
         </div>
-      )}
-      {error ? (
-        <p role="alert">{error}</p>
-      ) : (
-        notice && <p role="status">{notice}</p>
       )}
     </section>
   );

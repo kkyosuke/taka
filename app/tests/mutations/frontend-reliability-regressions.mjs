@@ -170,7 +170,7 @@ export default {
     ],
     [
       "requests",
-      "      drawing?.dispose?.();\n      editor.remove();",
+      "      drawing?.dispose?.();\n      window.takaToast?.hide(\"request-start\");\n      window.takaToast?.hide(\"request-workflow\");\n      editor.remove();",
       "      editor.remove();",
     ],
     [
@@ -213,8 +213,8 @@ export default {
     ],
     [
       "model",
-      "            if (ticket === learningDialogSeq && dialog.open) {\n              submitting = false;\n              delete dialog.dataset.busy;\n              progressEl.textContent = \"\";\n              dialog.close();\n            }\n            void syncAfterSave();\n          } catch (error) {\n            // Keep the edited policy draft intact so the user can adjust or retry directly.\n            if (ticket === learningDialogSeq && dialog.open) {",
-      "            dialog.close();\n            void syncAfterSave();\n          } catch (error) {\n            if (true) {",
+      "            if (ticket === learningDialogSeq && dialog.open) {\n              submitting = false;\n              delete dialog.dataset.busy;\n              progressEl.textContent = \"\";\n              dialog.close();\n            }\n            window.takaToast?.success(\"AIへの指示を更新しました。\", { source: \"learning-dialog\" });\n            void syncAfterSave();\n          } catch (error) {\n            // Keep the edited policy draft intact so the user can adjust or retry directly.\n            if (ticket === learningDialogSeq && dialog.open) {",
+      "            dialog.close();\n            window.takaToast?.success(\"AIへの指示を更新しました。\", { source: \"learning-dialog\" });\n            void syncAfterSave();\n          } catch (error) {\n            if (true) {",
     ],
 
     // 15. plan-panel.tsx: invoicesAbortRef & invoicesSeqRef

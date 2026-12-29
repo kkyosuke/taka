@@ -110,11 +110,11 @@ function bindDrafts(container) {
         showDetail(task);
         dialog.scrollTop = dialog.scrollHeight;
       } else {
-        $("#sent").innerHTML =
-          `返信しました <a href="#todo/${task.id}">履歴を見る</a>`;
-        $("#sent").hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => ($("#sent").hidden = true), 4500);
+        window.takaToast?.success("返信しました", {
+          duration: 4500,
+          source: "demo-reply",
+          action: { label: "履歴を見る", href: "#todo/" + task.id },
+        });
       }
     };
   });
@@ -817,7 +817,7 @@ function route() {
   const planRoute = liveBoard && page === "schedules" && id === "plan" && planId;
   const task = !planRoute && !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage, planId);
-  $("#sent").hidden = true;
+  window.takaToast?.hide?.("demo-reply");
   if (detailIsOpen() && !task) {
     if (liveBoard) {
       dialog.hidden = true;

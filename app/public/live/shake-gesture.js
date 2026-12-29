@@ -70,23 +70,9 @@
     return true;
   }
 
-  let toastTimer = null;
   function showNotice(text) {
-    if (typeof document === "undefined") return;
-    let toast = document.querySelector(".shake-toast");
-    if (!toast) {
-      toast = document.createElement("div");
-      toast.className = "shake-toast";
-      toast.setAttribute("role", "status");
-      toast.setAttribute("aria-live", "polite");
-      document.body.append(toast);
-    }
-    toast.textContent = text;
-    toast.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast.remove();
-    }, 2400);
+    if (typeof window === "undefined") return;
+    window.takaToast?.info(text, { duration: 2400, source: "shake" });
   }
 
   function executeAction(action) {

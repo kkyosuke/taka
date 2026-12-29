@@ -165,7 +165,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
     </fieldset>
-    <p role="alert"></p><button type="submit">保存する</button></form>`;
+    <button type="submit">保存する</button></form>`;
   const form = body.querySelector("form"), f = form.elements;
   f.title.value = plan?.title ?? "";
   if (plan) f.enabled.value = plan.enabled?"yes":"no";
@@ -194,8 +194,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
         clock.disabled = isHuman || !hasDay;
       }
     }
-    const alert = form.querySelector("p[role=alert]");
-    if (isHuman && alert?.textContent.startsWith("子タスク")) alert.textContent = "";
+    if (isHuman) window.takaToast?.hide("plan-editor-steps");
   }
   f.agentId.addEventListener("change", syncAssigneeMode);
   syncAssigneeMode();
@@ -291,8 +290,10 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
   function preview() {
     clearTimeout(timer);
     const ticket = ++revision;
-    next.hidden = true;
-    if (f.enabled?.value === "no" || !(f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid) return;
+    if (f.enabled?.value === "no" || !(f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid) {
+      next.hidden = true;
+      return;
+    }
     if (f.frequency.value === "weekdays" && !selectedWeekdays().length) {
       next.hidden = false;
       next.textContent = "曜日を1つ以上選んでください";
@@ -313,52 +314,54 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     },220);
   }
   const syncLiveStepStartValidation = () => {
-    const alert = form.querySelector("p[role=alert]");
-    if (!alert) return;
     if (stepsBox.hidden) {
-      if (alert.textContent.startsWith("子タスク")) alert.textContent = "";
+      window.takaToast?.hide("plan-editor-steps");
       return;
     }
     const validTiming = (f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid;
     if (!validTiming) return;
     const stageRows = Array.from(form.querySelectorAll(".plan-steps > ol > li"));
     const check = collectWorkflowStages(stageRows, timing().rule);
-    if (check.error) alert.textContent = check.error;
-    else if (alert.textContent.startsWith("子タスク")) alert.textContent = "";
+    if (check.error) {
+      window.takaToast?.error(check.error, { source: "plan-editor-steps" });
+    } else {
+      window.takaToast?.hide("plan-editor-steps");
+    }
   };
   for (const input of [f.clock,f.minute]) input.addEventListener("input", () => { syncLiveStepStartValidation(); preview(); });
   for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change", () => { syncLiveStepStartValidation(); preview(); });
   form.addEventListener("taka-step-timing-change", syncLiveStepStartValidation);
   weekdaysBox.addEventListener("change", () => {
     syncWeekdayPreset();
-    if (selectedWeekdays().length && form.querySelector("p[role=alert]").textContent === "曜日を1つ以上選んでください。")
-      form.querySelector("p[role=alert]").textContent = "";
+    if (selectedWeekdays().length) window.takaToast?.hide("plan-editor-weekdays");
     preview();
   });
   workdaysButton.onclick = () => {
     for (const input of weekdayInputs) input.checked = +input.value <= 5;
     syncWeekdayPreset();
-    if (form.querySelector("p[role=alert]").textContent === "曜日を1つ以上選んでください。")
-      form.querySelector("p[role=alert]").textContent = "";
+    window.takaToast?.hide("plan-editor-weekdays");
     preview();
   };
-  box.addEventListener("close",()=>clearTimeout(timer));
+  box.addEventListener("close", () => {
+    clearTimeout(timer);
+    window.takaToast?.hide("plan-editor-steps");
+    window.takaToast?.hide("plan-editor-weekdays");
+  });
   preview();
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
     if (f.frequency.value === "weekdays" && !selectedWeekdays().length) {
-      form.querySelector("p[role=alert]").textContent = "曜日を1つ以上選んでください。";
+      window.takaToast?.error("曜日を1つ以上選んでください。", { source: "plan-editor-weekdays" });
       weekdayInputs[0].focus();
       return;
     }
     const selectedProj = editableProjects.find((p) => p.id === f.project.value) ?? null;
     const keepUnlistedHuman = Boolean(plan?.assignedToOwner && !f.agentId.value);
     if (selectedProj?.shared && !f.agentId.value && !keepUnlistedHuman) {
-      form.querySelector("p[role=alert]").textContent = "有効な担当を選択してください。";
+      window.takaToast?.error("有効な担当を選択してください。", { source: "plan-editor" });
       return;
     }
-    form.querySelector("p[role=alert]").textContent = "";
     const val = f.agentId.value;
     const isOwner = val === OWNER_ASSIGNEE_VALUE;
     const isMember = val.startsWith(USER_ASSIGNEE_PREFIX);
@@ -376,7 +379,7 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
     if (!human) {
       collected = collectWorkflowStages(stageRows, draft.rule);
       if (collected.error) {
-        form.querySelector("p[role=alert]").textContent = collected.error;
+        window.takaToast?.error(collected.error, { source: "plan-editor-steps" });
         collected.focusEl?.focus();
         return;
       }
@@ -401,9 +404,14 @@ function editPlan(plan, seedRule, { projectId, onSaved } = {}) {
       box.close();
       await liveBoard.syncAfterSave();
       window.takaScheduleCalendar?.refresh?.();
+      window.takaToast?.success(plan ? "定期予定を更新しました。" : "定期予定を登録しました。", {
+        source: "plan-editor",
+      });
       onSaved?.();
     } catch (error) {
-      form.querySelector("p[role=alert]").textContent = error.message;
+      window.takaToast?.error(error.message || "定期予定を保存できませんでした。", {
+        source: "plan-editor",
+      });
       button.disabled = false;
     }
   };

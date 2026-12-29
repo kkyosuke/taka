@@ -115,8 +115,15 @@ function runAttachDrawingHarness() {
     querySelector: (sel: string) => (sel === "[data-detailed-fields]" ? fieldsHost : null),
   };
 
+  const toastErrors: string[] = [];
   const ctx: Record<string, unknown> = {
-    window: {},
+    window: {
+      takaToast: {
+        error(message: string) {
+          toastErrors.push(message);
+        },
+      },
+    },
     document,
     icon: (d: string) => `<svg data-icon="${d}"></svg>`,
     arrow: `<svg data-arrow></svg>`,
@@ -144,7 +151,7 @@ function runAttachDrawingHarness() {
     headEl,
     chooseEl,
     removeEl,
-    statusEl,
+    toastErrors,
   };
 }
 
@@ -157,7 +164,7 @@ test("ファイル添付欄は折りたたみ<details>ではなく「ファイ�
     headEl,
     chooseEl,
     removeEl,
-    statusEl,
+    toastErrors,
   } = runAttachDrawingHarness();
 
   const panel = created.find((node) => node.className === "drawing");
@@ -178,7 +185,7 @@ test("ファイル添付欄は折りたたみ<details>ではなく「ファイ�
   assert.equal(inputEl.clicked, 1);
 
   // Invalid file triggers reset -> showPreview(false) must target .drawing-preview (NOT .drawing-head)
-  // and scroll the panel into view with an error message.
+  // and report the error via unified takaToast without layout shift.
   inputEl.files = [{ type: "application/pdf", size: 100 }];
   (inputEl.onchange as () => void)();
   await new Promise((r) => setTimeout(r, 0));
@@ -186,8 +193,7 @@ test("ファイル添付欄は折りたたみ<details>ではなく「ファイ�
   assert.equal(headEl.hidden, false, ".drawing-head must never be hidden by showPreview");
   assert.equal(removeEl.hidden, true);
   assert.equal((chooseEl.attrs as Record<string, string>)["aria-label"], "ファイルを添付");
-  assert.equal(statusEl.textContent, "12MB以下のPNG、JPEG、WebPを選んでください。");
-  assert.equal(panel.scrolled, 1, "panel should scrollIntoView on invalid file selection");
+  assert.deepEqual(toastErrors, ["12MB以下のPNG、JPEG、WebPを選んでください。"]);
   assert.doesNotMatch(source, /panel\.open\s*=\s*true/, "obsolete details.open toggle should be removed");
 });
 

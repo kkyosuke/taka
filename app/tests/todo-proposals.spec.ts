@@ -81,7 +81,7 @@ test("提案だけでも相棒が着地し、右スワイプの取消・保存�
   await page.route("**" + path, r => r.fulfill({ status: 503, json: { error: "保存できませんでした" } }), { times: 1 });
   await swipe(page, start, [24, 67, 111]);
   await bar.getByRole("button", { name: "閉じる" }).click();
-  await expect(deck.getByRole("alert")).toHaveText("保存できませんでした");
+  await expect(page.locator(".taka-toast[role=alert] .taka-toast__text")).toHaveText("保存できませんでした");
   await expect(approve).toBeEnabled();
   await expect(deck.locator("article")).toHaveCSS("transform", "none");
   await swipe(page, start, [24, 67, 111]);
@@ -165,7 +165,7 @@ test("離した位置から飛び去り、保存前に次のカードを読み�
   await capture(page, "todo-swipe-saving");
   expect(saves).toHaveLength(1);
   resume();
-  await expect(deck.getByRole("alert")).toHaveText("返信の保存に失敗しました");
+  await expect(page.locator(".taka-toast[role=alert] .taka-toast__text")).toHaveText("返信の保存に失敗しました");
   await expect(deck.getByRole("textbox")).toHaveValue("料金の単位をそろえてください");
   await expect(deck.locator("input:checked")).toHaveValue("request_changes");
   await expect(deck.locator("article")).toHaveCSS("transform", "none");

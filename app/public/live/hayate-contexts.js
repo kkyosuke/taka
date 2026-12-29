@@ -852,7 +852,6 @@ function hayateContextDraft({
   const dockCountEl = dock?.querySelector(".hayate-dock-count") || null;
   const dockEmptyEl = dock?.querySelector(".hayate-dock-empty") || null;
   const triggerBtn = form.querySelector(".hayate-context-button");
-  const errorEl = form.querySelector(".hayate-attach-error");
   const picker = document.createElement("div");
   picker.className = "hayate-context-picker";
   picker.setAttribute("role", "dialog");
@@ -903,9 +902,8 @@ function hayateContextDraft({
 
   const changed = () => form.dispatchEvent(new Event("hayate:contexts"));
   const showError = (msg = "") => {
-    if (!errorEl) return;
-    errorEl.textContent = msg;
-    errorEl.hidden = !msg;
+    if (msg) window.takaToast?.error(msg, { source: "hayate-context" });
+    else window.takaToast?.hide("hayate-context");
   };
   const announce = (msg) => {
     const feedback = dialog.querySelector(".hayate-pick-feedback");

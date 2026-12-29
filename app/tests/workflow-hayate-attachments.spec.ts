@@ -436,7 +436,7 @@ test("スマホで画像と複数行を送り、失敗時は復元し、成功�
   expect(sent[2]).toMatchObject({question:"",images:[{mimeType:"image/png"},{mimeType:"image/png"}]});
   await expect(chat.locator(".hayate-chat-images img")).toHaveCount(3);
   await chat.locator("input[type=file]").setInputFiles({...file, buffer:Buffer.from("invalid png")});
-  await expect(chat.locator(".hayate-attach-error")).toContainText("読み込めませんでした");
+  await expect(page.locator(".taka-toast")).toContainText("読み込めませんでした");
   await field.fill("別件のタスクを作成して");
   await send.click();
   await openProposal(chat);
