@@ -634,6 +634,13 @@ window.takaSettings = (() => {
     }
     draw(begin);
   }
+  // Only the companion returns. The underlying page never left.
+  function returnFromMenu(start) {
+    if (!phone.matches || reducedMotion.matches || document.hidden || !destination().height) return;
+    finishFlight();
+    document.body.dataset.settingsFlight = "out";
+    fly(start, false, greetingVisible() ? 1200 : 650);
+  }
   function before(target, previous) {
     const entering = isSettingsTarget(target);
     const hasScene = !!content.querySelector(".settings-scene");
@@ -1086,5 +1093,5 @@ window.takaSettings = (() => {
   });
   document.addEventListener("pointerdown", finish, { capture: true });
   document.addEventListener("keydown", finish, { capture: true });
-  return { before, navigate, heading, back, slideSubview };
+  return { before, navigate, heading, back, slideSubview, returnFromMenu };
 })();

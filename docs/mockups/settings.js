@@ -158,6 +158,7 @@ const preferences = (() => {
         Math.max(10, innerWidth - rect.right) + "px",
       );
       menu.style.setProperty("--menu-top", rect.bottom + 8 + "px");
+      profile.focus({ preventScroll: true });
       menu.showModal();
       profile.setAttribute("aria-expanded", "true");
     };
@@ -177,7 +178,9 @@ const preferences = (() => {
       });
     menu.addEventListener("click", (e) => {
       const askCompanion = e.target.closest("[data-ask-companion]");
+      const start = e.target.closest(".dialog-dismiss")?.getBoundingClientRect();
       if (e.target.closest("a,button")) menu.close();
+      if (start) window.takaSettings?.returnFromMenu(start);
       if (askCompanion) openHayate();
     });
     if (live) {
