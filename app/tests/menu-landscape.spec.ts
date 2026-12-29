@@ -65,7 +65,7 @@ test("アカウントメニューの風景は相棒の足元でなじみ、名�
     const traveler = page.locator(".settings-traveler");
     const orb = page.locator("nav .home-icon .bird");
     // Freeze only the idle bob so the resting pose is a fixed reference.
-    await orb.evaluate(el => el.getAnimations().forEach(a => a.pause()));
+    await orb.evaluate(el => el.style.setProperty("animation", "none", "important"));
     const home = await orb.boundingBox();
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1500));
     if (width < 500) await close.tap();
