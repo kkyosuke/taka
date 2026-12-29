@@ -723,6 +723,24 @@ test("Live Voice 共有プロジェクト: editor/viewer のセッション作�
   void sharedTask;
 });
 
+test("ハヤテの編集案は選択内で番号が一意のときだけ開き、許可した変更だけを引き継ぐ", () => {
+  const src = readFileSync("public/live/hayate-actions.js", "utf8");
+  const { hayateActionTarget, hayateEditSuggestion } = runInNewContext(
+    `${src}\n({ hayateActionTarget, hayateEditSuggestion })`,
+  );
+  const items = [{ number: 1 }, { number: 2 }];
+  const edit = { action: "edit", number: 2, title: "確認", dueOn: null, projectId: "other" };
+  assert.equal(hayateActionTarget(items, edit), items[1]);
+  assert.equal(hayateActionTarget(items, { action: "edit" }), null);
+  assert.equal(hayateActionTarget([items[0]], edit), null);
+  assert.equal(hayateActionTarget([...items, { number: 2 }], edit), null);
+  assert.equal(hayateActionTarget(items, { action: "pause", number: 2 }), null);
+  const suggestion = hayateEditSuggestion(edit, 2);
+  assert.deepEqual({ ...suggestion.changes }, { title: "確認", dueOn: null });
+  assert.ok(suggestion.lines.includes("期限　解除"));
+  assert.equal(hayateEditSuggestion({ action: "pause", title: "確認" }, 2), undefined);
+});
+
 test("クライアント純粋関数: hayateTaskStatus・hayateAvailableActions・hayateDayItems・hayateDayDelayedChildren", () => {
   const reasonsSrc = readFileSync("public/live/reasons.js", "utf8");
   const contextsSrc = readFileSync("public/live/hayate-contexts.js", "utf8");

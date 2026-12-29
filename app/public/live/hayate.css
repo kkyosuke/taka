@@ -419,9 +419,42 @@ nav .home-icon.asking .ask-ring { display:block; }
   margin-bottom:14px; font-size:clamp(19px,4.8vw,23px); font-weight:700; line-height:1.45; letter-spacing:-.02em; text-wrap:balance;
 }
 .hayate-task-snapshot dd:last-of-type { color:var(--secondary); font-size:14px; text-wrap:pretty; }
+.hayate-plan {
+  min-width:0; margin:18px 0 0; padding:0; border:0;
+  font-size:13px; font-weight:650; color:var(--secondary);
+}
+.hayate-plan legend { margin-bottom:8px; padding:0; color:var(--ink); font-size:14px; }
+.hayate-plan small { font-size:11px; font-weight:500; color:var(--secondary); }
+.hayate-plan > div {
+  display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:10px;
+}
+.hayate-plan label { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.hayate-plan .taka-select.ask-project, .hayate-plan input { margin:0; }
+.hayate-plan input {
+  width:100%; min-width:0; box-sizing:border-box; height:46px; padding:6px 8px;
+  border:1px solid var(--field-edge,#becfe7); border-radius:12px;
+  color:var(--ink); background:var(--field,#fff); font:inherit; font-size:16px; font-weight:400;
+}
+.hayate-plan input:focus-visible { outline:2px solid var(--accent,#315abb); outline-offset:-2px; }
+.hayate-plan .taka-select.ask-project button[role=combobox] { font-size:16px; padding-inline:6px; }
+@container (max-width:304px) {
+  .hayate-plan > div { gap:8px; grid-template-columns:minmax(0,1.18fr) minmax(0,1fr); }
+  .hayate-plan input { padding-inline:4px; }
+  .hayate-plan .taka-select button .ask-project-icon { display:none; }
+}
 .hayate-ask .hayate-answer .hayate-proposal-question {
   margin:22px 0 14px; padding-top:18px; border-top:1px solid var(--rule);
   font-size:14px; line-height:1.5;
+}
+.hayate-ask .hayate-answer .hayate-task-confirm:has(.hayate-plan) .hayate-proposal-question {
+  margin-top:0; padding-top:12px;
+}
+@media (max-height:680px) {
+  .hayate-plan { margin-top:10px; }
+  .hayate-plan legend { margin-bottom:4px; }
+  .hayate-ask .hayate-answer .hayate-task-confirm:has(.hayate-plan) .hayate-proposal-question {
+    margin-bottom:6px; padding-top:8px;
+  }
 }
 .hayate-task-choices { display:flex; flex-wrap:wrap; gap:8px; }
 .hayate-ask .hayate-task-choices button {
@@ -614,11 +647,6 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask form .hayate-context-button svg { width:21px; height:21px; }
 .hayate-ask form .hayate-context-button[aria-expanded=true] {
   background:var(--header-shortcut-tint,#edf4ff); color:var(--accent,#1b4ec7);
-}
-.hayate-ask form .hayate-context-button:has(.hayate-context-count) svg { width:18px; height:18px; translate:0 -6px; }
-.hayate-context-count {
-  position:absolute; inset:auto 0 4px; font-size:11px; line-height:1.2; font-weight:700;
-  font-variant-numeric:tabular-nums; color:var(--accent,#1b4ec7);
 }
 .hayate-ask form .ask-project { grid-column:3; }
 .hayate-attach-button svg { width:25px; height:25px; }
@@ -1615,6 +1643,11 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask a.hayate-result:is(:hover,:focus-visible) { border-color:var(--accent,#2454b6); }
 .hayate-result small { font-size:12px; color:var(--soft,#506586); }
 .hayate-result small:first-child { color:var(--accent,#2454b6); font-weight:700; }
+.hayate-result-dates { font-size:12px; color:var(--bright,#142c52); }
+.hayate-edit-summary {
+  white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.7;
+  max-height:12em; overflow:auto; color:var(--bright,#142c52);
+}
 .hayate-workspace .hayate-ctx-modal-head { touch-action:none; }
 @media (min-width:960px) {
   .hayate-ask:has(> .hayate-workspace[open]:not(:modal)) {
@@ -1666,7 +1699,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   width:auto; min-width:0; min-height:44px; padding:10px 16px; border-radius:12px; font-size:14px;
 }
 .hayate-controls { display:flex; flex-wrap:wrap; gap:8px; }
-.hayate-ask .hayate-controls button, .hayate-ask .hayate-action-proposal,
+.hayate-ask .hayate-controls button, .hayate-ask :is(.hayate-action-proposal,.hayate-edit-lookup),
 .hayate-action-dialog button[type=submit] {
   min-width:0; min-height:44px; height:auto; padding:9px 14px; border-radius:12px;
   font-size:14px; font-weight:650; line-height:1.5; background:#204bc4; color:white;
@@ -1687,7 +1720,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-action-dialog [role=alert] { color:var(--danger,#a22c38); margin:0; }
 .hayate-action-dialog [role=alert]:empty { display:none; }
-.hayate-ask .hayate-action-proposal { margin-top:8px; }
+.hayate-ask :is(.hayate-action-proposal,.hayate-edit-lookup) { margin-top:8px; }
 
 /* Separate tab stops share a grid cell. The action sits in the link's reserved padding. */
 .hayate-ask .hayate-pick-row:has(.hayate-pick) {

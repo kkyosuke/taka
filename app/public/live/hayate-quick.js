@@ -105,12 +105,13 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     field.placeholder = placeholder;
     registration = undefined;
   }
-  function propose({ title, description }, turn, project, review, output = answer) {
+  function propose({ title, description, startAt, dueOn, priority }, turn, project, review, output = answer) {
     // A live card is independent of any text draft, attachments and retry key.
     const isLive = output !== answer;
     let liveRegistration;
     if (!review && !isLive) field.placeholder = "修正点を返信";
-    const text = "タイトル：" + title + "\n概要：" + description;
+    const briefText = "タイトル：" + title + "\n概要：" + description;
+    let text = briefText;
     const paper = icon("M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M14 3v5h5M9 14l2 2 4-4");
     // Keep the document icon, title and dimensions in all three states.
     function taskRow(tag, label, mark) {
@@ -137,6 +138,15 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
           <dt class="hayate-title-label">タイトル</dt><dd></dd>
           <dt>概要</dt><dd></dd>
         </dl>
+        ${review ? "" : `<fieldset class="hayate-plan">
+          <legend>日程 <small>日本時間・開始時刻の省略時は00:00</small></legend>
+          <div>
+            <label>開始日<input type="date" name="startDate" max="9999-12-31"></label>
+            <label>開始時刻<input type="time" name="startTime"></label>
+            <label>期限<input type="date" name="dueOn" max="9999-12-31"></label>
+            <label>優先度<select name="priority"></select></label>
+          </div>
+        </fieldset>`}
         <p class="hayate-task-attachment-note" hidden></p>
         <div class="hayate-confirm-images" hidden></div>
       </div>
@@ -159,10 +169,21 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       if (project.id) brief.before(tag);
       else card.querySelector(".hayate-proposal-close").before(tag);
     }
-    if (!review) turn.answer = "作成案（未登録） " + text;
     const back = card.querySelector(".hayate-proposal-close");
     const [create, cancel] = card.querySelectorAll(".hayate-task-choices button");
     const status = card.querySelector("[role=status]");
+    const plan = card.querySelector(".hayate-plan");
+    function readPlan() {
+      const { startDate, startTime, dueOn, priority } = plan.elements;
+      const check = validateRequestStartInputs(plan.elements);
+      status.textContent = check.error || "";
+      create.disabled = Boolean(check.error);
+      if (check.error) return;
+      text = briefText + "\n開始：" + (startDate.value ? startDate.value + " " + (startTime.value || "00:00") : "未設定") +
+        "（日本時間） 期限：" + (dueOn.value || "未設定") + " 優先度：" + priorityLabels[priority.value];
+      turn.answer = "作成案（未登録） " + text;
+      return { startAt: check.value, dueOn: dueOn.value || null, priority: priority.value };
+    }
     if (review) {
       card.dataset.review = "";
       card.addEventListener("close", () => card.remove(), { once:true });
@@ -170,6 +191,16 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     } else {
       if (isLive) card.dataset.live = "";
       output.replaceChildren(preview, card);
+      const start = window.takaTaskStart.formatJstParts(startAt);
+      plan.elements.startDate.value = start.date;
+      plan.elements.startTime.value = start.time;
+      plan.elements.dueOn.value = dueOn ?? "";
+      for (const [value, label] of Object.entries(priorityLabels))
+        plan.elements.priority.add(new Option(label, value));
+      plan.elements.priority.value = priority ?? "normal";
+      mountBoardChoices(plan);
+      plan.oninput = plan.onchange = readPlan;
+      readPlan();
       if (!isLive) syncAttachmentNote();
     }
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
@@ -216,6 +247,9 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     };
     create.onclick = async () => {
       if (!current() || !card.open || pending) return;
+      const schedule = plan && !savedTask ? readPlan() : null;
+      if (plan && !savedTask && !schedule) return;
+      if (plan) plan.inert = true;
       back.disabled = create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       attachments.lock(true);
       showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
@@ -233,7 +267,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
             ...(project?.id ? { projectId: project.id } : {}),
           });
           const request = isLive ? (liveRegistration ??= newRegistration()) : (registration ??= newRegistration());
-          savedTask = await liveBoard.api("requests", "POST", { ...request, title, quickText: description });
+          savedTask = await liveBoard.api("requests", "POST", { ...request, title, quickText: description, ...schedule });
           clear();
           turn.answer = "タスクを作成しました。 " + text;
         }
@@ -263,6 +297,9 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
               title: saved.title || title,
               status: saved.status || "pending",
               description: saved.description || description,
+              startAt: saved.startAt,
+              dueOn: saved.dueOn,
+              priority: saved.priority,
               projectId: project?.id || "",
               projectName: project?.name || "",
               blockedBy: [],
@@ -311,6 +348,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         }
       } finally {
         courier?.remove();
+        if (plan && !savedTask) plan.inert = false;
         pending = field.readOnly = back.disabled = create.disabled = cancel.disabled = false;
         attachments.lock(false);
         syncAttachmentNote();

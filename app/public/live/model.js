@@ -2578,8 +2578,8 @@ window.takaBoard = (() => {
       delete host.activateRequest;
       delete host.saveRequestDraft;
     },
-    edit(task, parentId, onSaved) {
-      editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId, undefined, onSaved);
+    edit(task, parentId, onSaved, suggestion) {
+      editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId, undefined, onSaved, suggestion);
     },
     assigneeAvatar(id) {
       if (id === "__owner__" || id === "owner" || (data?.currentUserId && id === "__user__:" + data.currentUserId)) {

@@ -1,4 +1,4 @@
-// Only a person can submit a change. An action card never carries a write payload.
+// Only a person can submit a change. Suggestions prefill a freshly fetched task.
 const hayateActions = {
   assign: "担当を変更", handoff: "担当を引き継ぐ", reply: "質問に返信",
   pause: "一時停止", restart: "作業を再開", edit: "依頼・期限を編集", child: "サブタスクを追加",
@@ -58,22 +58,69 @@ function hayateActionControls(host, task, onDecision) {
   return controls;
 }
 
+function hayateActionTarget(tasks, proposal) {
+  const matches = proposal.action === "edit" && proposal.number !== undefined
+    ? tasks.filter(t => t.number === proposal.number) : tasks;
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function hayateStartLabel(value) {
+  const { date, time } = window.takaTaskStart.formatJstParts(value);
+  return date ? date.replaceAll("-", "/") + " " + time : "未設定";
+}
+
+function hayateTaskDates(task) {
+  const start = task.startAt || task.stepStartAt || task.scheduledAt;
+  return "開始 " + hayateStartLabel(start) + " ・ 期限 " + (task.dueOn?.replaceAll("-", "/") || "未設定");
+}
+
+function hayateEditSuggestion(proposal, number) {
+  if (proposal.action !== "edit") return;
+  const changes = {};
+  const lines = [];
+  for (const [key, label] of Object.entries({
+    title: "タイトル", description: "概要", startAt: "開始", dueOn: "期限", priority: "優先度",
+  })) {
+    if (!Object.hasOwn(proposal, key)) continue;
+    const value = changes[key] = proposal[key];
+    const display = key === "startAt" ? hayateStartLabel(value) : key === "dueOn" ? value?.replaceAll("-", "/")
+      : key === "priority" ? priorityLabels[value] : value;
+    lines.push(label + "　" + (value ? display : "解除"));
+  }
+  if (lines.length || proposal.fromLookup)
+    return { number, heading: lines.length ? "編集案を確認" : "日付・依頼を編集", changes, lines };
+}
+
 function hayateProposal(host, answer, turn, proposal, sentContexts, onDecision) {
-  const tasks = sentContexts.filter(c => c.kind === "task");
-  if (tasks.length !== 1 || !Object.hasOwn(hayateActions, proposal.action)) throw Error();
-  const target = tasks[0];
+  const target = hayateActionTarget(sentContexts.filter(c => c.kind === "task"), proposal);
+  if (!target || !Object.hasOwn(hayateActions, proposal.action)) throw Error();
+  const suggestion = hayateEditSuggestion(proposal, target.number);
+  // A Live turn may have already displayed a lookup for this same task.
+  if (proposal.action === "edit") {
+    for (const lookup of host.querySelectorAll(".hayate-edit-lookup")) {
+      if (lookup.dataset.task === target.taskId) lookup.remove();
+    }
+  }
   const button = document.createElement("button");
   button.type = "button";
   button.className = "hayate-action-proposal";
-  button.textContent = "操作を確認（" + hayateActions[proposal.action] + "）";
-  turn.answer = "#" + target.number + " " + target.title + " の操作案（未確定）";
+  button.setAttribute("aria-haspopup", "dialog");
+  button.textContent = suggestion?.heading || "操作を確認（" + hayateActions[proposal.action] + "）";
+  turn.answer = "#" + target.number + " " + target.title + (suggestion ? " の編集案（未確定）" : " の操作案（未確定）");
   const label = document.createElement("p");
   label.textContent = turn.answer;
   const detail = document.createElement("div");
-  detail.textContent = [proposal.agent && "担当候補　" + proposal.agent, proposal.message].filter(Boolean).join(" · ");
+  if (suggestion) {
+    detail.className = "hayate-edit-summary";
+    detail.textContent = suggestion.lines.join("\n");
+    turn.answer += "\n" + detail.textContent;
+  } else {
+    detail.textContent = [proposal.agent && "担当候補　" + proposal.agent, proposal.message].filter(Boolean).join(" · ");
+  }
   button.onclick = () => openHayateAction(host, { id: target.taskId, number: target.number }, proposal, button, onDecision, decision => {
-    turn.answer = "#" + target.number + " " + hayateActions[proposal.action] + "・保存済み";
+    turn.answer = "#" + target.number + (suggestion ? " の変更を保存しました" : " " + hayateActions[proposal.action] + "・保存済み");
     label.textContent = turn.answer;
+    if (suggestion) detail.remove();
     if (!decision) turn.notify?.("画面での操作結果：" + turn.answer);
     button.remove();
   });
@@ -91,6 +138,7 @@ function refreshHayateTask(host, id, board) {
     ? Math.max(
         task.scheduledAt ? Date.parse(task.scheduledAt) : -Infinity,
         task.stepStartAt ? Date.parse(task.stepStartAt) : -Infinity,
+        task.startAt ? Date.parse(task.startAt) : -Infinity,
       )
     : -Infinity;
   const timing = startRef > Date.now()
@@ -102,6 +150,8 @@ function refreshHayateTask(host, id, board) {
     card.querySelector("strong").textContent = task.title;
     card.querySelector("small").textContent = "#" + task.number + " · " + hayateTaskStatus(task);
     card.querySelector("small:last-of-type").textContent = item.assigneeName + " · " + timing;
+    const dates = card.querySelector(".hayate-result-dates");
+    if (dates) dates.textContent = hayateTaskDates(task);
   }
   host.dispatchEvent(new CustomEvent("hayate:updated", { detail: item }));
 }
@@ -144,6 +194,11 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
     return liveBoard.editAssignment(trigger, { task, preferred: proposal.agent, onSaved: saved });
   }
   if (action === "edit" || action === "child") {
+    if (action === "edit" && proposal.requestVersion !== undefined &&
+        proposal.requestVersion !== Date.parse(task.requestUpdatedAt)) {
+      body.textContent = "編集案の作成後にタスクが更新されました。最新の内容で、もう一度編集を依頼してください。";
+      return;
+    }
     if (action === "child" && !liveBoard.overview()?.tasks?.some(t => t.id === id)) {
       await liveBoard.sync(true);
       if (!alive() || !trigger.isConnected) return box.close();
@@ -153,7 +208,8 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
       }
     }
     box.close();
-    return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, () => saved());
+    return liveBoard.edit(action === "edit" ? task : null, action === "child" ? id : undefined, () => saved(),
+      hayateEditSuggestion(proposal, number));
   }
   const title = document.createElement("strong");
   title.textContent = "#" + number + " " + task.title;

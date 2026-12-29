@@ -702,6 +702,7 @@ test("子タスクの相対日数と開始時刻を編集・検証・再編集�
   const listClsStart = await page.evaluate(() => performance.now());
   releaseBoard();
   const waitingCard = page.locator("#list .task-list-card").filter({ hasText: "翌朝レポート共有" });
+  await page.getByRole("button", { name: /^開始時刻待ち/ }).click();
   await expect(waitingCard).toContainText("開始時刻待ち");
   const tasksCls = await page.evaluate(async (since) => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));

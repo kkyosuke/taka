@@ -2612,7 +2612,8 @@ async function migrateOwnTaskToSharedProject(
   conflict();
 }
 
-const planFields = ["priority", "dueOn", "startAt", "parentId", "dependencyIds"];
+const quickPlanFields = ["priority", "dueOn", "startAt"];
+const planFields = [...quickPlanFields, "parentId", "dependencyIds"];
 
 export async function writeTask(
   db: TaskDatabase,
@@ -4166,7 +4167,7 @@ export async function saveRequest(
   const autoAssign = quick && input.autoAssign !== false && input.assignedAgentId == null;
   const useGemini = autoAssign && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "title", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign", "sourceBoardId", "projectId");
+    fields(input, "quickText", "title", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign", "sourceBoardId", "projectId", ...quickPlanFields);
     if ("sourceBoardId" in input && input.sourceBoardId !== boardId) forbidden();
     if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
     if (useGemini && input.geminiBoardId !== boardId) bad();
@@ -4175,6 +4176,7 @@ export async function saveRequest(
     const title = "title" in input ? value(input.title, 160) : text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
     input = { requestId: input.requestId, title, description: text, intake: autoAssign, assignedAgentId: input.assignedAgentId,
+      ...Object.fromEntries(quickPlanFields.filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]])),
       ...(fixedQuickProject ? { projectId: input.projectId } : {}) };
   }
   fields(

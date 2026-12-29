@@ -1115,6 +1115,35 @@ nav .nav-short-label {
   flex: 0 0 calc(7em + 16px);
   white-space: nowrap;
 }
+[data-start-wait] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.94em;
+  font-weight: 600;
+}
+[data-start-wait] b {
+  margin-inline-start: auto;
+  color: inherit;
+}
+[data-start-wait]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+[data-start-wait][aria-expanded="true"]::after {
+  transform: rotate(225deg);
+}
 .board-period {
   display: flex;
   align-items: center;
