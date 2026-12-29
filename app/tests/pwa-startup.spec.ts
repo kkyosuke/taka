@@ -22,6 +22,39 @@ async function holdBoard(page: Page) {
   return release;
 }
 
+// The JS deadline subtracts elapsed CSS time. Freeze both clocks at launch,
+// leaving real network responses and Web Animations (including the flight) intact.
+async function controlLaunch(page: Page) {
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(".pwa-startup { animation-play-state: paused !important; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await page.clock.install();
+  await pauseLaunch(page);
+}
+
+async function pauseLaunch(page: Page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+}
+
+async function directLanding(page: Page, selector: string) {
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+  await expect(page.locator(selector)).toBeAttached();
+  await page.clock.runFor(48); // ready schedules two frames
+  await expect(page.locator("html")).toHaveAttribute("data-test-startup-landed", "todo");
+  await page.clock.resume();
+}
+
+async function reachDeadline(page: Page) {
+  await page.clock.runFor(1449);
+  await expect(startup(page)).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await page.clock.runFor(1 + 32);
+  await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "resume");
+  await page.clock.resume();
+}
+
 async function observeLanding(page: Page, pause = false) {
   await page.addInitScript(hold => {
     const animate = Element.prototype.animate;
@@ -107,6 +140,7 @@ test("中央の相棒の下に起動中を表示し、空のオーブを経由�
   await page.setViewportSize({width: 390, height: 844});
   await loginByAPI(page.request, "pwa-startup-motion@example.test");
   await observeLanding(page, true);
+  await controlLaunch(page);
   const release = await holdBoard(page);
   try {
     await page.goto("/app?launch=home", {waitUntil:"domcontentloaded"});
@@ -120,8 +154,12 @@ test("中央の相棒の下に起動中を表示し、空のオーブを経由�
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
     await capture(page, "startup", "allow");
   } finally { release(); }
+  await directLanding(page, "#todo-greeting-replay svg");
   await expectLanding(page, "#todo-greeting-replay svg", "startup-greeting");
   await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
+  await page.reload();
+  await expect(startup(page)).toHaveCount(0);
+  await expect(page.locator("#todo-greeting-replay svg")).toBeVisible();
   await page.goto("/app?launch=invalid#tasks");
   await expect(page.locator("#page-tasks")).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
@@ -132,13 +170,36 @@ test("選んだアカネがカードの上、全件保留時は預かりメモ�
   const id = await ask("公開日の確認");
   await seedDisplay(page, { companion: "akane" });
   await observeLanding(page, true);
-  await page.goto("/app?launch=home#todo");
+  await controlLaunch(page);
+  // Let the board finish before deferred chat initialization. The card must
+  // remain masked when the deferred script runs during the landing flight.
+  let chatHeld = false;
+  let releaseChat!: () => void;
+  const chat = new Promise<void>(resolve => { releaseChat = resolve; });
+  await page.route("**/live/bundles/hayate.*.bundle.js", async route => {
+    chatHeld = true;
+    await chat;
+    await route.continue();
+  }, { times: 1 });
+  let masked;
+  try {
+    await page.goto("/app?launch=home#todo", { waitUntil: "commit" });
+    await directLanding(page, ".todo-perched-bird");
+    await expect(page.locator(".todo-perched-bird")).toHaveCSS("opacity", "0");
+    masked = await page.locator(".todo-perched-bird.pwa-startup-target").elementHandle();
+  } finally { releaseChat(); }
+  await page.waitForLoadState("load");
+  expect(chatHeld).toBe(true);
+  expect(await masked.evaluate(el => el.isConnected)).toBe(true);
   await expect(startup(page).locator("svg")).toHaveAttribute("data-companion-id", "akane");
   await expectLanding(page, ".todo-perched-bird", "startup-card");
+  expect(await masked.evaluate(el => el.isConnected)).toBe(true);
   await page.locator("#cards .later-trigger").click();
   await page.getByRole("button", { name: "30分後" }).click();
   await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
+  await pauseLaunch(page);
   await page.goto("/app?launch=home");
+  await directLanding(page, ".later-note-companion img");
   await expectLanding(page, ".later-note-companion img", "startup-later");
   await page.getByRole("button", { name: "今すぐ戻す" }).click();
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
@@ -164,19 +225,31 @@ test.describe("PC", () => {
     await setup(page, "pwa-desktop");
     await observeLanding(page, true);
     await page.setViewportSize({ width: 1280, height: 840 });
+    await controlLaunch(page);
     await page.goto("/app?launch=home");
+    await directLanding(page, "#page-todo .hero img");
     await expectLanding(page, "#page-todo .hero img", "startup-desktop");
     // Unlike the phone, the desktop already has a perch while loading.
     const release = await holdBoard(page);
-    // Let the CSS fallback clock start before the launch script arrives.
+    await pauseLaunch(page);
+    // Simulate 550ms of CSS time before the launch script arrives.
     await page.route("**/live/pwa-startup.js", async route => {
-      await page.waitForFunction(() =>
-        Number(document.querySelector(".pwa-startup")?.getAnimations()[0]?.currentTime) >= 550);
+      await expect.poll(() => startup(page).evaluate(stage => {
+        const fallback = stage.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === "startup-failsafe");
+        if (!fallback) return false;
+        fallback.currentTime = 550;
+        return true;
+      })).toBe(true);
       await route.continue();
     }, { times: 1 });
     try {
       await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
+      await page.clock.runFor(899);
+      await expect(startup(page)).toBeVisible();
+      await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
+      await page.clock.runFor(1 + 32);
       await expectLanding(page, "#page-todo .hero img", "startup-desktop-loading");
+      await page.clock.resume();
     } finally { release(); }
     await expect(todo(page)).not.toHaveAttribute("data-todo-loading");
   });
@@ -190,11 +263,13 @@ test("起動時の大きさで旋回を始め、途中で全件保留と分か�
   await page.getByRole("button", { name: "30分後" }).click();
   await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
   await observeLanding(page, true);
+  await controlLaunch(page);
   const release = await holdBoard(page);
   const flight = page.locator(".todo-flight-stage");
   try {
     await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
     const start = await startup(page).locator("svg").boundingBox();
+    await reachDeadline(page);
     await expect(flight).toHaveAttribute("data-phase", "resume");
     const bounds = await flight.locator(".todo-flight-bird").boundingBox();
     for (const key of ["x", "y", "width", "height"] as const)
@@ -210,10 +285,13 @@ test("起動時の大きさで旋回を始め、途中で全件保留と分か�
 test("起動表示の期限を過ぎてもオーブには向かわず、中央から旋回して挨拶へ移る", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.215" });
   await loginByAPI(page.request, "pwa-late-greeting@example.test");
-  await observeLanding(page);
+  await observeLanding(page, true);
+  await controlLaunch(page);
   const release = await holdBoard(page);
   try {
     await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
+    await reachDeadline(page);
+    await page.locator(".todo-flight-bird").evaluate(el => el.getAnimations().find(a => a.id === "todo-flight-resume")!.finish());
     await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
     await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
     await expect(startup(page)).toHaveCount(0);
@@ -226,11 +304,13 @@ test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ",
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.218" });
   await loginByAPI(page.request, "pwa-pending-flight@example.test");
   await observeLanding(page);
+  await controlLaunch(page);
   const release = await holdBoard(page);
   try {
     await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
     await expect(startup(page)).toBeVisible();
     await page.keyboard.press("Escape");
+    await page.clock.resume();
     await expect(startup(page)).toHaveCount(0);
     await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
   } finally { release(); }

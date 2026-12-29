@@ -2491,8 +2491,10 @@ if (typeof document !== "undefined") {
     delete window.__takaPendingAskHayate;
     openHayate();
   }
-  if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")
-    renderTodo();
+  if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function") {
+    // The deferred greeting refresh would replace the masked card mid-flight.
+    if (!document.querySelector(".todo-perched-bird.pwa-startup-target")) renderTodo();
+  }
 }
 
 function hayateReaction(data) {
