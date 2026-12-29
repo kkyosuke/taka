@@ -49,7 +49,7 @@ test("MCP 接続状態と権限をまとめ、操作なしで確認できる（3
     }
     const copy = panel.getByRole("button",{name:"MCP の URL をコピー"});
     await copy.press("Enter");
-    await expect(panel.locator("#copy-status")).toHaveText("URL をコピーしました。");
+    await expect(page.locator(".taka-toast")).toContainText("URL をコピーしました。");
     expect(await page.evaluate(()=> navigator.clipboard.readText())).toBe(new URL(page.url()).origin + "/mcp");
     await copy.press("Tab");
     await expect(permissions.getByRole("switch").first()).toBeFocused();

@@ -23,7 +23,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.screenshot({ path: test.info().outputPath("mcp-settings.png") });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "MCP の URL をコピー" }).click();
-  await expect(page.locator("#copy-status")).toHaveText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "URL をコピーしました。",
   );
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -102,7 +102,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await deck.getByRole("textbox").fill("除外してください");
   await page.route("**/replies", (route) => route.abort(), { times: 1 });
   await deck.getByRole("button", { name: "送信" }).click();
-  await expect(deck.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
   await expect(deck.getByRole("textbox")).toHaveValue("除外してください");
   await deck.getByRole("button", { name: "送信" }).click();
   await expect(page.locator("#badge")).toHaveText("1");

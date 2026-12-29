@@ -702,13 +702,12 @@ function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
   const pick = form.querySelector(".hayate-attach-button");
   const list = form.querySelector(".hayate-attach-list");
-  const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
   let locked = false, closed = false, editor, duplicate;
   function fail(message = "") {
-    error.textContent = message;
-    error.hidden = !message;
+    if (message) window.takaToast?.error(message, { source: "hayate-attach" });
+    else window.takaToast?.hide("hayate-attach");
   }
   // A sent image stays available for the proposal, but is never sent to chat twice.
   const limit = 3;
@@ -1256,7 +1255,6 @@ function openHayate(orb = null, consultation = null, options = null) {
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
-      <p class="hayate-attach-error" role="alert" hidden></p>
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
@@ -2027,8 +2025,14 @@ function openHayate(orb = null, consultation = null, options = null) {
           copy.onclick = async () => {
             try {
               await navigator.clipboard.writeText(error.receipt);
-              copy.textContent = "コピーしました";
-            } catch { copy.textContent = "上の番号を選択してください"; }
+              window.takaToast?.success("お問い合わせ番号をコピーしました。", {
+                source: "hayate-receipt",
+              });
+            } catch {
+              window.takaToast?.error("コピーできませんでした。上の番号を選択してください。", {
+                source: "hayate-receipt",
+              });
+            }
           };
           answer.append(code, copy);
         }

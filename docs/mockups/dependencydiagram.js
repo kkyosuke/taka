@@ -146,7 +146,7 @@ function mountDependencyDiagram(panel, graph, flow, selected, onSelect) {
   controls.append(trial, open);
   info.append(context, controls);
   const banner = el("div", "df-preview");
-  panel.append(banner, viewport, info);
+  panel.append(viewport, banner, info);
 
   function update() {
     for (const [id, node] of nodes) {

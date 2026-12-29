@@ -83,7 +83,7 @@ test("タスク・ワークフローテンプレートの保存・検索・1タ�
   }
   await saveDialog.getByRole("button", { name: "レシピを保存" }).click();
   await expect(saveDialog).toBeHidden();
-  await expect(page.locator(".task-actions [role=alert]")).toContainText("レシピ「リリース定型レシピ」を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("レシピ「リリース定型レシピ」を保存しました。");
 
   // 2. Desktop composer: Open recipe picker, search/filter, apply 1-tap, verify workflow & tags filled + CLS < 0.001
   await page.goto("/app?pc2#tasks");
@@ -127,7 +127,7 @@ test("タスク・ワークフローテンプレートの保存・検索・1タ�
   await expect(composer.locator('textarea[name="description"]')).toHaveValue("変更点の確認と告知案を作成し、リリースを完了する。");
   await expect(composer.locator(".task-workflow .plan-steps li")).toHaveCount(3);
   await expect(composer.locator('input[name="tagIds"]:checked')).toHaveCount(1);
-  await expect(composer.locator(".template-bar-status")).toContainText("レシピ「リリース定型レシピ」を反映しました。");
+  await expect(page.locator(".taka-toast")).toContainText("レシピ「リリース定型レシピ」を反映しました。");
 
   const pcCls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
   expect(pcCls).toBeLessThan(0.001);

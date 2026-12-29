@@ -275,10 +275,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & :is(#notices,#project-detail) { --switch-track:#536787; --switch-on:#347aff; }
     & #project-detail { --tint:var(--header-shortcut-tint); color-scheme:dark; }
     & #project-detail .project-upload { background:var(--tint); color:var(--accent); }
-    & #project-detail #project-pref-status[data-failed] { color:var(--danger); }
     & #notices .channel-group input[role=switch] { color:var(--accent); }
     & #notices #email-group .channel-symbol { color:#75decb; }
-    & #notices #notice-status[data-failed] { color:var(--danger); }
     & #settings-content .s-tile { --accent:var(--blue); }
     & #settings-content :is(.s-state,.s-line > svg:last-child) { color:var(--soft); }
     & #settings-content .s-list .s-state.online { color:#78eac0; }
@@ -293,8 +291,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
     & #settings-content > .settings-panel > :is(.s-guide,.s-guide-link), & #cards .task-message a,
     & #list .task-message a, & #plans .task-message a, & #list .mobile-task-message summary,
-    & #list .board-history button, & #list .board-more button,
-    & #cards .reply-error { color:var(--accent); }
+    & #list .board-history button, & #list .board-more button { color:var(--accent); }
     & #page-notices :is(#todo-notices,.empty), & #plans > .empty {
       background:var(--surface); color:var(--soft); border-color:var(--edge);
     }
@@ -594,7 +591,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
             .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label,.plan-label.start-at) {
         background:#233f6b; color:var(--accent);
       }
-      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:var(--danger); }
+      & :is(.task-actions [data-command="cancel"],.stall-note,[role=alert]) { color:var(--danger); }
       & :is(.reply textarea,.work-card textarea,.work-card select) {
         background:var(--field); color:var(--bright); border-color:var(--field-edge); color-scheme:dark;
       }

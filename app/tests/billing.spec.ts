@@ -521,7 +521,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   nextSyncOverride = syncedStandardPayload;
 
   await proceedCheckout.click();
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "お支払い手続きが完了し、最新のプランを反映しました。",
   );
   expect(lastCheckoutRequest).toEqual({
@@ -581,7 +581,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await dialog.getByRole("radio", { name: /^Pro/ }).check();
   await dialog.getByRole("button", { name: "Pro へ変更する" }).click();
   await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "「Pro」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
@@ -598,7 +598,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await dialog.getByRole("radio", { name: /^Apex/ }).check();
   await dialog.getByRole("button", { name: "Apex へ変更する" }).click();
   await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "「Apex」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
@@ -630,7 +630,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await capture(page, "stripe-cancel-dialog-1280");
   await cancelDialog.getByRole("button", { name: "期間終了時に解約する" }).click();
   await expect(cancelDialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText("解約を予約しました");
+  await expect(page.locator(".taka-toast")).toContainText("解約を予約しました");
   await expect(
     content.getByText("解約予約中（2027年1月24日 まで Apex を利用できます）"),
   ).toBeVisible();
@@ -639,7 +639,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   const resumeButton = content.getByRole("button", { name: "解約を取り消す" });
   await expect(resumeButton).toBeVisible();
   await resumeButton.click();
-  await expect(content.getByRole("status")).toContainText("解約予約を取り消しました");
+  await expect(page.locator(".taka-toast")).toContainText("解約予約を取り消しました");
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
   expect(subscriptionRequests[3]).toEqual({ action: "resume", boardId });
 
@@ -647,15 +647,15 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   nextSyncMode = "fail_502";
   const syncButton = content.getByRole("button", { name: "最新の状態に同期" });
   await syncButton.click();
-  await expect(content.getByRole("alert")).toContainText("契約状態の同期に失敗しました");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("契約状態の同期に失敗しました");
   await syncButton.click();
-  await expect(content.getByRole("status")).toContainText("契約状態は最新です。");
+  await expect(page.locator(".taka-toast")).toContainText("契約状態は最新です。");
 
   // 5. Card update opens Stripe payment_method_update flow directly and auto-syncs on return.
   nextSyncMode = "ok_unchanged";
   const planGetsBeforePortal = planGetCount;
   await content.getByRole("button", { name: "カードを変更" }).click();
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "お支払い設定から戻りました。",
   );
   expect(lastPortalRequest).toEqual({
@@ -696,7 +696,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     },
   };
   await page.reload();
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "最新の契約状態を反映しました。",
   );
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
@@ -712,7 +712,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
 
   // 6. Cancel return query parameter shows cancellation notice and strips query param.
   await page.goto("/app?billing=cancel#plan");
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "お支払い手続きをキャンセルしました。",
   );
   await expect(page).toHaveURL(/\/app#plan$/);
@@ -842,7 +842,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   ]);
   expect(returnSync.status()).toBe(200);
   await expect(page).toHaveURL(/\/app#plan$/);
-  await expect(content.getByRole("status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "お支払い手続きを受け付けました。",
   );
   expect(lastCheckoutRequest).toEqual({

@@ -63,8 +63,7 @@ function attachDrawing(form) {
       <div class="drawing-actions">
         <button type="button" data-clear hidden>画像を外す</button>
       </div>
-    </div>
-    <p role="status"></p>`;
+    </div>`;
   const fieldsHost = form.querySelector("[data-detailed-fields]");
   const descAnchor =
     form.elements.description?.closest?.(".voice-field") ||
@@ -90,7 +89,6 @@ function attachDrawing(form) {
   const choose = panel.querySelector("[data-choose]");
   const edit = panel.querySelector(".drawing-edit");
   const remove = panel.querySelector("[data-clear]");
-  const status = panel.querySelector("[role=status]");
   const details = panel.querySelector(".mark-details");
   const description = form.elements.description;
   const notes = imageEditor.notes();
@@ -113,7 +111,7 @@ function attachDrawing(form) {
     history = marks = null;
     details.open = false;
     showPreview(false);
-    status.textContent = "";
+    window.takaToast?.hide?.("annotate");
   }
   function draw() {
     imageEditor.render(canvas, source, marks, null, true);
@@ -179,9 +177,10 @@ function attachDrawing(form) {
       }
     } catch {
       if (ticket === generation) {
-        status.textContent = "12MB以下のPNG、JPEG、WebPを選んでください。";
+        window.takaToast?.error("12MB以下のPNG、JPEG、WebPを選んでください。", {
+          source: "annotate",
+        });
         activeInput.value = "";
-        panel.scrollIntoView({ block: "nearest" });
       }
     }
   }

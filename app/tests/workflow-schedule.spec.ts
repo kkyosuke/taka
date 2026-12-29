@@ -283,12 +283,12 @@ test("繰り返しで平日と複数曜日を選び、プリセット・0件検�
     await form.getByRole("checkbox", { name: day }).click();
   await expect(form.locator(".plan-next")).toContainText("曜日を1つ以上選んでください");
   await form.locator("[type=submit]").click();
-  await expect(form.locator("p[role=alert]")).toContainText("曜日を1つ以上選んでください。");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("曜日を1つ以上選んでください。");
   await expect(page.locator(".work-dialog[open]")).toBeVisible();
 
   await preset.click();
   await expect(preset).toHaveAttribute("aria-pressed", "true");
-  await expect(form.locator("p[role=alert]")).toHaveText("");
+  await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
   await expect(form.locator(".plan-next")).toContainText("09:00");
 
   // Closing with unsaved weekday changes prompts discard confirmation.
@@ -528,7 +528,7 @@ test("子タスクの相対日数と開始時刻を編集・検証・再編集�
   await expect(clock2).toBeEnabled();
   await clock2.fill("18:00");
   await form.locator("[type=submit]").click();
-  await expect(form.locator("p[role=alert]")).toContainText("子タスク 2 の開始時刻は親の予定時刻以降を指定してください。");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("子タスク 2 の開始時刻は親の予定時刻以降を指定してください。");
 
   // Fix step 2 to 21:00 and set step 3 to 翌日 (+1日) 09:00.
   await clock2.fill("21:00");
@@ -542,11 +542,11 @@ test("子タスクの相対日数と開始時刻を編集・検証・再編集�
   await expect(steps.nth(1)).toHaveValue("翌日共有");
   await expect(steps.nth(2)).toHaveValue("当日集計");
   await form.locator("[type=submit]").click();
-  await expect(form.locator("p[role=alert]")).toContainText("子タスク 3 の開始時刻は子タスク 2 以降を指定してください。");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("子タスク 3 の開始時刻は子タスク 2 以降を指定してください。");
   await form.getByRole("button", { name: "子タスク 2を並べ替え" }).press("ArrowDown");
   await expect(steps.nth(1)).toHaveValue("当日集計");
   await expect(steps.nth(2)).toHaveValue("翌日共有");
-  await expect(form.locator("p[role=alert]")).toBeEmpty();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
 
   // Responsive layout & overflow check at 320, 390, 1280px.
   for (const width of [320, 1280, 390]) {
@@ -732,11 +732,11 @@ test("毎時予定の子タスク開始時刻検証・AI⇄自分切替時の値
   await chooseOption(form.getByRole("combobox", { name: "子タスク 1の開始日" }), "0");
   await form.getByLabel("子タスク 1の開始時刻").fill("23:00");
   await form.locator("[type=submit]").click();
-  await expect(form.locator("p[role=alert]")).toContainText("毎時予定の当日最終回以降");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("毎時予定の当日最終回以降");
 
   // Fix to next day 09:00 -> alert clears and toggles cleanly across AI -> 自分 -> AI.
   await chooseOption(form.getByRole("combobox", { name: "子タスク 1の開始日" }), "1");
-  await expect(form.locator("p[role=alert]")).toBeEmpty();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
   await form.getByLabel("子タスク 1の開始時刻").fill("09:00");
   await chooseOption(form.locator("[name=agentId]"), "__owner__");
   await expect(form.locator(".plan-steps")).toBeHidden();

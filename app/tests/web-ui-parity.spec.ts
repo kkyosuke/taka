@@ -475,12 +475,12 @@ test("定期予定エディタのライブ SSOT 検証・削除済み工程AI警
   await firstStep.locator('[name="stepDay"] + .taka-select [role="combobox"]').click();
   await page.getByRole("option", { name: "当日" }).click();
   await firstStep.locator('[name="stepClock"]').fill("18:00");
-  await expect(dialog.locator("p[role=alert]")).toContainText("親の予定時刻以降");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("親の予定時刻以降");
   await saveEvidence(page, "plan-editor-validation-mobile-390.png");
 
   // Fix to 20:00 -> alert clears immediately
   await firstStep.locator('[name="stepClock"]').fill("20:00");
-  await expect(dialog.locator("p[role=alert]")).toHaveText("");
+  await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
 
   // Variable-height DnD: step 0 (tall: deleted warning + stepClock) dragged down past step 1 (short: no clock)
   const boxes = await page.evaluate(() => {

@@ -979,7 +979,6 @@ window.takaBoard = (() => {
       </div>
       <div class="learning-dialog-body" data-learning-body></div>
       <p class="learning-dialog-progress sr-only taka-sr-only" role="status" data-learning-progress></p>
-      <p class="learning-dialog-error" role="alert" data-learning-error hidden></p>
       <div class="learning-dialog-actions" data-learning-actions></div>
     </form>`;
     document.body.append(learningDialog);
@@ -999,7 +998,6 @@ window.takaBoard = (() => {
     const headCloseBtn = dialog.querySelector("[data-learning-close]");
     const bodyEl = dialog.querySelector("[data-learning-body]");
     const progressEl = dialog.querySelector("[data-learning-progress]");
-    const errorEl = dialog.querySelector("[data-learning-error]");
     const actionsEl = dialog.querySelector("[data-learning-actions]");
     const isPending = notice.kind === "instruction_proposal";
     const setButtonLoading = (button, isBusy, busyLabel) => {
@@ -1021,8 +1019,6 @@ window.takaBoard = (() => {
     actionsEl.classList.remove("learning-dialog-actions--decision");
     headCloseBtn.disabled = false;
     progressEl.textContent = "";
-    errorEl.hidden = true;
-    errorEl.textContent = "";
     if (window.takaLoading) {
       bodyEl.innerHTML = window.takaLoading.dialogBody("内容を読み込んでいます…", "learning");
     } else {
@@ -1060,8 +1056,6 @@ window.takaBoard = (() => {
       actionsEl.classList.remove("learning-dialog-actions--decision");
       headCloseBtn.disabled = false;
       progressEl.textContent = "";
-      errorEl.hidden = true;
-      errorEl.textContent = "";
 
       const meta = document.createElement("div");
       meta.className = "learning-dialog-meta";
@@ -1186,14 +1180,13 @@ window.takaBoard = (() => {
           if (busy || approveBlocked) return;
           const policy = textarea.value.trim();
           if (!policy || policy.length > policyMax) {
-            errorEl.textContent = `修正方針は 1〜${policyMax} 文字で入力してください。`;
-            errorEl.hidden = false;
+            window.takaToast?.error(`修正方針は 1〜${policyMax} 文字で入力してください。`, {
+              source: "learning-dialog",
+            });
             textarea.focus({ preventScroll: true });
             return;
           }
           const busyLabel = "AIが方針に合わせてルールを更新しています…";
-          errorEl.hidden = true;
-          errorEl.textContent = "";
           setBusy(true, approveBtn, busyLabel);
           try {
             await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
@@ -1209,13 +1202,15 @@ window.takaBoard = (() => {
               progressEl.textContent = "";
               dialog.close();
             }
+            window.takaToast?.success("AIへの指示を更新しました。", { source: "learning-dialog" });
             void syncAfterSave();
           } catch (error) {
             // Keep the edited policy draft intact so the user can adjust or retry directly.
             if (ticket === learningDialogSeq && dialog.open) {
               setBusy(false, approveBtn, busyLabel);
-              errorEl.textContent = error?.message || "反映できませんでした。";
-              errorEl.hidden = false;
+              window.takaToast?.error(error?.message || "反映できませんでした。", {
+                source: "learning-dialog",
+              });
             }
           }
         };
@@ -1223,8 +1218,6 @@ window.takaBoard = (() => {
         rejectBtn.onclick = async () => {
           if (busy) return;
           const busyLabel = "却下しています…";
-          errorEl.hidden = true;
-          errorEl.textContent = "";
           setBusy(true, rejectBtn, busyLabel);
           try {
             await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
@@ -1239,12 +1232,14 @@ window.takaBoard = (() => {
               progressEl.textContent = "";
               dialog.close();
             }
+            window.takaToast?.success("修正方針を却下しました。", { source: "learning-dialog" });
             void syncAfterSave();
           } catch (error) {
             if (ticket === learningDialogSeq && dialog.open) {
               setBusy(false, rejectBtn, busyLabel);
-              errorEl.textContent = error?.message || "却下できませんでした。";
-              errorEl.hidden = false;
+              window.takaToast?.error(error?.message || "却下できませんでした。", {
+                source: "learning-dialog",
+              });
             }
           }
         };
@@ -1332,7 +1327,6 @@ window.takaBoard = (() => {
           if (busy) return;
           const busyLabel = "確認済みにしています…";
           setBusy(true, ackBtn, busyLabel);
-          errorEl.hidden = true;
           try {
             await api("todo-notices", "POST", {
               taskId: notice.taskId,
@@ -1348,11 +1342,13 @@ window.takaBoard = (() => {
               progressEl.textContent = "";
               dialog.close();
             }
+            window.takaToast?.success("確認済みにしました。", { source: "learning-dialog" });
             void syncAfterSave();
           } catch (error) {
             if (ticket === learningDialogSeq && dialog.open) {
-              errorEl.textContent = error?.message || "確認済みにできませんでした。";
-              errorEl.hidden = false;
+              window.takaToast?.error(error?.message || "確認済みにできませんでした。", {
+                source: "learning-dialog",
+              });
               setBusy(false, ackBtn, busyLabel);
             }
           }
@@ -1362,7 +1358,6 @@ window.takaBoard = (() => {
           if (busy || revertBlocked) return;
           const busyLabel = "反映を取り消しています…";
           setBusy(true, revertBtn, busyLabel);
-          errorEl.hidden = true;
           try {
             await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
               decision: "revert",
@@ -1376,11 +1371,13 @@ window.takaBoard = (() => {
               progressEl.textContent = "";
               dialog.close();
             }
+            window.takaToast?.success("自動反映を取り消しました。", { source: "learning-dialog" });
             void syncAfterSave();
           } catch (error) {
             if (ticket === learningDialogSeq && dialog.open) {
-              errorEl.textContent = error?.message || "取り消せませんでした。";
-              errorEl.hidden = false;
+              window.takaToast?.error(error?.message || "取り消せませんでした。", {
+                source: "learning-dialog",
+              });
               setBusy(false, revertBtn, busyLabel);
             }
           }
@@ -1407,8 +1404,11 @@ window.takaBoard = (() => {
     } catch (error) {
       if (ticket !== learningDialogSeq || !dialog.open) return;
       bodyEl.replaceChildren();
-      errorEl.textContent = error?.message || "内容を取得できませんでした。";
-      errorEl.hidden = false;
+      const loadErr = document.createElement("p");
+      loadErr.className = "learning-dialog-error";
+      loadErr.setAttribute("role", "alert");
+      loadErr.textContent = error?.message || "内容を取得できませんでした。";
+      bodyEl.append(loadErr);
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.className = "learning-btn-ghost";
@@ -1475,8 +1475,6 @@ window.takaBoard = (() => {
     const notice = notices[Number(button.dataset.todoRead)];
     if (!notice) return;
     const { taskId, eventId, kind } = notice;
-    const alert = $("#todo-notices [role=alert]");
-    alert.hidden = true;
     const source = location.hash;
     const board = data?.boardId;
     button.disabled = true;
@@ -1493,8 +1491,9 @@ window.takaBoard = (() => {
       void sync();
     } catch (error) {
       button.disabled = false;
-      alert.textContent = error.message;
-      alert.hidden = false;
+      window.takaToast?.error(error.message || "確認済みにできませんでした。", {
+        source: "todo-notices",
+      });
     }
   }
   let hayatePoll, activeBoardRead, pullRefresh;
@@ -1797,8 +1796,6 @@ window.takaBoard = (() => {
     if (sending || !deck.isConnected || deck.inert || findTask(task.id) !== entry.source) return;
     const decision = button.dataset.vote;
     const swipe = window.takaTodoBinarySwipe?.saving(deck);
-    const error = deck.querySelector('[role="alert"]');
-    error.hidden = true;
     sending = true;
     generation++;
     loading = false;
@@ -1810,9 +1807,10 @@ window.takaBoard = (() => {
       } catch (e) {
         deck.inert = false;
         window.takaLoading.setButtonBusy(button, false, "保存しています…");
-        error.textContent = e.message;
         swipe?.restore();
-        error.hidden = false;
+        window.takaToast?.error(e?.message || "保存できませんでした。", {
+          source: "todo-proposal",
+        });
         if (document.activeElement === document.body) button.focus({ preventScroll: true });
         return;
       }
@@ -1845,7 +1843,6 @@ window.takaBoard = (() => {
     field.readOnly = true;
     if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, true, "送信しています…");
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    form.parentElement.querySelector(".reply-error")?.remove();
     const replyPayload = {
       questionId: row.raw.latestEventId,
       version: row.raw.version,
@@ -1890,16 +1887,14 @@ window.takaBoard = (() => {
           return;
         }
       }
-      const alert = document.createElement("p");
       if (deck) clearSendSwipe(deck);
       swipe?.restore();
-      alert.className = "reply-error";
-      alert.setAttribute("role", "alert");
-      alert.textContent =
+      window.takaToast?.error(
         error instanceof TypeError
           ? "送信できませんでした。接続を確認して再送してください。"
-          : error.message;
-      form.before(alert);
+          : error.message,
+        { source: "todo-reply" },
+      );
       field.readOnly = false;
       if (choices) choices.disabled = false;
       if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "送信しています…");
@@ -1938,10 +1933,10 @@ window.takaBoard = (() => {
         if (detailIsOpen() && location.hash.endsWith("/" + row.id))
           showDetail(findTask(row.id));
         else {
-          $("#sent").textContent = "返信しました";
-          $("#sent").hidden = false;
-          clearTimeout(toastTimer);
-          toastTimer = setTimeout(() => ($("#sent").hidden = true), 3000);
+          window.takaToast?.success("返信しました", {
+            duration: 3000,
+            source: "todo-reply",
+          });
         }
       }
     } finally {
@@ -1959,7 +1954,6 @@ window.takaBoard = (() => {
     field.readOnly = true;
     if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, true, "完了を記録しています…");
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    form.parentElement.querySelector(".reply-error")?.remove();
     const completePayload = {
       assignmentVersion: row.raw.assignmentVersion,
       ...(message ? { message } : {}),
@@ -1992,15 +1986,13 @@ window.takaBoard = (() => {
           return;
         }
       }
-      const alert = document.createElement("p");
       if (deck) clearSendSwipe(deck);
-      alert.className = "reply-error";
-      alert.setAttribute("role", "alert");
-      alert.textContent =
+      window.takaToast?.error(
         error instanceof TypeError
           ? "完了を記録できませんでした。接続を確認して再試行してください。"
-          : error.message;
-      form.before(alert);
+          : error.message,
+        { source: "todo-complete" },
+      );
       field.readOnly = false;
       if (submitBtn && !swipeSending) window.takaLoading?.setButtonBusy(submitBtn, false, "完了を記録しています…");
       form.querySelectorAll("button").forEach((b) => (b.disabled = false));
@@ -2030,10 +2022,10 @@ window.takaBoard = (() => {
         if (detailIsOpen() && location.hash.endsWith("/" + row.id))
           showDetail(findTask(row.id));
         else {
-          $("#sent").textContent = "完了にしました";
-          $("#sent").hidden = false;
-          clearTimeout(toastTimer);
-          toastTimer = setTimeout(() => ($("#sent").hidden = true), 3000);
+          window.takaToast?.success("完了にしました", {
+            duration: 3000,
+            source: "todo-complete",
+          });
         }
       }
     } finally {
@@ -2308,12 +2300,10 @@ window.takaBoard = (() => {
     box.innerHTML = `<form><h2 id="assignment-title">担当を選ぶ</h2>
       <p>${row.title}</p><p>AI を選ぶと引き受けるまで未着手のままです。人を選ぶと担当メンバーの Todo や詳細から完了できます。</p>
       <fieldset class="assignment-choices"><legend>担当予定</legend><div class="assignment-options"></div></fieldset>
-      <p role="alert" hidden></p>
       <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
     const form = box.querySelector("form");
     const choices = box.querySelector("fieldset");
     const options = box.querySelector(".assignment-options");
-    const alert = box.querySelector('[role="alert"]');
     const cancel = box.querySelector("[data-dismiss]");
     const save = box.querySelector('[type="submit"]');
     const surface = button.closest("#board, #list, #w02");
@@ -2417,7 +2407,7 @@ window.takaBoard = (() => {
       const target = options.querySelector("input:checked")?.value ?? "";
       if (target === current && row.raw.hayate !== "classifying") return box.close();
       save.disabled = dismiss.disabled = cancel.disabled = choices.disabled = true;
-      alert.hidden = true;
+      window.takaLoading?.setButtonBusy?.(save, true, "保存中…");
       try {
         await api(row.id + "/assignment", "PATCH", target === "__owner__"
           ? {
@@ -2440,11 +2430,15 @@ window.takaBoard = (() => {
               });
         await syncAfterSave();
         box.close();
+        window.takaToast?.success("担当を更新しました。", { source: "assignment" });
         onSaved?.();
       } catch (error) {
         await sync(true);
-        alert.textContent = error.message + " 閉じて最新の担当を確認してください。";
-        alert.hidden = false;
+        window.takaLoading?.setButtonBusy?.(save, false, "保存");
+        window.takaToast?.error(
+          error.message + " 閉じて最新の担当を確認してください。",
+          { source: "assignment" },
+        );
         dismiss.disabled = cancel.disabled = false;
         cancel.focus();
       }

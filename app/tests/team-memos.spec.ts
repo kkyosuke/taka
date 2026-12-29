@@ -199,7 +199,7 @@ test("共有プロジェクトで閲覧者が@メンション付きチームメ�
     const aiReplyBox = ownerPage.locator("#w02 #detail-panel-ai form.reply textarea");
     await expect(aiReplyBox).toHaveValue(/鈴木 閲覧者 のメモ/);
     await expect(aiReplyBox).toHaveValue(/価格表のすぐ下に1行/);
-    await expect(ownerPage.locator("#w02 [data-memo-quote-status]")).toContainText("まだ送信されていません");
+    await expect(ownerPage.locator(".taka-toast")).toContainText("まだ送信されていません");
     // Verify task is still waiting_for_input (was NOT auto-sent to AI!)
     const afterQuoteTask = await ai(`/${sharedTask.id}`);
     expect(afterQuoteTask.status).toBe("waiting_for_input");
@@ -237,7 +237,7 @@ test("共有プロジェクトで閲覧者が@メンション付きチームメ�
     await saveShot(ownerPage, "settings-mention-pc-1280.png");
 
     await mentionEmailToggle.click();
-    await expect(ownerPage.locator("#notice-status")).toContainText("オフにしました");
+    await expect(ownerPage.locator(".taka-toast")).toContainText("オフにしました");
     await ownerPage.reload();
     await expect(mentionEmailToggle).not.toBeChecked();
     await expect(mentionPushToggle).toBeChecked();

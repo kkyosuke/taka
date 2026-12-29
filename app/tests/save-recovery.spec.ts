@@ -20,7 +20,7 @@ test("登録応答が消えても別の依頼は別のIDで登録できる", asy
   await add.click();
   await title.fill("最初の依頼");
   await submit.click();
-  await expect(form.getByRole("alert")).toContainText("通信に失敗");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("通信に失敗");
   await form.getByRole("button", { name: "キャンセル" }).click();
   await add.click();
   await expect(title).toHaveValue("最初の依頼");

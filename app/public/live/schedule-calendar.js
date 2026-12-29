@@ -620,6 +620,13 @@
             ? `${p.y}年${p.m}月`
             : "";
 
+    const scrollerSelector = ".sched-cal-week-overview, .sched-cal-timeline";
+    const prevScroller = hostEl.querySelector(scrollerSelector);
+    const prevScrollTop = prevScroller && hostEl.dataset.zoom === zoom ? prevScroller.scrollTop : 0;
+    const restoreScroll = () => {
+      if (prevScrollTop > 0) hostEl.querySelector(scrollerSelector)?.scrollTo(0, prevScrollTop);
+    };
+
     hostEl.dataset.zoom = zoom;
     hostEl.innerHTML = `<div class="sched-cal-toolbar">
         <div class="sched-cal-nav">
@@ -817,6 +824,7 @@
       renderDayTimeline(stage, dayItems);
       renderDaySummary(daySummary, dayItems);
     }
+    restoreScroll();
     restoreFocus();
   }
 

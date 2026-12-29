@@ -98,7 +98,7 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
     }
     await passwordBox.fill(randomUUID());
     await submit.click();
-    await expect(user.locator("p[role=alert]")).toContainText(
+    await expect(user.locator(".taka-toast[role=alert]")).toContainText(
       "ログインIDまたはパスワード",
     );
     await expect(passwordBox).toHaveValue("");
@@ -163,7 +163,7 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
     await next.click();
     await passwordBox.fill(password);
     await submit.click();
-    await expect(user.locator("p[role=alert]")).toContainText(
+    await expect(user.locator(".taka-toast[role=alert]")).toContainText(
       "ログインIDまたはパスワード",
     );
   } finally {

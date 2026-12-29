@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
 import { loginAddress } from "@/lib/login-id";
 import { appPath, legacyBoardHashPattern } from "@/shared/routes";
+import { showErrorToast, showSuccessToast } from "@/ui/toast-ui";
 import KeyIcon from "./key-icon";
 import PwaStartup from "./pwa-startup";
 import type { StartupCompanion } from "./startup-companion";
@@ -29,8 +30,6 @@ export default function LoginForm({
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   function finishLogin(fallback: string) {
     if (oauth) {
@@ -48,20 +47,20 @@ export default function LoginForm({
   async function submit(action: "password" | "passkey" | "send" | "verify") {
     if (busy) return;
     setBusy(true);
-    setError("");
-    setNotice("");
     try {
       if (action === "passkey") {
         if (!window.isSecureContext || !window.PublicKeyCredential) {
-          setError(
+          showErrorToast(
             "この環境ではパスキーを使えません。メールでログインしてください。",
+            { source: "login" },
           );
           return;
         }
         const result = await client.signIn.passkey();
         if (result.error || !result.data) {
-          setError(
+          showErrorToast(
             "パスキーでログインできませんでした。もう一度試すか、メールを使ってください。",
+            { source: "login" },
           );
           return;
         }
@@ -69,7 +68,9 @@ export default function LoginForm({
       } else if (action === "password") {
         const address = loginAddress(identifier);
         if (!address) {
-          setError("メールアドレスまたはログインIDを確認してください。");
+          showErrorToast("メールアドレスまたはログインIDを確認してください。", {
+            source: "login",
+          });
           return;
         }
         // Non-email IDs always enter the password step without an account lookup.
@@ -84,10 +85,11 @@ export default function LoginForm({
         });
         if (result.error || !result.data) {
           setPassword("");
-          setError(
+          showErrorToast(
             result.error?.status === 429
               ? "時間をおいてから再度お試しください。"
               : "ログインIDまたはパスワードが違います。",
+            { source: "login" },
           );
           return;
         }
@@ -100,28 +102,35 @@ export default function LoginForm({
         if (result.error) {
           if (result.error.code === "PASSWORD_REQUIRED") {
             if (registering) {
-              setError("パスワード認証のログインIDです。ログイン画面を開いてください。");
+              showErrorToast("パスワード認証のログインIDです。ログイン画面を開いてください。", {
+                source: "login",
+              });
             } else {
               setPasswordStep(true);
             }
             return;
           }
           if (result.error.code === "SIGNUP_RESTRICTED") {
-            setError("この環境では新規登録を制限しています。");
+            showErrorToast("この環境では新規登録を制限しています。", {
+              source: "login",
+            });
             return;
           }
-          setError(
+          showErrorToast(
             result.error.status === 429
               ? "時間をおいてから再送してください。"
               : "確認コードを送れませんでした。メールアドレスを確認して、もう一度お試しください。",
+            { source: "login" },
           );
           return;
         }
         setOtp("");
-        if (sent)
-          setNotice(
+        if (sent) {
+          showSuccessToast(
             "確認コードを再送しました。最新のコードを入力してください。",
+            { source: "login" },
           );
+        }
         setSent(true);
       } else {
         const result = await client.signIn.emailOtp({
@@ -131,20 +140,25 @@ export default function LoginForm({
         });
         if (result.error) {
           if (result.error.code === "SIGNUP_RESTRICTED") {
-            setError("この環境では新規登録を制限しています。");
+            showErrorToast("この環境では新規登録を制限しています。", {
+              source: "login",
+            });
             return;
           }
-          setError(
+          showErrorToast(
             result.error.status === 429
               ? "時間をおいてから再度お試しください。"
               : "確認コードが違うか、有効期限が切れています。",
+            { source: "login" },
           );
           return;
         }
         finishLogin("/account");
       }
     } catch {
-      setError("通信に失敗しました。もう一度お試しください。");
+      showErrorToast("通信に失敗しました。もう一度お試しください。", {
+        source: "login",
+      });
     } finally {
       setBusy(false);
     }
@@ -298,12 +312,6 @@ export default function LoginForm({
           </a>
         </p>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
       {passwordStep ? (
         <button
           className="link"
@@ -311,7 +319,6 @@ export default function LoginForm({
           onClick={() => {
             setPassword("");
             setPasswordStep(false);
-            setError("");
           }}
         >
           入力に戻る
@@ -322,8 +329,6 @@ export default function LoginForm({
             disabled={!ready || busy}
             onClick={() => {
               setSent(false);
-              setError("");
-              setNotice("");
             }}
           >
             入力に戻る

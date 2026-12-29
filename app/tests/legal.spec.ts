@@ -305,7 +305,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   await page.route("**/api/legal", (route) => route.abort(), { times: 1 });
   const accept = page.getByRole("button", { name: "同意して続ける" });
   await accept.click();
-  await expect(page.locator("main").getByRole("alert")).toContainText("再試行");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("再試行");
   expect((await ai()).status()).toBe(403);
   await accept.click();
   await expect(page).toHaveURL(/\/app#tasks$/);

@@ -97,7 +97,7 @@ test("Markdown / CSV / テキスト / PDF の添付・安全プレビュー・�
     buffer: Buffer.from("@@ -1 +1 @@\n-old\n+new\n"),
   });
   await submit.click();
-  await expect(section.getByRole("alert")).toContainText("PNG・JPEG・HTML・Markdown・CSV・テキスト・PDF");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("PNG・JPEG・HTML・Markdown・CSV・テキスト・PDF");
   await section.getByRole("button", { name: "選択を解除" }).click();
 
   // 2. Upload CSV, TXT, and >512 KiB PDF

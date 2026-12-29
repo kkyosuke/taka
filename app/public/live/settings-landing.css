@@ -35,7 +35,6 @@
   }
   & .mcp-permissions h3 { margin:0; }
   & .mcp-permissions label:last-of-type { border:0; }
-  & .mcp-permissions [role=status]:not(:empty) { margin-bottom:8px; }
 }
 /* Settings sit on the same board. Only the foreground scrolls past the sky. */
 .settings-scene {
@@ -308,6 +307,8 @@
   outline-offset:2px;
 }
 #account-controls .support-form .primary { margin-top:10px; min-height:48px; }
+#account-controls .support-feedback { min-block-size:2lh; margin-top:8px; }
+#account-controls .support-feedback p { margin:0; overflow-wrap:anywhere; }
 #account-controls .support-form [role=status] { color:var(--account-accent); overflow-wrap:anywhere; }
 #account-controls .routing-preference label { display:flex; align-items:center; gap:12px; min-height:44px; }
 #account-controls .routing-preference input { width:22px; height:22px; accent-color:var(--blue); flex:none; }
@@ -768,11 +769,6 @@
   font-size:13px;
   color:var(--soft,var(--muted));
   line-height:1.65;
-}
-#account-controls .board-plan .plan-feedback {
-  margin-top:4px;
-  font-size:13px;
-  font-weight:600;
 }
 #account-controls .plan-subheading {
   margin:0;

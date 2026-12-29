@@ -314,8 +314,7 @@
 }
 #board-instructions .rules-learning-desc,
 #board-instructions .rules-learning-privacy,
-#board-instructions .rules-learning-upsell,
-#board-instructions .rules-learning-status {
+#board-instructions .rules-learning-upsell {
   margin:0;
   font-size:calc(13px * var(--taka-text-scale,1));
   line-height:1.55;
@@ -375,10 +374,6 @@
   font-size:calc(12.5px * var(--taka-text-scale,1));
   line-height:1.45;
   color:var(--rule-muted);
-}
-#board-instructions .rules-learning-status:not(:empty) {
-  color:var(--rule-link);
-  font-weight:600;
 }
 
 @media (max-width:800px) and (max-height:620px) {

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { loginId } from "@/lib/login-id";
 import { signOut } from "@/lib/client";
+import { showErrorToast } from "@/ui/toast-ui";
 import PwaStartup from "../pwa-startup";
 import type { StartupCompanion } from "../startup-companion";
 import type { consentStatus, Kind } from "@/server/legal";
@@ -22,7 +23,6 @@ export default function ConsentForm({
 }) {
   const [confirmed, setConfirmed] = useState<Kind[]>([]);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   useEffect(() => setBusy(false), []);
   const pending = documents.filter((d) => !d.acceptedAt);
@@ -30,7 +30,6 @@ export default function ConsentForm({
   async function submit() {
     if (busy || stale || pending.length !== confirmed.length) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch("/api/legal", {
         method: "POST",
@@ -48,12 +47,19 @@ export default function ConsentForm({
       }
       if ([401, 403, 409].includes(response.status)) {
         setStale(true);
-        setError(
+        showErrorToast(
           "ログイン状態または文書の版が変わりました。再読み込みしてご確認ください。",
+          { source: "consent" },
         );
-      } else setError("保存できませんでした。もう一度お試しください。");
+      } else {
+        showErrorToast("保存できませんでした。もう一度お試しください。", {
+          source: "consent",
+        });
+      }
     } catch {
-      setError("通信できませんでした。接続を確認して再試行してください。");
+      showErrorToast("通信できませんでした。接続を確認して再試行してください。", {
+        source: "consent",
+      });
     }
     setBusy(false);
   }
@@ -111,11 +117,6 @@ export default function ConsentForm({
             )}
           </div>
         ))}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
         {stale ? (
           <button
             type="button"
@@ -145,7 +146,9 @@ export default function ConsentForm({
               return;
             }
           } catch {}
-          setError("ログアウトできませんでした。再試行してください。");
+          showErrorToast("ログアウトできませんでした。再試行してください。", {
+            source: "consent",
+          });
           setBusy(false);
         }}
       >

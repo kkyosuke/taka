@@ -33,8 +33,8 @@ test("プロジェクト詳細の4タブ構成とインライン共有パネル�
   );
   assert.match(
     boardCss,
-    /\.s-share-panel :is\(#share-issued-url, #share-status, #share-error\):empty\s*\{\s*display:\s*none;\s*\}/,
-    "空のステータス要素で余白が広がらないこと",
+    /\.s-share-panel #share-issued-url:empty\s*\{\s*display:\s*none;\s*\}/,
+    "空の発行 URL 枠で余白が広がらないこと",
   );
   assert.match(
     settingsJs,

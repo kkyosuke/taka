@@ -182,7 +182,7 @@ test("タスク一覧の一括操作（長押し開始・案Aハイライト・�
   await popover.locator('input[name="tagIds"]').first().check();
   await popover.getByRole("button", { name: "タグを反映" }).click();
   await expect(popover).toBeHidden();
-  await expect(page.locator("#bulk-success-toast")).toContainText("2件のタスクを更新しました");
+  await expect(page.locator(".taka-toast")).toContainText("2件のタスクを更新しました");
 
   // Verify tags persisted on both t1 and t2
   const t1After = await (await page.request.get(`/api/tasks/${t1.id}`)).json();

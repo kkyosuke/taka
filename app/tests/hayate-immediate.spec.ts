@@ -32,7 +32,7 @@ test("回答前に本文と画像を同時に表示し、失敗後に外せる�
     const picker = chat.locator("input[type=file]");
     if (width === 390) {
       await picker.setInputFiles({...file,buffer:Buffer.from("invalid")});
-      await expect(chat.locator(".hayate-attach-error")).toContainText("画像を読み込めませんでした");
+      await expect(page.locator(".taka-toast")).toContainText("画像を読み込めませんでした");
       await expect(chat.locator(".hayate-attach-list")).toBeHidden();
       expect(sent).toHaveLength(sentBefore);
     }

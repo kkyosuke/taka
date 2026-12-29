@@ -79,7 +79,7 @@ test.describe("単発タスクの開始日時（startAt）E2E", () => {
     const startDate = dialog.locator("[name=startDate]");
     const startTime = dialog.locator("[name=startTime]");
     const dueOn = dialog.locator("[name=dueOn]");
-    const alert = dialog.locator("p[role=alert]");
+    const alert = page.locator(".taka-toast[role=alert]");
 
     // Live validation: time without date is rejected
     await startTime.fill("09:30");

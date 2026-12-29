@@ -134,7 +134,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
   await profile.getByRole("button", { name: "名前を保存" }).click();
   await expect(profile.locator("summary strong")).toHaveText("青空");
   await expect(page.locator("#profile-name")).toHaveText("青空");
-  await expect(profile.getByRole("status")).toHaveText("名前を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("名前を保存しました。");
   await capture(page, "profile");
   await profile.locator("summary").click();
   await page.setViewportSize({ width: 320, height: 640 });

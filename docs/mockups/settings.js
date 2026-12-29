@@ -497,7 +497,7 @@ const preferences = (() => {
         </article>`;
       })
       .join("");
-    return `${header}<div class="project-prefs-list">${cards}</div><p class="s-note" id="project-pref-status" role="status"></p>`;
+    return `${header}<div class="project-prefs-list">${cards}</div>`;
   }
   function refreshProjectPreferencesSection() {
     if (!live || projectPrefSaving) return;
@@ -541,7 +541,7 @@ const preferences = (() => {
       }).join("")}</tbody>
     </table>
     ${channelGroup("email", choices.emailEnabled)}
-    <p class="s-note" id="notice-status" role="status">${live ? "変更は自動で保存されます。" : "デモでは通知は送信されません。"}</p>`;
+    <p class="s-note notice-auto-hint">${live ? "変更は自動で保存されます。" : "デモでは通知は送信されません。"}</p>`;
   }
   function updateMasters(panel) {
     for (const master of panel.querySelectorAll("[data-master]")) {
@@ -557,8 +557,6 @@ const preferences = (() => {
   function arrangeNotices() {
     const panel = get("#channel-preferences");
     if (!panel) return;
-    const failure = panel.querySelector("#notice-status[data-failed]");
-    if (failure) panel.querySelector("#channel-options").append(failure);
     const device = panel.querySelector(".device-push");
     if (device) {
       if (phone.matches) panel.prepend(device);
@@ -631,7 +629,6 @@ const preferences = (() => {
           ${resourceItems}
         </div>
         ${taskApi}
-        <p class="s-note" id="mcp-cap-status" role="status"></p>
       </div>
     </details>`;
   }
@@ -647,24 +644,18 @@ const preferences = (() => {
         </div>
         <p class="s-note">Codex・ChatGPT・Claude Code に次の URL（Streamable HTTP）を設定し、OAuth でこの AI を選択します。</p>
         <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー" title="MCP の URL をコピー">${glyph("copy")}</button></div>
-        <p class="s-note" id="copy-status" role="status"></p>
         <p class="s-note">${agent.oauth ? "OAuth　" + escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "OAuth なら API キーの発行は不要です。"}</p>
         ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-agent-id="${agent.id}">OAuth 接続を解除</button>` : ""}
-        <p id="oauth-status" role="status"></p>
         <div class="mcp-permissions" role="group" aria-labelledby="mcp-permissions-title">
           <h3 id="mcp-permissions-title">このAIの権限</h3>
           <label class="s-line">${menuTile("projects")}<div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
             <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
-          <p class="s-note" id="project-permission-status" role="status"></p>
           <label class="s-line">${menuTile("instructions")}<div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
             <input type="checkbox" role="switch" data-instructions-permission="${agent.id}" ${agent.manageInstructions ? "checked" : ""}></label>
-          <p class="s-note" id="instructions-permission-status" role="status"></p>
           <label class="s-line">${menuTile("routing")}<div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
             <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
-          <p class="s-note" id="intake-permission-status" role="status"></p>
           <label class="s-line">${menuTile("schedule")}<div><strong>子タスクの担当変更を許可</strong><small>担当する定期予定で、同じボードの他のAIに子タスクを割り当てられます。</small></div>
             <input type="checkbox" role="switch" data-schedule-steps-permission="${agent.id}" ${agent.assignScheduleSteps ? "checked" : ""}></label>
-          <p class="s-note" id="schedule-steps-permission-status" role="status"></p>
         </div>
         <h3>API キー</h3>
         <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
@@ -678,7 +669,7 @@ const preferences = (() => {
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
     <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
     <div class="s-code"><code>https://taka.example/mcp</code><button data-action="copy" aria-label="URLをコピー" title="URLをコピー">${glyph("copy")}</button></div>
-    <p class="s-note" role="status" id="copy-status">接続手順のデモ用 URL です。</p>
+    <p class="s-note">接続手順のデモ用 URL です。</p>
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
   function accountTitle(key) {
@@ -941,8 +932,6 @@ const preferences = (() => {
       ? `<form class="project-detail-form" data-project-edit-form="${escape(project.id ?? i)}" data-project-index="${i}">
           <label>プロジェクト名<input name="name" maxlength="48" required></label>
           ${projectEditFieldsHtml(project)}
-          <p role="alert" class="s-danger" id="project-edit-error"></p>
-          <p role="status" class="s-note" id="project-edit-status"></p>
           <button class="s-primary" type="submit">保存</button>
         </form>`
       : `<div class="project-readonly-card">
@@ -984,7 +973,6 @@ const preferences = (() => {
       <div id="project-panel-notify" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-notify" ${tab === "notify" ? "" : "hidden"}>
         <p class="channel-guide">このプロジェクトの Todo 表示とメール・プッシュ通知の受信を切り替えられます。変更は自動で保存されます。</p>
         <div class="project-pref-card project-detail-notify-card">${projectPrefControlsHtml(project)}</div>
-        <p class="s-note" id="project-pref-status" role="status"></p>
         <a class="s-line s-guide-link project-global-notices-link" href="#notifications">${menuTile("notifications")}<strong>全体の通知チャンネル設定を開く</strong>${arrow}</a>
       </div>
       <div id="project-panel-tags" class="project-detail-panel" role="tabpanel" aria-labelledby="project-tab-tags" ${tab === "tags" ? "" : "hidden"}></div>` : ""}
@@ -1010,17 +998,14 @@ const preferences = (() => {
       form.onsubmit = async (ev) => {
         ev.preventDefault();
         const submitBtn = form.querySelector('[type="submit"]');
-        const errorEl = form.querySelector("#project-edit-error");
-        const statusEl = form.querySelector("#project-edit-status");
         if (submitBtn.disabled) return;
         const data = new FormData(form);
         const name = String(data.get("name") || "").trim();
-        errorEl.textContent = "";
-        statusEl.textContent = "";
         if (!name) {
-          errorEl.textContent = "名前を入力してください。";
+          window.takaToast?.error("名前を入力してください。", { source: "project-edit" });
           return;
         }
+        window.takaToast?.hide?.("project-edit");
         submitBtn.disabled = true;
         window.takaLoading?.setButtonBusy?.(submitBtn, true);
         try {
@@ -1030,7 +1015,7 @@ const preferences = (() => {
           const err = await saveProjectRecord(currentProject, name, data);
           if (!form.isConnected) return;
           if (err) {
-            errorEl.textContent = err;
+            window.takaToast?.error(err, { source: "project-edit" });
             return;
           }
           const latest = live ? projects.find((item) => item.id === project.id) : project;
@@ -1049,10 +1034,10 @@ const preferences = (() => {
             const fileInput = form.querySelector('input[name="icon"]');
             if (fileInput) fileInput.value = "";
           }
-          statusEl.textContent = "変更を保存しました。";
+          window.takaToast?.success("変更を保存しました。", { source: "project-edit" });
         } catch {
           if (form.isConnected) {
-            errorEl.textContent = "操作を完了できませんでした。もう一度お試しください。";
+            window.takaToast?.error("操作を完了できませんでした。もう一度お試しください。", { source: "project-edit" });
           }
         } finally {
           if (form.isConnected) {
@@ -1239,7 +1224,7 @@ const preferences = (() => {
     editor.onclick = null;
     const confirm = `<button class="s-primary" type="submit">${submit}</button>`;
     editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>
-    ${html}<p role="alert" class="s-danger"></p>
+    ${html}
     ${destructive ? `<div class="agent-delete-actions"><button type="button" data-action="close">キャンセル</button>${confirm}</div>` : confirm}</form>`;
     editor.oncancel = (e) => {
       if (destructive && editor.querySelector('[type="submit"]:disabled')) e.preventDefault();
@@ -1261,11 +1246,13 @@ const preferences = (() => {
           data.has("name") && !name
             ? "名前を入力してください。"
             : await callback(name, data);
-        if (error) form.querySelector('[role="alert"]').textContent = error;
+        if (error) window.takaToast?.error(error, { source: "settings-modal" });
         else if (form.isConnected) editor.close();
       } catch {
-        form.querySelector('[role="alert"]').textContent =
-          "操作を完了できませんでした。もう一度お試しください。";
+        window.takaToast?.error(
+          "操作を完了できませんでした。もう一度お試しください。",
+          { source: "settings-modal" },
+        );
       } finally {
         for (const control of dismiss) control.disabled = false;
         window.takaLoading?.setButtonBusy?.(button, false, submit);
@@ -1449,7 +1436,6 @@ const preferences = (() => {
     const initialTile = root.querySelector("[data-agent-initial-tile]");
     const fileInput = root.querySelector('[name="agentIconFile"]');
     const clearButton = root.querySelector("[data-agent-icon-clear]");
-    const alert = root.querySelector('[role="alert"]');
     const radios = [...root.querySelectorAll('input[name="iconPreset"]')];
     let preset = initialPreset || "";
     let uploaded = null;
@@ -1491,7 +1477,6 @@ const preferences = (() => {
       uploaded = null;
       if (fileInput) fileInput.value = "";
       if (savedSrc) removeSaved = true;
-      if (alert) alert.textContent = "";
       syncPreview();
     }
     for (const radio of radios) {
@@ -1509,7 +1494,6 @@ const preferences = (() => {
         const file = fileInput.files?.[0];
         if (!file) return;
         const seq = ++fileSeq;
-        if (alert) alert.textContent = "";
         try {
           const prepared = await prepareAgentIconBlob(file);
           if (seq !== fileSeq) return;
@@ -1520,7 +1504,10 @@ const preferences = (() => {
           if (seq !== fileSeq) return;
           uploaded = null;
           fileInput.value = "";
-          if (alert) alert.textContent = error.message || "8MB以下のPNG、JPEG、WebPを選んでください。";
+          window.takaToast?.error(
+            error.message || "8MB以下のPNG、JPEG、WebPを選んでください。",
+            { source: "agent-icon" },
+          );
           syncPreview();
         }
       });
@@ -1534,7 +1521,6 @@ const preferences = (() => {
         } else if (savedSrc) {
           removeSaved = true;
         }
-        if (alert) alert.textContent = "";
         syncPreview();
       });
     }
@@ -1574,6 +1560,7 @@ const preferences = (() => {
           show("mcp", latestIndex);
           content.querySelector('[data-action="agent-icon"]')?.focus({ preventScroll: true });
         }
+        window.takaToast?.success("アイコンを更新しました。", { source: "agent-icon" });
       },
       { focusName: false },
     );
@@ -1679,29 +1666,35 @@ const preferences = (() => {
   document.addEventListener("change", async (e) => {
     const input = e.target;
     const permission = [
-      ["projectsPermission", "manageProjects", "#project-permission-status"],
-      ["instructionsPermission", "manageInstructions", "#instructions-permission-status"],
-      ["intakePermission", "routeIntake", "#intake-permission-status"],
-      ["scheduleStepsPermission", "assignScheduleSteps", "#schedule-steps-permission-status"],
+      ["projectsPermission", "manageProjects"],
+      ["instructionsPermission", "manageInstructions"],
+      ["intakePermission", "routeIntake"],
+      ["scheduleStepsPermission", "assignScheduleSteps"],
     ].find(([name]) => input.dataset?.[name]);
     if (permission) {
-      const [name, key, selector] = permission;
+      const [name, key] = permission;
       const agentId = input.dataset[name];
       if (!live || !agentId) return;
-      const status = get(selector);
       const enabled = input.checked;
       input.disabled = true;
-      status.textContent = "保存中…";
+      input.setAttribute("aria-busy", "true");
       try {
         const result = await liveBoard.api("agents/" + agentId, "PATCH", { [key]: enabled });
         const agent = agents.find((a) => a.id === agentId);
         if (agent) agent[key] = result[key];
         input.checked = result[key];
-        status.textContent = result[key] ? "許可しました。" : "許可を取り消しました。";
+        window.takaToast?.success(
+          result[key] ? "許可しました。" : "許可を取り消しました。",
+          { source: "mcp-permission" },
+        );
       } catch {
         input.checked = !enabled;
-        status.textContent = "保存を確認できませんでした。設定を開き直して確認してください。";
+        window.takaToast?.error(
+          "保存を確認できませんでした。設定を開き直して確認してください。",
+          { source: "mcp-permission" },
+        );
       } finally {
+        input.removeAttribute("aria-busy");
         input.disabled = false;
       }
       return;
@@ -1713,7 +1706,6 @@ const preferences = (() => {
       if (!projectId || !Object.hasOwn(projectPrefLabels, key)) return;
       const project = projects.find((item) => item.id === projectId);
       const enabled = input.checked;
-      const status = get("#project-pref-status");
       const switches = [
         ...document.querySelectorAll(`[data-project-pref][data-project-id="${CSS.escape(projectId)}"]`),
       ];
@@ -1721,11 +1713,8 @@ const preferences = (() => {
       projectPrefSaving = true;
       switches.forEach((el) => {
         el.disabled = true;
+        el.setAttribute("aria-busy", "true");
       });
-      if (status) {
-        delete status.dataset.failed;
-        status.textContent = "保存中…";
-      }
       try {
         const result = await liveBoard.api(
           "projects/" + encodeURIComponent(projectId) + "/preferences",
@@ -1742,23 +1731,25 @@ const preferences = (() => {
             el.checked = confirmed[prefKey];
           }
         });
-        if (status) {
-          const label = projectPrefLabels[key];
-          const title = project ? `「${project.name}」の` : "";
-          status.textContent = `${title}${label}を${confirmed[key] ? "オン" : "オフ"}にしました。`;
-        }
+        const label = projectPrefLabels[key];
+        const title = project ? `「${project.name}」の` : "";
+        window.takaToast?.success(
+          `${title}${label}を${confirmed[key] ? "オン" : "オフ"}にしました。`,
+          { source: "project-pref" },
+        );
         await liveBoard.sync(true).catch(() => {});
       } catch (error) {
         input.checked = !enabled;
-        if (status) {
-          status.dataset.failed = "";
-          status.textContent = error?.message || "保存を確認できませんでした。もう一度お試しください。";
-        }
+        window.takaToast?.error(
+          error?.message || "保存を確認できませんでした。もう一度お試しください。",
+          { source: "project-pref" },
+        );
       } finally {
         projectPrefSaving = false;
         const latestProject = projects.find((item) => item.id === projectId);
         const viewerOnly = latestProject?.role === "viewer";
         switches.forEach((el) => {
+          el.removeAttribute("aria-busy");
           el.disabled = viewerOnly && el.dataset.projectPref === "showInTodo";
         });
         if (focused && document.activeElement === document.body && input.isConnected && !input.disabled) {
@@ -1778,62 +1769,78 @@ const preferences = (() => {
       updateMasters(panel);
       return;
     }
-    const status = get("#notice-status");
-    if (status.hasAttribute("data-failed")) {
-      delete status.dataset.failed;
-      get("#channel-options").append(status);
-    }
     const focused = document.activeElement === input;
-    status.textContent = "保存中…";
     const change = master ? { channel, enabled } : { channel, topic, enabled };
     const switches = panel.querySelectorAll("[data-notice], [data-master]");
-    switches.forEach((el) => (el.disabled = true));
+    switches.forEach((el) => {
+      el.disabled = true;
+      el.setAttribute("aria-busy", "true");
+    });
     saving = liveBoard
       .api(noticePath, "PATCH", change)
       .then((result) => {
         if (result.channel !== channel || result.topic !== topic || result.enabled !== enabled)
           throw Error("Notification setting not confirmed");
         const title = master ? "" : "「" + alerts.find(([key]) => key === topic)[1] + "」の";
-        status.textContent = `${title}${channels[channel]}通知を${enabled ? "オン" : "オフ"}にしました。`;
+        window.takaToast?.success(
+          `${title}${channels[channel]}通知を${enabled ? "オン" : "オフ"}にしました。`,
+          { source: "notice-pref" },
+        );
       })
       .catch(() => {
         input.checked = !enabled;
         if (!input.isConnected) return;
-        const row = input.closest("tr");
-        if (row) row.querySelector("th").append(status);
-        else input.closest("label").after(status);
-        status.dataset.failed = "";
-        status.textContent = "保存を確認できませんでした。もう一度お試しください。";
-        (row ?? status).scrollIntoView({ block: "nearest" });
+        window.takaToast?.error(
+          "保存を確認できませんでした。もう一度お試しください。",
+          { source: "notice-pref" },
+        );
       })
       .finally(() => {
-        switches.forEach((el) => (el.disabled = false));
+        switches.forEach((el) => {
+          el.removeAttribute("aria-busy");
+          el.disabled = false;
+        });
         updateMasters(panel);
         if (focused && document.activeElement === document.body && input.isConnected)
           input.focus({ preventScroll: true });
       });
   });
   let shareLoadSeq = 0;
-  async function loadProjectSharingPanel(host, projectId, freshBanner = "", activeTab = "email") {
+  async function loadProjectSharingPanel(
+    host,
+    projectId,
+    freshBanner = "",
+    activeTab = "email",
+    { preserveContent = false } = {},
+  ) {
     const project = projects.find((item) => item.id === projectId);
     if (!live || !project || !host?.isConnected) return;
     const seq = ++shareLoadSeq;
     let currentTab = activeTab === "link" ? "link" : "email";
-    host.onclick = null;
-    host.dataset.shareState = "loading";
-    host.innerHTML = `<div class="s-share-body">
-      <p class="s-share-role-line s-share-role-placeholder" aria-hidden="true"><span class="taka-sk s-share-skeleton-pill"></span></p>
-      <p class="s-note" role="status">共有設定を読み込んでいます…</p>
-      <div class="s-share-skeleton" aria-hidden="true">
-        <div class="taka-sk s-share-skeleton-block"></div>
-        <div class="taka-sk s-share-skeleton-block s-share-skeleton-tall"></div>
-      </div>
-    </div>`;
+    if (!preserveContent || host.dataset.shareState !== "ready") {
+      host.onclick = null;
+      host.dataset.shareState = "loading";
+      host.innerHTML = `<div class="s-share-body">
+        <p class="s-share-role-line s-share-role-placeholder" aria-hidden="true"><span class="taka-sk s-share-skeleton-pill"></span></p>
+        <p class="s-note" role="status">共有設定を読み込んでいます…</p>
+        <div class="s-share-skeleton" aria-hidden="true">
+          <div class="taka-sk s-share-skeleton-block"></div>
+          <div class="taka-sk s-share-skeleton-block s-share-skeleton-tall"></div>
+        </div>
+      </div>`;
+    }
     let sharing;
     try {
       sharing = await liveBoard.api("projects/" + encodeURIComponent(projectId) + "/sharing");
     } catch (error) {
       if (!host.isConnected || seq !== shareLoadSeq) return;
+      if (preserveContent && host.dataset.shareState === "ready") {
+        window.takaToast?.error(
+          error?.message || "共有設定を再読み込みできませんでした。",
+          { source: "project-share" },
+        );
+        return;
+      }
       host.dataset.shareState = "error";
       host.innerHTML = `<div class="s-share-body">
         <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
@@ -1988,8 +1995,6 @@ const preferences = (() => {
     host.innerHTML = `<div class="s-share-body">
       <p class="s-share-role-line">あなたの権限: <span class="s-role-badge">${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</span></p>
       <div id="share-issued-url">${freshBanner}</div>
-      <p id="share-status" role="status" class="s-note"></p>
-      <p id="share-error" role="alert" class="s-danger"></p>
       <section class="s-share-block" aria-labelledby="share-members-heading">
         <h3 id="share-members-heading">メンバー（${memberTotal}人）</h3>
         ${quotaHtml}
@@ -2000,8 +2005,6 @@ const preferences = (() => {
     </div>`;
 
     mountBoardChoices(host);
-    const statusEl = host.querySelector("#share-status");
-    const errorEl = host.querySelector("#share-error");
     const showIssued = (url, caption) => {
       const safeUrl = escape(url);
       return `<div class="s-share-issued">
@@ -2045,8 +2048,6 @@ const preferences = (() => {
         if (btn.disabled) return;
         btn.disabled = true;
         window.takaLoading?.setButtonBusy?.(btn, true);
-        errorEl.textContent = "";
-        statusEl.textContent = "招待を作成しています…";
         try {
           const fd = new FormData(emailForm);
           const res = await liveBoard.api(
@@ -2057,10 +2058,14 @@ const preferences = (() => {
           const msg = res.mailSent
             ? `${res.email} 宛てに招待メールを送信しました。`
             : `${res.email} 宛ての招待を作成しました（URL を共有してください）。`;
-          await loadProjectSharingPanel(host, projectId, showIssued(res.inviteUrl, msg), "email");
+          await loadProjectSharingPanel(host, projectId, showIssued(res.inviteUrl, msg), "email", {
+            preserveContent: true,
+          });
+          window.takaToast?.success(msg, { source: "project-share" });
         } catch (error) {
-          statusEl.textContent = "";
-          errorEl.textContent = error?.message || "招待を作成できませんでした。";
+          window.takaToast?.error(error?.message || "招待を作成できませんでした。", {
+            source: "project-share",
+          });
           window.takaLoading?.setButtonBusy?.(btn, false);
           btn.disabled = false;
         }
@@ -2075,8 +2080,6 @@ const preferences = (() => {
         if (btn.disabled) return;
         btn.disabled = true;
         window.takaLoading?.setButtonBusy?.(btn, true);
-        errorEl.textContent = "";
-        statusEl.textContent = "招待リンクを発行しています…";
         try {
           const fd = new FormData(linkForm);
           const rawMax = String(fd.get("maxUses") || "").trim();
@@ -2094,10 +2097,13 @@ const preferences = (() => {
             projectId,
             showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),
             "link",
+            { preserveContent: true },
           );
+          window.takaToast?.success("招待リンクを発行しました。", { source: "project-share" });
         } catch (error) {
-          statusEl.textContent = "";
-          errorEl.textContent = error?.message || "招待リンクを発行できませんでした。";
+          window.takaToast?.error(error?.message || "招待リンクを発行できませんでした。", {
+            source: "project-share",
+          });
           window.takaLoading?.setButtonBusy?.(btn, false);
           btn.disabled = false;
         }
@@ -2110,8 +2116,7 @@ const preferences = (() => {
         const targetId = selectEl.dataset.memberRole;
         const role = selectEl.value;
         selectEl.disabled = true;
-        errorEl.textContent = "";
-        statusEl.textContent = "権限を更新しています…";
+        selectEl.setAttribute("aria-busy", "true");
         try {
           await liveBoard.api(
             "projects/" + encodeURIComponent(projectId) + "/members/" + encodeURIComponent(targetId),
@@ -2120,12 +2125,15 @@ const preferences = (() => {
           );
           currentRole = role;
           await liveBoard.sync(true);
-          await loadProjectSharingPanel(host, projectId, "", currentTab);
+          await loadProjectSharingPanel(host, projectId, "", currentTab, { preserveContent: true });
+          window.takaToast?.success("権限を更新しました。", { source: "project-share" });
         } catch (error) {
-          statusEl.textContent = "";
-          errorEl.textContent = error?.message || "権限を変更できませんでした。";
+          window.takaToast?.error(error?.message || "権限を変更できませんでした。", {
+            source: "project-share",
+          });
           selectEl.value = currentRole;
           selectEl.syncChoice?.();
+          selectEl.removeAttribute("aria-busy");
           selectEl.disabled = false;
         }
       };
@@ -2142,24 +2150,28 @@ const preferences = (() => {
         const val = copyBtn.dataset.copyValue || "";
         try {
           await navigator.clipboard.writeText(val);
-          statusEl.textContent = "招待 URL をコピーしました。";
+          window.takaToast?.success("招待 URL をコピーしました。", { source: "project-share" });
         } catch {
-          statusEl.textContent = "URL を選択してコピーしてください。";
+          window.takaToast?.info("URL を選択してコピーしてください。", { source: "project-share" });
         }
         return;
       }
       const revokeInv = ev.target.closest("[data-revoke-invitation]");
       if (revokeInv) {
         revokeInv.disabled = true;
-        errorEl.textContent = "";
+        window.takaLoading?.setButtonBusy?.(revokeInv, true);
         try {
           await liveBoard.api(
             "projects/" + encodeURIComponent(projectId) + "/invitations/" + encodeURIComponent(revokeInv.dataset.revokeInvitation),
             "DELETE",
           );
-          await loadProjectSharingPanel(host, projectId, "", "email");
+          await loadProjectSharingPanel(host, projectId, "", "email", { preserveContent: true });
+          window.takaToast?.success("招待を取り消しました。", { source: "project-share" });
         } catch (error) {
-          errorEl.textContent = error?.message || "招待を取り消せませんでした。";
+          window.takaToast?.error(error?.message || "招待を取り消せませんでした。", {
+            source: "project-share",
+          });
+          window.takaLoading?.setButtonBusy?.(revokeInv, false);
           revokeInv.disabled = false;
         }
         return;
@@ -2167,15 +2179,19 @@ const preferences = (() => {
       const revokeLink = ev.target.closest("[data-revoke-link]");
       if (revokeLink) {
         revokeLink.disabled = true;
-        errorEl.textContent = "";
+        window.takaLoading?.setButtonBusy?.(revokeLink, true);
         try {
           await liveBoard.api(
             "projects/" + encodeURIComponent(projectId) + "/invite-links/" + encodeURIComponent(revokeLink.dataset.revokeLink),
             "DELETE",
           );
-          await loadProjectSharingPanel(host, projectId, "", "link");
+          await loadProjectSharingPanel(host, projectId, "", "link", { preserveContent: true });
+          window.takaToast?.success("招待リンクを失効しました。", { source: "project-share" });
         } catch (error) {
-          errorEl.textContent = error?.message || "招待リンクを失効できませんでした。";
+          window.takaToast?.error(error?.message || "招待リンクを失効できませんでした。", {
+            source: "project-share",
+          });
+          window.takaLoading?.setButtonBusy?.(revokeLink, false);
           revokeLink.disabled = false;
         }
         return;
@@ -2186,16 +2202,20 @@ const preferences = (() => {
         const memberName = removeBtn.dataset.memberName || "このメンバー";
         if (!confirm(`${memberName} さんをこのプロジェクトから外しますか？`)) return;
         removeBtn.disabled = true;
-        errorEl.textContent = "";
+        window.takaLoading?.setButtonBusy?.(removeBtn, true);
         try {
           await liveBoard.api(
             "projects/" + encodeURIComponent(projectId) + "/members/" + encodeURIComponent(targetId),
             "DELETE",
           );
           await liveBoard.sync(true);
-          await loadProjectSharingPanel(host, projectId, "", currentTab);
+          await loadProjectSharingPanel(host, projectId, "", currentTab, { preserveContent: true });
+          window.takaToast?.success("メンバーを外しました。", { source: "project-share" });
         } catch (error) {
-          errorEl.textContent = error?.message || "メンバーを外せませんでした。";
+          window.takaToast?.error(error?.message || "メンバーを外せませんでした。", {
+            source: "project-share",
+          });
+          window.takaLoading?.setButtonBusy?.(removeBtn, false);
           removeBtn.disabled = false;
         }
         return;
@@ -2205,7 +2225,7 @@ const preferences = (() => {
         const currentProject = projects.find((item) => item.id === projectId) ?? project;
         if (!confirm(`「${currentProject.name}」から退出しますか？`)) return;
         leaveBtn.disabled = true;
-        errorEl.textContent = "";
+        window.takaLoading?.setButtonBusy?.(leaveBtn, true);
         try {
           await liveBoard.api(
             "projects/" + encodeURIComponent(projectId) + "/leave",
@@ -2213,10 +2233,14 @@ const preferences = (() => {
             {},
           );
           await liveBoard.sync(true);
+          window.takaToast?.success("プロジェクトから退出しました。", { source: "project-share" });
           if (window.takaSettings?.back) window.takaSettings.back();
           else openBoardLink("#projects");
         } catch (error) {
-          errorEl.textContent = error?.message || "退出できませんでした。";
+          window.takaToast?.error(error?.message || "退出できませんでした。", {
+            source: "project-share",
+          });
+          window.takaLoading?.setButtonBusy?.(leaveBtn, false);
           leaveBtn.disabled = false;
         }
       }
@@ -2254,6 +2278,7 @@ const preferences = (() => {
       if (!agent) return;
       if (!confirm("このエージェントの OAuth 接続を解除しますか？")) return;
       button.disabled = true;
+      window.takaLoading?.setButtonBusy?.(button, true);
       try {
         await liveBoard.api("agents/" + agent.id + "/oauth", "DELETE");
         void liveBoard.syncAfterSave();
@@ -2262,11 +2287,12 @@ const preferences = (() => {
         agents[current].oauth = false;
         reflectConnection(agents[current]);
         show("mcp", current);
-        get("#oauth-status").textContent = "OAuth 接続を解除しました。";
+        window.takaToast?.success("OAuth 接続を解除しました。", { source: "mcp-oauth" });
       } catch {
         if (!button.isConnected) return;
+        window.takaLoading?.setButtonBusy?.(button, false);
         button.disabled = false;
-        get("#oauth-status").textContent = "接続を解除できませんでした。";
+        window.takaToast?.error("接続を解除できませんでした。", { source: "mcp-oauth" });
       }
     }
     if (live && (action === "issue" || action === "revoke")) {
@@ -2279,6 +2305,7 @@ const preferences = (() => {
       )
         return;
       button.disabled = true;
+      window.takaLoading?.setButtonBusy?.(button, true);
       const hash = location.hash;
       try {
         const result = await liveBoard.api(
@@ -2294,41 +2321,47 @@ const preferences = (() => {
         reflectConnection(agents[current]);
         show("mcp", current);
         const panel = get("#key-result");
-        if (revoke) panel.textContent = "キーを失効しました。";
-        else {
-          panel.innerHTML = `<p class="s-note">このキーは一度だけ表示します。安全な場所に保存してください。</p>
-            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー" title="API キーをコピー">${glyph("copy")}</button></div><p id="key-copy-status" role="status"></p>`;
-          panel.querySelector("code").textContent = result.token;
+        if (revoke) {
+          if (panel) panel.textContent = "";
+          window.takaToast?.success("キーを失効しました。", { source: "mcp-key" });
+        } else {
+          if (panel) {
+            panel.innerHTML = `<p class="s-note">このキーは一度だけ表示します。安全な場所に保存してください。</p>
+              <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー" title="API キーをコピー">${glyph("copy")}</button></div>`;
+            panel.querySelector("code").textContent = result.token;
+          }
+          window.takaToast?.success("新しい API キーを発行しました。", { source: "mcp-key" });
         }
       } catch {
+        window.takaLoading?.setButtonBusy?.(button, false);
         button.disabled = false;
-        if (get("#key-result"))
-          get("#key-result").textContent = "キーを更新できませんでした。";
+        window.takaToast?.error("キーを更新できませんでした。", { source: "mcp-key" });
       }
     }
     if (action === "copy") {
-      const url = button.closest(".s-code").querySelector("code"),
-        status = button.closest(".s-code").nextElementSibling;
+      const url = button.closest(".s-code").querySelector("code");
       try {
         await navigator.clipboard.writeText(url.textContent);
-        status.textContent = button.closest("#key-result")
-          ? "キーをコピーしました。"
-          : "URL をコピーしました。";
+        window.takaToast?.success(
+          button.closest("#key-result")
+            ? "キーをコピーしました。"
+            : "URL をコピーしました。",
+          { source: "mcp-copy" },
+        );
       } catch {
         window.getSelection().selectAllChildren(url);
-        status.textContent = "選択された内容をコピーしてください。";
+        window.takaToast?.info("選択された内容をコピーしてください。", { source: "mcp-copy" });
       }
     }
     if (action === "copy-mcp-cap") {
       const value = button.dataset.copyValue || "";
       const code = button.closest(".mcp-cap-item")?.querySelector("code");
-      const status = get("#mcp-cap-status");
       try {
         await navigator.clipboard.writeText(value);
-        if (status) status.textContent = `${value} をコピーしました。`;
+        window.takaToast?.success(`${value} をコピーしました。`, { source: "mcp-cap-copy" });
       } catch {
         if (code) window.getSelection().selectAllChildren(code);
-        if (status) status.textContent = "選択された内容をコピーしてください。";
+        window.takaToast?.info("選択された内容をコピーしてください。", { source: "mcp-cap-copy" });
       }
     }
     if (action === "logout")

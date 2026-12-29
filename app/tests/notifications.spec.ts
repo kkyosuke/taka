@@ -101,14 +101,14 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
     { times: 1 },
   );
   await completion.click();
-  await expect(page.locator("#notice-status")).toContainText(
+  await expect(page.locator(".taka-toast")).toContainText(
     "保存を確認できません",
   );
   await expect(completion).toBeChecked();
   await completion.click();
-  await expect(page.locator("#notice-status")).toContainText("オフにしました");
+  await expect(page.locator(".taka-toast")).toContainText("オフにしました");
   await scheduled.click();
-  await expect(page.locator("#notice-status")).toContainText("オンにしました");
+  await expect(page.locator(".taka-toast")).toContainText("オンにしました");
   await page.screenshot({ path: test.info().outputPath("notify-sp.png") });
   const saved = page.waitForResponse(response =>
     response.url().endsWith(channels) && response.request().method() === "PATCH");
@@ -131,7 +131,7 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   await api("/" + muted.id + "/questions", { version: 1, message: "停止中の質問" });
   expect((await dispatch()).sent).toBe(0);
   await master.click();
-  await expect(page.locator("#notice-status")).toContainText("オンにしました");
+  await expect(page.locator(".taka-toast")).toContainText("オンにしました");
   await expect(toggle("返信待ち")).toBeEnabled();
   await expect(scheduled).toBeChecked();
   await expect(completion).not.toBeChecked();

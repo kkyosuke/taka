@@ -342,7 +342,9 @@
         action.hidden = true;
         result.textContent = seg.result;
       } catch (err) {
-        result.textContent = err.message || "記録できませんでした。もう一度お試しください。";
+        const msg = err.message || "記録できませんでした。もう一度お試しください。";
+        result.textContent = msg;
+        window.takaToast?.error(msg, { source: "radio-mode" });
       } finally {
         submitting = false;
         result.style.visibility = "";
@@ -416,7 +418,9 @@
       };
       rec.onerror = () => {
         if (recognition !== rec || !dialog.open) return;
-        statusEl.textContent = "音声を認識できませんでした。下の欄から入力することもできます。";
+        const msg = "音声を認識できませんでした。下の欄から入力することもできます。";
+        statusEl.textContent = msg;
+        window.takaToast?.error(msg, { source: "radio-mode" });
         draftBox.hidden = false;
         stopDictation();
       };
@@ -427,7 +431,9 @@
       try {
         rec.start();
       } catch {
-        statusEl.textContent = "マイクを開始できませんでした。";
+        const msg = "マイクを開始できませんでした。";
+        statusEl.textContent = msg;
+        window.takaToast?.error(msg, { source: "radio-mode" });
         draftBox.hidden = false;
         stopDictation();
       }
@@ -447,7 +453,9 @@
       const message = draftInput.value.trim();
       if (!seg?.canReply || submitting) return;
       if ((seg.questionType === "review" || seg.questionType === "permission") && !selectedDecision) {
-        statusEl.textContent = "判断（承認／修正依頼・許可／拒否）を選んでから送信してください。";
+        const msg = "判断（承認／修正依頼・許可／拒否）を選んでから送信してください。";
+        statusEl.textContent = msg;
+        window.takaToast?.error(msg, { source: "radio-mode" });
         return;
       }
       if (!message && !selectedDecision) return;
@@ -480,7 +488,9 @@
         }
       } catch (err) {
         if (!dialog.open) return;
-        statusEl.textContent = err?.message || "送信に失敗しました。";
+        const msg = err?.message || "送信に失敗しました。";
+        statusEl.textContent = msg;
+        window.takaToast?.error(msg, { source: "radio-mode" });
       } finally {
         submitting = false;
         if (!dialog.open) return;

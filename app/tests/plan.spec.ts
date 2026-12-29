@@ -299,7 +299,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
   expect(writes).toBe(1);
-  const statusNotice = content.getByRole("status");
+  const statusNotice = page.locator(".taka-toast");
   await expect(statusNotice).toContainText("「Standard」プランに変更しました。");
   await expect(statusNotice).toBeInViewport();
   await expect(content.getByText("現在のプラン：Standard", { exact: true })).toBeVisible();
@@ -326,7 +326,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await dialog.getByRole("radio", { name: /^Pro/ }).check();
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
+  await expect(page.locator(".taka-toast")).toContainText("「Pro」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("通常 ¥2,000／月")).toBeVisible();
   await expect(content.getByText("¥1,400／月（税込）")).toBeVisible();
@@ -336,7 +336,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await dialog.getByRole("radio", { name: /^Apex/ }).check();
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText("「Apex」プランに変更しました。");
+  await expect(page.locator(".taka-toast")).toContainText("「Apex」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Apex", { exact: true })).toBeVisible();
   await expect(content.getByText("通常 ¥6,000／月")).toBeVisible();
   await expect(content.getByText("¥4,200／月（税込）")).toBeVisible();
@@ -348,7 +348,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
-  await expect(content.getByRole("status")).toContainText("「無料」プランに変更しました。");
+  await expect(page.locator(".taka-toast")).toContainText("「無料」プランに変更しました。");
   await expect(content.getByText("上限超過中", { exact: true })).toBeVisible();
   await content.getByRole("link", { name: /今月の使用量/ }).click();
   await expect(page).toHaveURL(/#usage$/);
@@ -439,12 +439,12 @@ test("スマホ（390px・320px）でもアカウントアイコンの「使用�
   await expect(standardRadio).not.toBeChecked();
   await standardRadio.check();
   await content.getByRole("button", { name: "プランを変更" }).click();
-  await expect(content.getByRole("alert")).toContainText("一時的なエラーです。");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("一時的なエラーです。");
   await expect(standardRadio).toBeChecked();
 
   // Retry succeeds.
   await content.getByRole("button", { name: "プランを変更" }).click();
-  await expect(content.getByRole("status")).toContainText("「Standard」プランに変更しました。");
+  await expect(page.locator(".taka-toast")).toContainText("「Standard」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Standard", { exact: true })).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
   await capture(page, "plan-mobile-standard-390");

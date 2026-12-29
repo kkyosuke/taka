@@ -46,7 +46,6 @@ function mountInstructions(host, projects) {
           </fieldset>
           <p class="rules-learning-upsell" data-learning-upsell hidden>Pro・Apex プランで利用できます。<a href="#plan">プランを確認</a></p>
           <p class="rules-learning-privacy" data-learning-privacy>「都度確認」または「自動反映」を選ぶと、修正依頼の返信本文と現在のAIへの指示を Gemini に送信します（月次の相棒 AI 枠を使用）。</p>
-          <p class="rules-learning-status" role="status" data-learning-status></p>
         </section>
       </div>
       <div class="rules-detail-view" data-view="detail" hidden>
@@ -102,7 +101,6 @@ function mountInstructions(host, projects) {
   const learningPanel = find("[data-learning-panel]");
   const learningModesEl = find("[data-learning-modes]");
   const learningUpsell = find("[data-learning-upsell]");
-  const learningStatus = find("[data-learning-status]");
   const backButton = find("[data-back]");
   const hookTitle = find("[data-hook-title]");
   const boardOnlyNotice = find("[data-board-only]");
@@ -486,10 +484,10 @@ function mountInstructions(host, projects) {
     }
   }
 
-  function openConsultDialog({ projectId, contexts, sourceEl, noteTarget }) {
+  function openConsultDialog({ projectId, contexts, sourceEl }) {
     if (!active() || busy || document.querySelector(".hayate-ask[open]")) return;
     if (projectId && !liveBoard.overview()?.projects?.some(p => p.id === projectId && !p.archivedAt)) {
-      noteTarget.textContent = "適用先を確認できません。画面を開き直してください。";
+      window.takaToast?.error("適用先を確認できません。画面を開き直してください。", { source: "instructions" });
       return;
     }
     const sourceRect = sourceEl?.getBoundingClientRect?.() ?? null;
@@ -511,7 +509,6 @@ function mountInstructions(host, projects) {
     const scopeName = projectId ? (scope.selectedOptions[0]?.textContent || "プロジェクト") : "ボード全体";
     openConsultDialog({
       projectId,
-      noteTarget: listNote,
       sourceEl: consultOverview,
       contexts: [{
         kind: "instruction_overview",
@@ -530,7 +527,6 @@ function mountInstructions(host, projects) {
     const scopeName = projectId ? (scope.selectedOptions[0]?.textContent || "プロジェクト") : "ボード全体";
     openConsultDialog({
       projectId,
-      noteTarget: detailNote,
       sourceEl: find(".rules-detail-head") || consult,
       contexts: [{
         kind: "instruction",
@@ -549,14 +545,22 @@ function mountInstructions(host, projects) {
     const hookId = selectedHook;
     if (!hookId) return;
     const ticket = ++historySeq;
-    more.disabled = true;
-    more.hidden = false;
-    more.textContent = "読み込み中…";
+    const isInitial = !before && !entries.querySelector("details");
+    if (isInitial) {
+      more.hidden = true;
+      entries.innerHTML = window.takaLoading
+        ? window.takaLoading.dialogBody("変更履歴を読み込んでいます…")
+        : '<p role="status">読み込み中…</p>';
+    } else {
+      more.hidden = false;
+      window.takaLoading?.setButtonBusy?.(more, true, "読み込み中…");
+    }
     try {
       const query = new URLSearchParams(detailParams(hookId));
       if (before) query.set("before_version", before);
       const result = await liveBoard.api("instructions/history?" + query);
       if (!active() || ticket !== historySeq) return;
+      if (isInitial) entries.replaceChildren();
       const sourceLabels = {
         learning_auto: "相棒AI（自動反映）",
         learning_confirm: "自分（ルール案から反映）",
@@ -590,9 +594,16 @@ function mountInstructions(host, projects) {
       more.hidden = !before;
       more.textContent = "続きを見る";
     } catch {
-      if (active() && ticket === historySeq) more.textContent = "取得に失敗しました。再試行";
+      if (active() && ticket === historySeq) {
+        if (isInitial) entries.replaceChildren();
+        more.hidden = false;
+        more.textContent = "取得に失敗しました。再試行";
+      }
     } finally {
-      if (ticket === historySeq) more.disabled = false;
+      if (ticket === historySeq) {
+        window.takaLoading?.setButtonBusy?.(more, false, "読み込み中…");
+        more.disabled = false;
+      }
     }
   }
 
@@ -620,11 +631,10 @@ function mountInstructions(host, projects) {
       if (!active() || ticket !== learningSeq) return;
       if (result.boardId !== boardId) return;
       learningState = result;
-      learningStatus.textContent = "";
     } catch {
       if (!active() || ticket !== learningSeq) return;
       learningState = undefined;
-      learningStatus.textContent = "自動学習の設定を取得できませんでした。";
+      window.takaToast?.error("自動学習の設定を取得できませんでした。", { source: "instruction-learning" });
     } finally {
       if (ticket === learningSeq) {
         learningBusy = false;
@@ -639,7 +649,7 @@ function mountInstructions(host, projects) {
     const nextMode = radio.value;
     if (nextMode === learningState.effectiveMode && nextMode === learningState.mode) return;
     learningBusy = true;
-    learningStatus.textContent = "保存しています…";
+    learningModesEl.setAttribute("aria-busy", "true");
     renderLearningState();
     try {
       const saved = await liveBoard.api("instructions/learning", "PATCH", {
@@ -649,12 +659,16 @@ function mountInstructions(host, projects) {
       if (!active() || saved.boardId !== boardId) return;
       learningState = saved;
       const matched = learningModeList.find(item => item.id === saved.effectiveMode);
-      learningStatus.textContent = matched ? `「${matched.label}」に保存しました。` : "設定を保存しました。";
+      window.takaToast?.success(
+        matched ? `「${matched.label}」に保存しました。` : "設定を保存しました。",
+        { source: "instruction-learning" },
+      );
     } catch (error) {
       if (!active()) return;
-      learningStatus.textContent = error?.message || "設定を保存できませんでした。";
+      window.takaToast?.error(error?.message || "設定を保存できませんでした。", { source: "instruction-learning" });
     } finally {
       learningBusy = false;
+      learningModesEl.removeAttribute("aria-busy");
       renderLearningState();
     }
   };

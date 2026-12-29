@@ -40,7 +40,6 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const create = page.locator("#page-create");
-  const editor = page.locator("#request-editor");
   const title = page.getByLabel("タイトル", { exact: true });
   const description = page.getByLabel("作業内容");
   const project = create.getByRole("combobox", { name: /プロジェクト/ });
@@ -73,7 +72,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     { times: 1 },
   );
   await button("依頼を登録").click();
-  await expect(create.getByRole("alert")).toContainText("通信に失敗");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("通信に失敗");
   await expect(title).toHaveValue("週次レポートを作成");
   await button("依頼を登録").click();
   await expect(
@@ -138,7 +137,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
       agentId: agent.id,
     });
     await button("変更を保存").click();
-    await expect(editor.getByRole("alert")).toContainText("着手");
+    await expect(page.locator(".taka-toast[role=alert]")).toContainText("着手");
     await expect(description).toHaveValue("更新内容は消さないでください");
     await button("キャンセル").click();
     await expect(detail).toContainText("進行中");

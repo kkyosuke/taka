@@ -20,7 +20,7 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   await expect(region.locator("img")).toHaveAttribute("src", /^data:image\/jpeg/);
   await expect(header).toHaveCount(0);
   await save.click();
-  await expect(region.getByRole("status")).toHaveText("アイコンを保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("アイコンを保存しました。");
   await expect(header).toHaveJSProperty("naturalWidth", 128);
   await capture(page, "personal-icon-compact-390");
   const path = (await header.getAttribute("src"))!;
@@ -44,7 +44,7 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   expect(clearBox).not.toBeNull();
   expect(clearBox!.x).toBeGreaterThanOrEqual(iconBox!.x + iconBox!.width);
   await clear.click();
-  await expect(region.getByRole("status")).toHaveText("文字アイコンに戻しました。");
+  await expect(page.locator(".taka-toast")).toContainText("文字アイコンに戻しました。");
   await expect(header).toHaveCount(0);
   expect((await page.request.get(path)).status()).toBe(404);
 });
@@ -101,7 +101,7 @@ test("プロフィール編集エリアは×ボタンに横幅を取られず名
     await picker.setFiles({ name: "sample.png", mimeType: "image/png", buffer });
   };
   await select(Buffer.from("invalid"));
-  await expect(editor.getByRole("alert")).toContainText("JPEG");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("JPEG");
   const png = new PNG({ width: 12, height: 12 });
   png.data.fill(255);
   for (let i = 0; i < png.data.length; i += 4) {

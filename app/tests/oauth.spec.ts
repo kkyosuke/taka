@@ -169,7 +169,7 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   });
   const muse = await registerAgent(page, "ミューゼ");
   const steps = page.getByRole("switch", { name: /子タスクの担当変更を許可/ });
-  const status = page.locator("#schedule-steps-permission-status");
+  const status = page.locator(".taka-toast");
   const workflow = { overlap: "serial", depends_on: [], steps: ["検算"], step_agent_ids: [muse.id] };
   const createSchedule = () => client.callTool({ name: "create_schedule", arguments: {
     title: "日次チェック", brief: { goal: "売上の確認", work: "検算する", done: "結果を共有" },
@@ -177,10 +177,10 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   } });
   expect((await createSchedule()).isError).toBe(true);
   await steps.check();
-  await expect(status).toHaveText("許可しました。");
+  await expect(status).toContainText("許可しました。");
   expect((await createSchedule()).structuredContent).toMatchObject({ assigneeAgentId: agent.id, workflow });
   await steps.uncheck();
-  await expect(status).toHaveText("許可を取り消しました。");
+  await expect(status).toContainText("許可を取り消しました。");
   expect((await client.callTool({ name: "list_schedules", arguments: {} })).structuredContent)
     .not.toHaveProperty("stepAgentCandidates");
   await client.close();

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { appPath } from "@/shared/routes";
 import { BusyButton } from "@/ui/loading-ui";
+import { showErrorToast } from "@/ui/toast-ui";
 
 export default function AcceptInviteForm({
   token,
@@ -13,13 +14,11 @@ export default function AcceptInviteForm({
 }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   useEffect(() => setReady(true), []);
 
   async function accept() {
     if (!ready || busy) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch("/api/tasks/invitations/accept", {
         method: "POST",
@@ -28,12 +27,16 @@ export default function AcceptInviteForm({
       });
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string };
-        setError(data.error || "招待を承諾できませんでした。");
+        showErrorToast(data.error || "招待を承諾できませんでした。", {
+          source: "invite-accept",
+        });
         return;
       }
       location.replace(`${appPath}#tasks`);
     } catch {
-      setError("通信に失敗しました。もう一度お試しください。");
+      showErrorToast("通信に失敗しました。もう一度お試しください。", {
+        source: "invite-accept",
+      });
     } finally {
       setBusy(false);
     }
@@ -41,11 +44,6 @@ export default function AcceptInviteForm({
 
   return (
     <div className="invite-actions">
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
       <div className="actions">
         <BusyButton
           type="button"

@@ -84,7 +84,7 @@ test("最後の返信で1体が回転、スキップでは祝わず操作の振�
   };
   await page.route("**/api/tasks/*/replies", route => route.abort(), {times:1});
   await send();
-  await expect(deck.locator(".reply-error")).toBeVisible();
+  await expect(page.locator(".taka-toast")).toBeVisible();
   await expect(body).toHaveAttribute("data-pulse","8");
   await expect(body).not.toHaveAttribute("data-celebrated","yes");
   await send();

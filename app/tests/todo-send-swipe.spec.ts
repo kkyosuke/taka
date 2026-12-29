@@ -98,7 +98,7 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
     expect(shift).toBeGreaterThan(80);
     await capture(page,"todo-swipe");
   });
-  await expect(deck.getByRole("alert")).toContainText("送信できませんでした");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("送信できませんでした");
   await expect(field).toHaveValue("明日公開します。");
   expect(posts).toHaveLength(1);
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));

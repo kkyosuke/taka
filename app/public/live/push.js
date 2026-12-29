@@ -144,7 +144,7 @@ async function setupPush(panel, title) {
     master.onclick = toggle.onclick = async () => {
       const focused = document.activeElement === master;
       master.disabled = toggle.disabled = test.disabled = true;
-      note.textContent = "";
+      master.setAttribute("aria-busy", "true");
       let stage = "permission";
       try {
         if (enabled || (subscription && (!key || Notification.permission === "denied"))) {
@@ -152,14 +152,15 @@ async function setupPush(panel, title) {
           await disablePush(subscription);
           subscription = null;
           enabled = false;
-          note.textContent = "この端末の通知を解除しました。";
+          note.textContent = "";
+          window.takaToast?.success("この端末の通知を解除しました。", { source: "push-device" });
           return;
         }
         if (
           Notification.permission !== "granted" &&
           (await Notification.requestPermission()) !== "granted"
         ) {
-          note.textContent = "通知を許可すると、この端末で受け取れます。";
+          window.takaToast?.info("通知を許可すると、この端末で受け取れます。", { source: "push-device" });
           return;
         }
         if (subscription && !matchesKey(subscription)) {
@@ -186,10 +187,12 @@ async function setupPush(panel, title) {
           if (!(await checkSaved(subscription).catch(() => false))) throw error;
         }
         enabled = true;
-        note.textContent = "この端末でプッシュ通知をオンにしました。";
+        note.textContent = "";
+        window.takaToast?.success("この端末でプッシュ通知をオンにしました。", { source: "push-device" });
       } catch (error) {
+        let errMessage;
         if (stage !== "save") {
-          note.textContent = pushFailure[stage];
+          errMessage = pushFailure[stage];
         } else {
           const messages = {
             PUSH_DEVICE_LIMIT: "通知は5台までです。ほかの端末の通知をオフにしてください。",
@@ -201,35 +204,39 @@ async function setupPush(panel, title) {
             ? messages[error.code]
             : pushFailure.save;
           const receipt = error?.receipt;
-          note.textContent = typeof receipt === "string" &&
+          errMessage = typeof receipt === "string" &&
             /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(receipt)
             ? message + " 診断ID: " + receipt
             : message;
         }
+        window.takaToast?.error(errMessage, { source: "push-device" });
       } finally {
+        master.removeAttribute("aria-busy");
         render(stage === "remove");
         if (focused && document.activeElement === document.body && master.isConnected)
           master.focus({ preventScroll: true });
       }
     };
     test.onclick = async () => {
-      master.disabled = toggle.disabled = test.disabled = true;
-      note.textContent = "テスト通知を送信中…";
+      master.disabled = toggle.disabled = true;
+      window.takaLoading?.setButtonBusy?.(test, true, "テスト通知を送信中…");
       try {
         const result = await liveBoard.api("push/test", "POST", { endpoint: subscription.endpoint });
         if (!result.enabled) {
           enabled = false;
           await subscription?.unsubscribe?.().catch(() => {});
           subscription = null;
-          note.textContent = "登録が失効しました。もう一度通知をオンにしてください。";
+          window.takaToast?.error("登録が失効しました。もう一度通知をオンにしてください。", { source: "push-test" });
         } else {
-          note.textContent = "配信サービスが受け付けました。この端末の通知を確認してください。";
+          window.takaToast?.success("配信サービスが受け付けました。この端末の通知を確認してください。", { source: "push-test" });
         }
       } catch (error) {
-        note.textContent = error.message?.startsWith("1分")
+        const errMessage = error.message?.startsWith("1分")
           ? error.message
           : "通知を送れませんでした。接続を確認して再度お試しください。";
+        window.takaToast?.error(errMessage, { source: "push-test" });
       } finally {
+        window.takaLoading?.setButtonBusy?.(test, false, "テスト通知を送信中…");
         render();
       }
     };
