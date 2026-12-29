@@ -159,7 +159,9 @@ const preferences = (() => {
       );
       menu.style.setProperty("--menu-top", rect.bottom + 8 + "px");
       profile.focus({ preventScroll: true });
+      const arrive = window.takaSettings?.beforeMenu();
       menu.showModal();
+      arrive?.(menu);
       profile.setAttribute("aria-expanded", "true");
     };
     menu.onclose = () => profile.setAttribute("aria-expanded", "false");

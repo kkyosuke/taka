@@ -567,24 +567,31 @@ window.takaSettings = (() => {
     finishDetailSlide();
     finishSubviewSlide();
   }
-  function fly(start, entering, duration) {
+  function fly(start, entering, duration, menu) {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
+    // A body layer alone would pass behind the modal and its backdrop.
+    if (menu) bird.setAttribute("popover", "manual");
     const side = flight.prepareProfile();
     bird.append(window.takaCompanion.clone());
     if (side) bird.append(side);
     document.body.append(bird);
+    motion = { bird, side, menu };
+    if (menu) {
+      try { bird.showPopover(); }
+      catch { return finishFlight(); }
+    }
     const pose = rect => [rect.left + rect.width / 2, rect.top + rect.height / 2, rect.height, 0];
     const source = pose(start);
-    const target = pose(destination());
+    const button = menu?.querySelector(".identity .dialog-dismiss");
+    const target = pose(button ? button.getBoundingClientRect() : destination());
     // Choose the bend once. Clipping it against the moving position made the
     // beak reverse twice on a narrow phone. A centred trip still needs an arc.
     const span = Math.abs(target[0] - source[0]);
     const room = ([x, , size]) => (entering ? innerWidth - x : x) - size / 2 - 8;
     const bend = Math.max(0, Math.min(58, room(source), room(target), span > 60 ? span * .24 : 58));
     const sweep = entering ? bend : -bend;
-    motion = { bird, side };
     let begin = performance.now();
     const elapsed = t => Math.min(1, Math.max(0, t / duration));
     const smooth = p => p * p * (3 - 2 * p);
@@ -599,7 +606,11 @@ window.takaSettings = (() => {
     let groundStart = entering ? 0 : 1;
     function draw(now) {
       let t = Math.max(0, Math.min(duration, now - begin));
-      if (!entering) {
+      if (menu && !menu.open) return finishFlight();
+      if (button) {
+        const next = pose(button.getBoundingClientRect());
+        for (let i = 0; i < next.length; i++) target[i] = next[i];
+      } else if (!entering) {
         const next = pose(destination());
         if (next.some((v, i) => Math.abs(v - target[i]) > 12)) {
           // A late response can replace the loading bird with a card or a
@@ -633,6 +644,17 @@ window.takaSettings = (() => {
       else finishFlight();
     }
     draw(begin);
+  }
+  function beforeMenu() {
+    if (!phone.matches || reducedMotion.matches || document.hidden) return;
+    // showModal moves focus, which may clear the current Todo flight.
+    const start = flight.takeOver() || destination();
+    if (!start.height) return;
+    finishFlight();
+    return menu => {
+      document.body.dataset.settingsFlight = "menu";
+      fly(start, true, 650, menu);
+    };
   }
   // Only the companion returns. The underlying page never left.
   function returnFromMenu(start) {
@@ -690,6 +712,7 @@ window.takaSettings = (() => {
 
     const fromGreeting = greetingVisible();
     const takeover = entering && !leaving && flight.takeOver();
+    if (motion?.menu) finishFlight();
     const start = motion?.bird.getBoundingClientRect() || takeover || destination();
     finish();
     activeTarget = entering ? target : "";
@@ -1093,5 +1116,5 @@ window.takaSettings = (() => {
   });
   document.addEventListener("pointerdown", finish, { capture: true });
   document.addEventListener("keydown", finish, { capture: true });
-  return { before, navigate, heading, back, slideSubview, returnFromMenu };
+  return { before, navigate, heading, back, slideSubview, beforeMenu, returnFromMenu };
 })();
