@@ -250,8 +250,8 @@ test("設定内の全詳細画面が右スライド遷移・インタラクテ�
   );
   assert.match(
     landingJs,
-    /return \{ before, navigate, heading, back, slideSubview \};/,
-    "サブビュー用の共通 slideSubview ヘルパーを公開すること",
+    /return \{ before, navigate, heading, back, slideSubview, returnFromMenu \};/,
+    "サブビュー用の共通 slideSubview ヘルパーとメニューからの returnFromMenu を公開すること",
   );
 
   assert.match(
