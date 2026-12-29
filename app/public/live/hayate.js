@@ -1638,6 +1638,18 @@ function openHayate(orb = null, consultation = null, options = null) {
   function showResult(result, turn, sentContexts = []) {
     renderResult(answer, result, turn, sentContexts);
   }
+  // An answer without a tool result can only offer manual edits of tasks
+  // already in this conversation and still present on the active board.
+  function selectedTaskView(sentContexts) {
+    const tasks = liveBoard.overview()?.tasks ?? [];
+    const items = sentContexts.filter(c => c.kind === "task").flatMap(c => {
+      const task = tasks.find(t => t.id === c.taskId);
+      if (!task || (selectedProject?.id && task.projectId !== selectedProject.id)) return [];
+      return [{ ...task, agent: hayateContextFromTask(task).assigneeName,
+        canEditRequest: hayateAvailableActions(task).includes("edit") }];
+    });
+    if (items.length) return { tool:"search_tasks", label: "相談中", filter: {}, counts: [], items, total: items.length };
+  }
   function renderResult(answer, result, turn, sentContexts) {
     answer.replaceChildren();
     if (result.tool === "list_github_reviews") {
@@ -1718,7 +1730,12 @@ function openHayate(orb = null, consultation = null, options = null) {
       feedback.show("ask");
       return;
     }
-    if (result.tool === "ask_user") {
+    // A question choice only sends a reply. It cannot confirm a task update.
+    const asking = result.tool === "ask_user";
+    const message = asking ? result.question : result.answer;
+    const unsupported = (message && hayateRequestsConfirmation(message)) ||
+      (asking && result.options?.some(option => /^(?:変更を)?確定(?:する)?$/u.test(option)));
+    if (asking && !unsupported) {
       const prompt = document.createElement("p");
       setChatText(prompt, result.question);
       answer.append(prompt);
@@ -1746,23 +1763,24 @@ function openHayate(orb = null, consultation = null, options = null) {
       feedback.show("ask");
       return;
     }
-    const view = result.view;
-    if (result.answer) {
+    const view = result.view || (unsupported && selectedTaskView(sentContexts));
+    if (message) {
       const text = document.createElement("div");
       text.className = "hayate-text";
-      setChatText(text, result.answer);
+      if (unsupported) text.classList.add("hayate-no-proposal");
+      turn.answer = unsupported ? hayateNoProposal(view?.items.some(item => item.canEditRequest)) : message;
+      setChatText(text, turn.answer);
       answer.append(text);
-      turn.answer = result.answer;
     }
     if (!view) {
-      if (!result.answer) throw Error();
+      if (!message) throw Error();
       feedback.show("ask");
       return;
     }
     const heading = document.createElement("h3");
     heading.textContent = view.label + "　" + view.total + "件";
-    if (!result.answer && view.filter.by === "morning") answer.append("おはようございます！");
-    const compact = result.answer && view.tool === "search_tasks" && !view.filter.explain && !view.offset;
+    if (!message && view.filter.by === "morning") answer.append("おはようございます！");
+    const compact = message && view.tool === "search_tasks" && !view.filter.explain && !view.offset;
     if (!compact) answer.append(heading);
     const lines = compact ? [] : [heading.textContent];
     const labels = view.filter.by === "status" ? statusLabels : view.filter.by === "priority" ? priorityLabels : null;
@@ -1770,9 +1788,9 @@ function openHayate(orb = null, consultation = null, options = null) {
     const report = hayateReport(answer, view, labels, lines, preview);
     if (view.label === "昨夜の完了" || view.filter.by === "morning")
       answer.append("昨夜は前日18時〜今日6時（日本時間）");
-    if (!view.total && !result.answer) answer.append("該当するタスクはありません。");
+    if (!view.total && !message) answer.append("該当するタスクはありません。");
     if (view.moreGroups) answer.append("内訳は先頭50組を表示しています。");
-    if ((view.more || view.offset) && (view.items.length || !result.answer)) {
+    if ((view.more || view.offset) && (view.items.length || !message)) {
       const range = document.createElement("p");
       range.textContent = view.items.length
         ? `${view.offset+1}〜${view.offset+view.items.length}件目を表示` + (view.more ? "。「続き」で次の一覧を確認できます。" : "")
@@ -1781,27 +1799,6 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
     const list = document.createElement("div");
     list.innerHTML = hayateLinks(view.items.slice(0, preview));
-    if (view.items.length === 1 && view.total === 1) {
-      const item = view.items[0];
-      const dates = document.createElement("span");
-      dates.className = "hayate-result-dates";
-      dates.textContent = hayateTaskDates(item);
-      list.querySelector(".hayate-result").append(dates);
-      if (item.canEditRequest) {
-        const edit = document.createElement("button");
-        edit.type = "button";
-        edit.className = "hayate-edit-lookup";
-        edit.dataset.task = item.id;
-        edit.textContent = "日付・依頼を編集";
-        edit.setAttribute("aria-haspopup", "dialog");
-        edit.onclick = () => openHayateAction(dialog, item, { action: "edit", fromLookup: true }, edit,
-          decisionHandler(turn.notify), () => {
-            turn.answer = "#" + item.number + " の変更を保存しました";
-            turn.notify?.("画面での操作結果：" + turn.answer);
-          });
-        list.append(edit);
-      }
-    }
     if (view.items.length > preview) {
       const more = document.createElement("details");
       more.className = "hayate-search-more";
@@ -1809,6 +1806,27 @@ function openHayate(orb = null, consultation = null, options = null) {
         hayateLinks(view.items.slice(preview));
       list.append(more);
     }
+    list.querySelectorAll(".hayate-result").forEach((card, index) => {
+      const item = view.items[index];
+      const dates = document.createElement("span");
+      dates.className = "hayate-result-dates";
+      dates.textContent = hayateTaskDates(item);
+      card.append(dates);
+      if (item.canEditRequest) {
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "hayate-edit-lookup";
+        edit.dataset.task = item.id;
+        edit.textContent = (view.items.length > 1 ? "#" + item.number + " " : "") + "日付・依頼を編集";
+        edit.setAttribute("aria-haspopup", "dialog");
+        edit.onclick = () => openHayateAction(dialog, item, { action: "edit", fromLookup: true }, edit,
+          decisionHandler(turn.notify), () => {
+            turn.answer = "#" + item.number + " の変更を保存しました";
+            turn.notify?.("画面での操作結果：" + turn.answer);
+          });
+        card.closest(".hayate-pick-row").append(edit);
+      }
+    });
     answer.append(list);
     const next = document.createElement("div");
     next.className = "hayate-suggestions";
@@ -2186,14 +2204,21 @@ function openHayate(orb = null, consultation = null, options = null) {
         };
         const prompt = chat.start(turn.question, false, [], currentContexts);
         history.push(turn);
+        group.hasProposal = () => Boolean(answer.querySelector("button.hayate-task-row,.hayate-action-proposal:not([data-manual-edit])"));
         group.finish = (question, spoken) => {
           turn.question = hayateExcerpt(question, 10000);
           const text = prompt.querySelector(".hayate-prompt-text") || prompt;
           setChatText(text, turn.question);
           if (!spoken || parts.some(part => part.answer === spoken)) return;
+          const unsupported = !group.hasProposal() && hayateRequestsConfirmation(spoken);
+          if (unsupported) {
+            if (answer.querySelector(".hayate-no-proposal")) return;
+            spoken = hayateNoProposal(answer.querySelector(".hayate-edit-lookup,[data-manual-edit]"));
+          }
           transcript = spoken;
           const summary = document.createElement("div");
           summary.className = "hayate-text hayate-live-summary";
+          if (unsupported) summary.classList.add("hayate-no-proposal");
           setChatText(summary, spoken);
           answer.prepend(summary);
         };
@@ -2215,7 +2240,7 @@ function openHayate(orb = null, consultation = null, options = null) {
       lockProjectForSession();
       chat.start(spokenQ, false, [], []);
       const turn = { question: spokenQ, answer: "" };
-      showResult({ answer: spokenA }, turn);
+      showResult({ answer: spokenA }, turn, voiceContexts());
       history.push(turn);
     },
     onFallbackPtt() {

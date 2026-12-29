@@ -1008,7 +1008,8 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask .hayate-ctx-picker-search:focus-visible { outline:2px solid var(--accent,#2454b6); outline-offset:1px; }
 .hayate-ask .hayate-ctx-picker-list {
   flex:1 1 auto; min-height:72px; display:flex; flex-direction:column; gap:4px;
-  max-height:min(240px, 34dvh); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  /* Keep the search field in place as the result count changes. */
+  height:min(240px, 34dvh); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
 }
 .hayate-ask .hayate-ctx-picker-item {
   width:100%; min-height:44px; height:auto; min-width:0; padding:7px 9px; border-radius:12px;
@@ -1726,6 +1727,19 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask .hayate-pick-row:has(.hayate-pick) {
   display:grid; grid-template-columns:minmax(0,1fr); align-items:center;
 }
+.hayate-ask .hayate-pick-row .hayate-edit-lookup {
+  grid-area:2/1; justify-self:start; margin:0 0 6px; width:auto;
+}
+/* Keep the correction and both date controls together on a phone during a call. */
+.hayate-ask .hayate-answer:has(.hayate-no-proposal) .hayate-suggestions:not([hidden]),
+.hayate-answer:has(.hayate-no-proposal) .hayate-result small:last-of-type,
+.hayate-no-proposal ~ .hayate-live-result:has(.hayate-edit-lookup) > .hayate-text {
+  display:none;
+}
+.hayate-ask .hayate-answer:has(.hayate-no-proposal) a.hayate-result {
+  padding-block:5px; margin:4px 0; gap:2px;
+}
+.hayate-ask .hayate-no-proposal { margin-bottom:4px; }
 .hayate-ask button.hayate-pick, .hayate-ask button.hayate-bulk, .hayate-ask .hayate-suggestions button,
 .hayate-bulk-dialog .work-body > button {
   border:1px solid var(--edge,#cadbf7); border-radius:12px; min-height:44px; padding:6px 10px;

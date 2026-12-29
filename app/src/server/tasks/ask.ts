@@ -195,7 +195,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
           },
         };
       }
-      const tool = await execute(call, undefined, attachedTasks);
+      const tool = await execute(call, undefined, attachedTasks, interactiveChat && input.workspace === true);
       if (!tool || !call.name) return;
       outcome = call.name;
       trace.reason = undefined;

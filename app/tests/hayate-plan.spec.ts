@@ -7,6 +7,85 @@ import { capture, setup } from "./workflow";
 test.use({ reducedMotion: "reduce", hasTouch: true, locale: "ja-JP", timezoneId: "America/Los_Angeles" });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "wait" }); });
 
+test("未選択の番号照会で日程を確認し、その依頼だけを手動で編集できる", async ({ page }) => {
+  const { api, origin } = await setup(page, "hayate-number-lookup");
+  await api("", { title: "会場に連絡" }, 201);
+  const task = await (await page.request.post("/api/tasks/requests", {
+    headers: { origin }, data: { title: "受付に連絡", dueOn: "2030-01-02", requestId: crypto.randomUUID() },
+  })).json();
+  await stubHayate(page, () => call("get_task", { number: 2 }));
+  await page.goto("/app");
+  const chat = await openHayate(page, false);
+  const field = chat.locator(".ask-message textarea");
+  await field.fill("#2 の日付は？");
+  await field.press("Control+Enter");
+  const answer = chat.locator(".hayate-answer");
+  await expect(answer.locator(".hayate-result")).toContainText("開始 未設定 ・ 期限 2030/01/02");
+  await expect(chat.locator(".hayate-context-dock")).toBeHidden();
+  await capture(page, "number-lookup-390");
+  await answer.getByRole("button", { name:"日付・依頼を編集" }).click();
+  const editor = page.locator("#request-editor[open]");
+  await expect(editor.locator("[name=title]")).toHaveValue(task.title);
+  await editor.locator("[name=dueOn]").fill("2030-01-03");
+  await editor.getByRole("button", { name:"変更を確定" }).click();
+  await expect(answer.locator(".hayate-result-dates")).toContainText("2030/01/03");
+  expect((await api("/" + task.id)).dueOn).toBe("2030-01-03");
+});
+
+test("タスク案では入力途中の日付を未設定として送らず、修正後だけ作成する", async ({ page }) => {
+  const { api } = await setup(page, "hayate-incomplete-date");
+  await stubHayate(page, () => call("propose_task", { title:"会場に連絡", description:"開場時刻を伝える。" }));
+  await page.goto("/app");
+  const chat = await openHayate(page, false);
+  await proposeQuick(chat, "会場に連絡するタスクを作って");
+  const card = chat.getByRole("dialog", { name:"タスク案の確認" });
+  const create = card.getByRole("button", { name:"タスクを作成", exact:true });
+  const due = card.locator("[name=dueOn]");
+  await due.focus();
+  await page.keyboard.press("1");
+  await page.keyboard.press("2");
+  expect(await due.evaluate((el: HTMLInputElement) => el.validity.badInput)).toBe(true);
+  await expect(create).toBeDisabled();
+  await expect(card.getByRole("status")).toContainText("期限");
+  await capture(page, "partial-date-390");
+  await due.fill("2030-01-02");
+  await expect(create).toBeEnabled();
+  expect((await api("")).tasks).toHaveLength(0);
+  await create.click();
+  await expect(chat.locator("[data-outcome=created]")).toBeVisible();
+  expect((await api("")).tasks).toMatchObject([{ dueOn: "2030-01-02" }]);
+});
+
+test("変更案のない返答で確定を求められても元の依頼を選べる", async ({ page }) => {
+  const { api } = await setup(page, "hayate-no-proposal");
+  await stubHayate(page, question => question.includes("作って")
+    ? call("propose_task", { title:"受付に連絡", description:"開場時刻を伝える。" })
+    : question.includes("もう一度")
+    ? call("ask_user", { question:"画面で確定してください。", options:["確定", "キャンセル"] })
+    : { text: "明日に変更します。画面から確定をお願いします。" });
+  await page.goto("/app");
+  const chat = await openHayate(page, false);
+  await proposeQuick(chat, "受付に連絡するタスクを作って");
+  await chat.getByRole("button", { name:"タスクを作成", exact:true }).click();
+  await expect(chat.locator("[data-outcome=created]")).toBeVisible();
+  const field = chat.locator(".ask-message textarea");
+  await field.fill("期限を明日に変更して");
+  await field.press("Control+Enter");
+  const answer = chat.locator(".hayate-answer");
+  await expect(answer).toContainText("変更案はありません");
+  await expect(answer).not.toContainText("確定をお願い");
+  await answer.getByRole("button", { name:"日付・依頼を編集" }).click();
+  const editor = page.locator("#request-editor[open]");
+  await expect(editor.locator("[name=dueOn]")).toHaveValue("");
+  await editor.getByText("キャンセル").click();
+  await field.fill("もう一度お願い");
+  await field.press("Control+Enter");
+  await expect(answer.locator(".hayate-edit-lookup")).toBeVisible();
+  await expect(answer).not.toContainText("画面で確定");
+  await expect(answer.getByRole("button", { name:"確定", exact:true })).toHaveCount(0);
+  expect((await api("")).tasks).toMatchObject([{ title:"受付に連絡", dueOn:null }]);
+});
+
 for (const width of [320, 390, 1280]) {
   test(`ハヤテで日付を確認・修正して登録し、編集案は本人の確定後だけ反映する ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 600 : 844 });

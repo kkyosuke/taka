@@ -74,6 +74,18 @@ function hayateTaskDates(task) {
   return "開始 " + hayateStartLabel(start) + " ・ 期限 " + (task.dueOn?.replaceAll("-", "/") || "未設定");
 }
 
+// A spoken or written instruction alone is never an actionable proposal.
+function hayateRequestsConfirmation(text) {
+  return /(?:確定|確てい|かくてい)(?:ボタン)?(?:を|の)?(?:お願い|おねがい|して(?:くださ|下さい|いただ|もら|ね|ほしい|欲しい|[。！!])|しましょう|押し|タップ|クリック|選んで|進めて)/u
+    .test(text.replace(/[\s「」『』【】*、]/gu, ""));
+}
+
+function hayateNoProposal(canEdit) {
+  return canEdit
+    ? "変更案はありません。"
+    : "確定できる変更案はありません。対象と変更内容を指定してください。";
+}
+
 function hayateEditSuggestion(proposal, number) {
   if (proposal.action !== "edit") return;
   const changes = {};
@@ -87,8 +99,10 @@ function hayateEditSuggestion(proposal, number) {
       : key === "priority" ? priorityLabels[value] : value;
     lines.push(label + "　" + (value ? display : "解除"));
   }
-  if (lines.length || proposal.fromLookup)
-    return { number, heading: lines.length ? "編集案を確認" : "日付・依頼を編集", changes, lines };
+  // The task detail's regular editor keeps its own save behavior.
+  if (!lines.length && !proposal.fromLookup && proposal.tool !== "propose_action") return;
+  return { number, heading: lines.length ? "編集案を確認" : "日付・依頼を編集", changes, lines,
+    descriptionPrefixLength: proposal.descriptionPrefixLength };
 }
 
 function hayateProposal(host, answer, turn, proposal, sentContexts, onDecision) {
@@ -106,11 +120,14 @@ function hayateProposal(host, answer, turn, proposal, sentContexts, onDecision) 
   button.className = "hayate-action-proposal";
   button.setAttribute("aria-haspopup", "dialog");
   button.textContent = suggestion?.heading || "操作を確認（" + hayateActions[proposal.action] + "）";
-  turn.answer = "#" + target.number + " " + target.title + (suggestion ? " の編集案（未確定）" : " の操作案（未確定）");
+  const manual = suggestion && !suggestion.lines.length;
+  if (manual) button.dataset.manualEdit = "";
+  turn.answer = "#" + target.number + " " + target.title +
+    (manual ? "" : suggestion ? " の編集案（未確定）" : " の操作案（未確定）");
   const label = document.createElement("p");
   label.textContent = turn.answer;
   const detail = document.createElement("div");
-  if (suggestion) {
+  if (suggestion && !manual) {
     detail.className = "hayate-edit-summary";
     detail.textContent = suggestion.lines.join("\n");
     turn.answer += "\n" + detail.textContent;

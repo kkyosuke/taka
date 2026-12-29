@@ -209,7 +209,7 @@ test("添付タスクが2ターン目も維持され、作成したタスクも�
   await expect(dock).toContainText("#1 ダイニングテーブルの購入");
   await field.fill("この開始日を明日にして");
   await field.press("Control+Enter");
-  await expect(chat.locator(".hayate-action-proposal")).toContainText("操作を確認（依頼・期限を編集）");
+  await expect(chat.locator(".hayate-action-proposal")).toContainText("日付・依頼を編集");
   expect(sent).toHaveLength(2);
   expect(sent[1]).toMatchObject({ contexts: [{ kind: "task", taskId: dining.id }] });
 
@@ -233,7 +233,7 @@ test("添付タスクが2ターン目も維持され、作成したタスクも�
   // 4. 手動追加せずにそのまま「それを編集して」と依頼 -> 作成タスクが送信され propose_action が成功
   await field.fill("さっき作ったタスクを編集して");
   await field.press("Control+Enter");
-  await expect(chat.locator(".hayate-action-proposal")).toContainText("操作を確認（依頼・期限を編集）");
+  await expect(chat.locator(".hayate-action-proposal")).toContainText("日付・依頼を編集");
   expect(sent.at(-1)).toMatchObject({ contexts: [{ kind: "task", taskId: createdTask.id }] });
 
   // 編集確認を開いてタイトルが「牛乳を買う」であることを確認し、実際に保存して反映を検証
@@ -243,7 +243,7 @@ test("添付タスクが2ターン目も維持され、作成したタスクも�
   const titleInput = editDialog.locator("input[name=title]");
   await expect(titleInput).toHaveValue("牛乳を買う");
   await titleInput.fill("牛乳と卵を買う");
-  await editDialog.getByRole("button", { name: "変更を保存" }).click();
+  await editDialog.getByRole("button", { name: "変更を確定" }).click();
   await expect(editDialog).toHaveCount(0);
   await expect(dock).toContainText("牛乳と卵を買う");
   expect((await api("/" + createdTask.id)).title).toBe("牛乳と卵を買う");
@@ -534,7 +534,7 @@ for (const [width, dark] of [
             {
               id: "edit-1",
               name: "propose_action",
-              response: { displayed: true, requiresUserConfirmation: true },
+              response: { displayed: true, requiresUserConfirmation: false },
             },
           ],
         },

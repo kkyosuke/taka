@@ -15,7 +15,7 @@ import {
   resolveUserDisplayNames,
   type ProjectAccess,
 } from "./access.ts";
-import { isWaitingForStartTime, sanitizeWorkflowForHayate } from "./hayate-tools.ts";
+import { hayateDescription, isWaitingForStartTime, sanitizeWorkflowForHayate } from "./hayate-tools.ts";
 import type { Actor } from "./identity.ts";
 import {
   formatInstructionRead,
@@ -102,6 +102,7 @@ export type ResolvedHayateContext =
       blockedByCount?: number;
       blockedByNumbers?: number[];
       description?: string;
+      descriptionTruncated?: boolean;
       messages: { kind: string; text?: string; at: Date }[];
     };
 
@@ -474,7 +475,7 @@ export async function resolveHayateInput(
         ...(parentNumber !== undefined ? { parentNumber } : {}),
         ...(childNumbers.length ? { childNumbers } : {}),
         ...(blockedByCount ? { blockedByCount, ...(blockedByNumbers.length ? { blockedByNumbers } : {}) } : {}),
-        ...(match.description ? { description: match.description.slice(0, 1600) } : {}),
+        ...hayateDescription(match.description),
         messages: [...rows].reverse().map(({ kind, body, at }) => ({
           kind,
           ...(body ? { text: body.slice(0, 500) } : {}),

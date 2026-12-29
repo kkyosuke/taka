@@ -225,6 +225,55 @@ test("ハヤテは複数の参照から指定された1件だけの編集案を�
   assert.deepEqual(duplicate, { data: { error: "select_tasks_first" } });
 });
 
+test("番号だけの照会も会話画面に日程と編集可否を返し、選択や保存の権限は与えない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const task = await add("会場への連絡");
+  const lookup = provider([{ functionCall: { name: "get_task", args: { number: 1 } } }, { text: "開始も期限も未設定です。" }]);
+  const answer = await askBoard(db, actor, { ...input, workspace: true, boardId: actor.boardId }, lookup.env);
+  assert.ok("view" in answer && answer.view);
+  const [row] = answer.view.items;
+  assert.equal(row.id, task.id);
+  assert.equal(row.canEditRequest, true);
+  assert.equal(row.dueOn, null);
+  assert.equal(row.startAt, null);
+  assert.ok(!lookup.queries[1].includes(task.id));
+  assert.ok(!JSON.parse(lookup.queries[0]).tools[0].functionDeclarations.some((d: {name: string}) => d.name === "propose_action"));
+  const run = boardTools(db, actor, new Date());
+  const manual = await run({ name: "propose_action", args: { action: "edit" } }, { taskIds: [task.id] });
+  assert.deepEqual(manual?.data, { displayed: true, requiresUserConfirmation: false, numbers: [1] });
+});
+
+test("長い作業内容はAIに渡した範囲だけを編集対象にし、残りはブラウザで元の版から復元する", async t => {
+  const { db, actor } = await fixture(t);
+  let number = 0;
+  for (const [description, visible] of [["あ".repeat(1600), 1600], ["あ".repeat(1599) + "📅末尾", 1599],
+    ["あ".repeat(1600) + "末尾", 1600]] as const) {
+    const task = await saveRequest(db, actor, { title: "連絡", description, requestId: crypto.randomUUID() });
+    const truncated = description.length > visible;
+    const run = boardTools(db, actor, new Date());
+    const detail = await run({ name: "get_task", args: { number: ++number } });
+    assert.ok(detail?.data && "task" in detail.data && detail.data.task);
+    assert.equal(detail.data.task.description, description.slice(0, visible));
+    assert.equal(Boolean(detail.data.task.descriptionTruncated), truncated);
+    const edit = { name: "propose_action", args: { action: "edit", description: "追記" + description.slice(0, visible) } };
+    const chat = provider([{ functionCall: edit }]);
+    const reply = await askBoard(db, actor, { ...input, workspace: true, boardId: actor.boardId,
+      contexts: [{ kind: "task", taskId: task.id }] }, chat.env);
+    const attached = JSON.parse(JSON.parse(chat.queries[0]).contents[0].parts[0].text).attachedContexts[0];
+    assert.equal(attached.description, description.slice(0, visible));
+    assert.equal(Boolean(attached.descriptionTruncated), truncated);
+    const live = await run(edit, { taskIds: [task.id] });
+    for (const card of [live?.card, reply]) {
+      assert.ok(card && "tool" in card && card.tool === "propose_action");
+      assert.equal("descriptionPrefixLength" in card ? card.descriptionPrefixLength : undefined, truncated ? visible : undefined);
+      assert.doesNotMatch(JSON.stringify(card), /末尾/);
+    }
+    assert.equal(await run({ ...edit, args: { ...edit.args, descriptionPrefixLength: 0 } }, { taskIds: [task.id] }), undefined);
+    const dateOnly = await run({ name: "propose_action", args: { action: "edit", dueOn: null } }, { taskIds: [task.id] });
+    assert.ok(dateOnly?.card && !("descriptionPrefixLength" in dateOnly.card));
+  }
+});
+
 test("長い会話は古い発話だけ要約し、参照順と最近の発話を残して次回は再利用", async t=>{
   const {db,actor}=await fixture(t);
   const history=Array.from({length:40},(_,i)=>({question:"発話"+i,answer:"例".repeat(710)}));
