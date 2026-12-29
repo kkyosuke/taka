@@ -318,6 +318,7 @@ const taskFilterBar = createTaskFilterBar(
 );
 const boardFeed = createBoardFeed();
 let showHistory = false;
+let expandedStartBoard = null;
 function assignmentCard(row, html) {
   if (!liveBoard || row.raw.status !== "pending") return html;
   return `<div class="assignment-wrap">${html}<div class="assignment-footer">${liveBoard.assignmentButton(row)}</div></div>`;
@@ -532,6 +533,20 @@ function renderBoard({ historyOnly = false } = {}) {
       </div>
     </article>`;
   };
+  const boardId = liveBoard?.boardId();
+  const expanded = Boolean(boardId && expandedStartBoard === boardId);
+  if (!expanded) expandedStartBoard = null;
+  const restoreStartFocus = document.activeElement?.matches("[data-start-wait]");
+  function stageFeed(stage, feed, items, card) {
+    if (stage !== 0 || !boardId) return boardFeed.render(feed, items, card, empty);
+    const { regular, waiting } = splitStartWait(items);
+    if (!waiting.length) return boardFeed.render(feed, items, card, empty);
+    return boardFeed.render(feed, regular, card, "") +
+      `<button type="button" data-start-wait aria-expanded="${expanded}">
+        開始時刻待ち <b>${waiting.length}件</b>
+      </button>` +
+      (expanded ? boardFeed.render(feed + "-timed", waiting, card, "") : "");
+  }
   function renderGroups(container, stages, markup) {
     // Re-register every feed, but keep formatted messages above the toggle
     // in place. Replacing them flashes raw text and shifts the tapped button.
@@ -567,7 +582,7 @@ function renderBoard({ historyOnly = false } = {}) {
       const feed = "mobile-" + stage + (history ? "-" + showHistory : "");
       return `<section class="mobile-task-group" data-board-stage="${stage}" aria-labelledby="${id}">
         <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
-        ${boardFeed.render(feed, items, mobileCard, empty)}
+        ${stageFeed(stage, feed, items, mobileCard)}
       </section>`;
     });
     boardFeed.activate(prepareBoardMessages);
@@ -584,12 +599,20 @@ function renderBoard({ historyOnly = false } = {}) {
       const title = i === 3 && k === -1 && liveBoard
         ? historyHeading(items.length)
         : heading(i, items.length);
-      return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard, empty)}</div></div>`;
+      return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${stageFeed(i, `lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard)}</div></div>`;
     });
     boardFeed.activate(prepareBoardMessages);
     if (liveBoard) void prepareBoardMessages(board);
   }
 
+  const startToggle = activeSurface.querySelector("[data-start-wait]");
+  if (startToggle && !historyOnly) {
+    startToggle.onclick = () => {
+      expandedStartBoard = expanded ? null : boardId;
+      renderBoard();
+    };
+    if (restoreStartFocus) startToggle.focus({ preventScroll: true });
+  }
   for (const button of activeSurface.querySelectorAll("[data-board-history]")) {
     button.addEventListener("click", () => {
       const container = button.closest("#list, #board");

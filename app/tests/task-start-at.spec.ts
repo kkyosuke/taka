@@ -145,6 +145,7 @@ test.describe("単発タスクの開始日時（startAt）E2E", () => {
     // Task board card shows start label and 開始時刻待ち without duplicate recurring .due badge
     await page.getByRole("button", { name: "タスク一覧に戻る" }).click();
     const card = page.locator("#board .card").filter({ hasText: "朝のリリース告知" });
+    await page.getByRole("button", { name: /^開始時刻待ち/ }).click();
     await expect(card).toBeVisible();
     await expect(card.locator(".plan-label.start-at")).toContainText("開始 2030/5/15 09:30");
     await expect(card).toContainText("開始時刻待ち");
