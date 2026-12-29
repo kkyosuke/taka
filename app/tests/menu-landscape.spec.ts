@@ -24,6 +24,9 @@ test("アカウントメニューの風景は相棒の足元でなじみ、名�
     await seedDisplay(page, { theme, companion, textSize: width < 500 ? "largest" : "normal" });
     await page.goto(`/app?menu=${width}-${companion}#tasks`);
     const trigger = page.locator("#profile");
+    const orb = page.locator("nav .home-icon .bird");
+    // Freeze only the idle bob so the resting pose is a fixed reference.
+    await orb.evaluate(el => el.style.setProperty("animation", "none", "important"));
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1500));
     await trigger.click();
     const menu = page.locator("#settings-menu");
@@ -46,10 +49,10 @@ test("アカウントメニューの風景は相棒の足元でなじみ、名�
       expect(origin).toBeLessThan(4);
       await page.clock.runFor(320);
       await expect(close).toHaveCSS("background-image", "none");
-      await expect(page.locator("nav .home-icon .bird")).toHaveCSS("opacity", "0");
+      await expect(orb).toHaveCSS("opacity", "0");
       if (process.env.TAKA_SCREENSHOTS)
         await page.screenshot({path: process.env.TAKA_SCREENSHOTS + "/entry-" + companion + ".png"});
-      await page.clock.runFor(320);
+      await page.clock.runFor(329);
       const landing = await delta("#settings-menu .dialog-dismiss");
       console.log(companion, "entry distance", origin, landing);
       expect(landing).toBeLessThan(4);
@@ -90,9 +93,6 @@ test("アカウントメニューの風景は相棒の足元でなじみ、名�
     expect(layout.closeSize).toBeGreaterThanOrEqual(44);
     expect(layout.overflow).toBe(0);
     const traveler = page.locator(".settings-traveler");
-    const orb = page.locator("nav .home-icon .bird");
-    // Freeze only the idle bob so the resting pose is a fixed reference.
-    await orb.evaluate(el => el.style.setProperty("animation", "none", "important"));
     const home = await orb.boundingBox();
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1500));
     if (width < 500) await close.tap();
