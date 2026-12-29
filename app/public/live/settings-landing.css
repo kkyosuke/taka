@@ -119,6 +119,16 @@
   width:87.5px;
   pointer-events:none;
 }
+.settings-traveler[popover] {
+  margin:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  overflow:visible;
+}
+body[data-settings-flight=menu] #settings-menu .identity .dialog-dismiss {
+  background-image:none;
+}
 .settings-traveler > img {
   position:absolute;
   top:0;
@@ -420,9 +430,9 @@
     & #account-controls .profile-icon-clear:hover { background:rgba(255,179,169,.16); color:#ffb3a9; }
   }
   /* Hidden for painting, still measurable for a moving return target. */
-  body[data-settings-flight] :is([data-settings-companion-anchor],.home-icon .bird,.todo-perched-bird,.todo-flight-stage,
+  body:is([data-settings-flight],:has(#settings-menu[open])) :is([data-settings-companion-anchor],.home-icon .bird,.todo-perched-bird,.todo-flight-stage,
       #todo-greeting-replay,#cards .paused img),
-  body[data-settings-flight] #page-todo[data-todo-loading]::before { opacity:0 !important; }
+  body:is([data-settings-flight],:has(#settings-menu[open])) #page-todo[data-todo-loading]::before { opacity:0 !important; }
   body:has(.from-orb[open]) :is([data-settings-companion-anchor],.settings-traveler) { visibility:hidden; }
 }
 @media (max-height:540px) and (max-width:800px) {

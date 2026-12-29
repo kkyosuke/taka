@@ -115,6 +115,7 @@ function createSettingsLandingHarness(options: { phone?: boolean; reducedMotion?
         dataset: {} as Record<string, string>,
         style: { transform: "", setProperty() {} },
         removed: false,
+        showPopover() {},
         setAttribute() {},
         append() {},
         remove() { this.removed = true; },
@@ -151,6 +152,7 @@ function createSettingsLandingHarness(options: { phone?: boolean; reducedMotion?
 
   runInNewContext(settingsLandingJs, sandbox);
   const api = windowObj.takaSettings as {
+    beforeMenu: () => ((menu: unknown) => void) | undefined;
     returnFromMenu: (start: { left: number; top: number; width: number; height: number }) => void;
     before: (target: string, previous: string) => (() => void) | undefined;
   };
@@ -256,5 +258,28 @@ test("メニューの相棒はスマホでのみ元の位置に戻り、入力�
     h.dispatchDoc("pointerdown");
     assert.ok(h.appendedNodes[0].removed);
     assert.equal(h.bodyDataset.settingsFlight, undefined);
+  }
+});
+
+test("メニューを開く時はオーブから出発し、キー操作で入場だけを終了する", () => {
+  for (const [phone, reducedMotion] of [[true, false], [false, false], [true, true]]) {
+    const h = createSettingsLandingHarness({ phone, reducedMotion });
+    const arrive = h.api.beforeMenu();
+    assert.equal(h.appendedNodes.length, 0);
+    if (!phone || reducedMotion) {
+      assert.equal(arrive, undefined);
+      continue;
+    }
+    assert.ok(arrive);
+    arrive({ open: true, querySelector: () => ({
+      getBoundingClientRect: () => ({ left: 300, top: 80, width: 56, height: 50 }),
+    }) });
+    assert.equal(h.bodyDataset.settingsFlight, "menu");
+    assert.equal(h.appendedNodes.length, 1);
+    assert.match(h.appendedNodes[0].style.transform, /translate3d\(195px,787px,0\)/);
+    h.dispatchDoc("keydown");
+    assert.ok(h.appendedNodes[0].removed);
+    assert.equal(h.bodyDataset.settingsFlight, undefined);
+    assert.equal(h.animations.length, 0);
   }
 });
