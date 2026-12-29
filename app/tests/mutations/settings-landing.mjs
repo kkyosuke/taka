@@ -4,6 +4,7 @@ export default {
     "settingsLandingJs": "public/live/settings-landing.js",
   },
   cases: [
+    ["settingsLandingJs", "fly(start, false, greetingVisible() ? 1200 : 650);", ""],
     ["settingsLandingJs", "        ? [{ translate: \"0 95dvh\" }, { translate: \"0 0\" }]", "        ? [{ translate: \"0 95dvh\" }, { translate: \"0 95dvh\", offset: .1 }, { translate: \"0 0\" }]"],
     ["settingsLandingJs", "      entering\n        ? [{ translate: \"0 95dvh\" }, { translate: \"0 0\" }]\n        : [{ translate: \"0 0\" }, { translate: \"0 95dvh\", offset: .9 }, { translate: \"0 95dvh\" }],", "      [{ translate: \"0 0\" }, { translate: \"0 95dvh\", offset: .9 }, { translate: \"0 95dvh\" }],"],
     ["settingsLandingJs", "    delete document.body.dataset.settingsScene;", ""],

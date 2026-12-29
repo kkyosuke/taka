@@ -151,30 +151,19 @@ body:has(#settings-menu[open], #integration-picker[open], #edit-setting[open]) {
 #profile-email {
   font-size: 12px;
 }
-body[data-authenticated] .identity > div {
-  margin-right: 44px;
-}
 #settings-menu { scroll-padding-top: 86px; }
 #profile-email { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-body[data-authenticated] .identity::before,
-body[data-authenticated] .identity::after {
+body[data-authenticated] .identity::before {
   content: "";
   position: absolute;
   z-index: -1;
   pointer-events: none;
-}
-body[data-authenticated] .identity::before {
-  inset: auto 52px 0 auto;
-  width: 64px;
+  /* 12px header padding + half of the 56px button. */
+  inset: auto 0 0 auto;
+  width: 80px;
   height: 46px;
   background: var(--landscape-preview-still) center bottom / cover;
-  mask-image: linear-gradient(to right, transparent, black 63%);
-}
-body[data-authenticated] .identity::after {
-  inset: auto 57px 8px auto;
-  width: 44px;
-  height: 50px;
-  background: var(--companion-front) center / contain no-repeat;
+  mask-image: radial-gradient(ellipse 50% 96% at 50% 100%, black 24%, transparent 100%);
 }
 .identity .initials {
   height: 44px;
@@ -1131,6 +1120,13 @@ body:has(#page-settings:not([hidden])) {
   background:transparent;
   color:inherit;
   font:400 26px/1 system-ui, sans-serif;
+}
+#settings-menu .identity .dialog-dismiss {
+  align-self:flex-end;
+  width:56px;
+  height:50px;
+  background:var(--companion-front, url("/brand/mascot.svg")) center / contain no-repeat;
+  cursor:pointer;
 }
 #task-filter-sheet .dismiss-row {
   display:flex;

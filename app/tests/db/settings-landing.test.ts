@@ -151,6 +151,7 @@ function createSettingsLandingHarness(options: { phone?: boolean; reducedMotion?
 
   runInNewContext(settingsLandingJs, sandbox);
   const api = windowObj.takaSettings as {
+    returnFromMenu: (start: { left: number; top: number; width: number; height: number }) => void;
     before: (target: string, previous: string) => (() => void) | undefined;
   };
 
@@ -236,5 +237,24 @@ test("動きを減らす設定またはデスクトップ幅では入場スラ�
     after?.();
     assert.equal(h.animations.length, 0);
     assert.equal(h.bodyDataset.settingsScene, undefined);
+  }
+});
+
+test("メニューの相棒はスマホでのみ元の位置に戻り、入力時に飛行を片付ける", () => {
+  for (const [phone, reducedMotion] of [[true, false], [false, false], [true, true]]) {
+    const h = createSettingsLandingHarness({ phone, reducedMotion });
+    h.api.returnFromMenu({ left: 300, top: 80, width: 44, height: 50 });
+    assert.equal(h.animations.length, 0);
+    if (!phone || reducedMotion) {
+      assert.equal(h.appendedNodes.length, 0);
+      assert.equal(h.bodyDataset.settingsFlight, undefined);
+      continue;
+    }
+    assert.equal(h.bodyDataset.settingsFlight, "out");
+    assert.equal(h.appendedNodes.length, 1);
+    assert.match(h.appendedNodes[0].style.transform, /translate3d\(322px,105px,0\)/);
+    h.dispatchDoc("pointerdown");
+    assert.ok(h.appendedNodes[0].removed);
+    assert.equal(h.bodyDataset.settingsFlight, undefined);
   }
 });

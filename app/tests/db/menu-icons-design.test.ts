@@ -66,3 +66,14 @@ test("各種メニューに共通アイコンタイル（.menu-icon-tile）と�
     /& #account-controls :is\(\.account-group:not\(\.profile-editor\) > summary, \.account-support, \.account-exit\) > svg:first-child\s*\{/,
   );
 });
+
+test("プロフィールの風景だけを左右・上端で透明にし、相棒の絵をマスクしない", () => {
+  const css = readFileSync("../docs/mockups/settings.css", "utf8");
+  const landscape = css.match(/\.identity::before\s*\{([^}]+)\}/)?.[1] ?? "";
+  const companion = css.match(/\.identity \.dialog-dismiss\s*\{([^}]*--companion-front[^}]*)\}/)?.[1] ?? "";
+  assert.match(landscape, /var\(--landscape-preview-still\)/);
+  const mask = landscape.match(/radial-gradient\(ellipse (\d+)% (\d+)% at 50% 100%, black \d+%, transparent 100%\)/);
+  assert.ok(mask && Number(mask[1]) <= 50 && Number(mask[2]) <= 100);
+  assert.match(companion, /var\(--companion-front,/);
+  assert.doesNotMatch(companion, /mask/);
+});
