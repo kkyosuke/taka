@@ -18,6 +18,14 @@ test("Todoの承認通知がオーブを避け、選択中の相棒が上を右�
     await page.goto("/app?approval=" + companion + "#todo");
     const card = page.locator("#cards .deck[data-binary-swipe=review] article.card");
     await expect(card).toBeVisible();
+    const toast = page.locator(".taka-toast");
+    const notify = (duration?: number) => page.evaluate(ms => {
+      const { takaToast } = window as unknown as { takaToast: { info: (text: string, opts: { duration?: number }) => void } };
+      takaToast.info("表示を更新しました", { duration: ms });
+    }, duration);
+    const hide = () => page.evaluate(() => (window as unknown as { takaToast: { hide: () => void } }).takaToast.hide());
+    const first = companion !== "hayate";
+    if (first) await notify(10000);
     const touch = { pointerId: 11, pointerType: "touch", isPrimary: true, clientY: 210 };
     await card.dispatchEvent("pointerdown", { ...touch, clientX: 85 });
     await card.dispatchEvent("pointermove", { ...touch, clientX: 185 });
@@ -44,6 +52,19 @@ test("Todoの承認通知がオーブを避け、選択中の相棒が上を右�
     await expect(bar.getByRole("status")).toHaveAttribute("aria-live", "polite");
     expect(await bar.evaluate(el => el.style.getPropertyValue("--undo-duration"))).toBe("3000ms");
     const header = (await page.locator("body > header").boundingBox())!;
+    const checkStack = async (name: string) => {
+      await expect(toast).toBeVisible();
+      await toast.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => {}));
+      const message = (await toast.boundingBox())!;
+      const flight = (await bird.boundingBox())!;
+      const distance = flight.y - message.y - message.height;
+      console.log(name, "toast to companion", distance, "toast to Undo", (await bar.boundingBox())!.y - message.y - message.height);
+      expect(distance).toBeGreaterThanOrEqual(8);
+      expect(message.y).toBeGreaterThan(header.y + header.height);
+      await expect(undo).toBeFocused();
+      await expect(toast).toHaveAttribute("role", "status");
+      await capture(page, name, "allow");
+    };
     let last = -1;
     for (const progress of reduce ? [0] : [0, 0.5, 1]) {
       await bird.evaluate((el, p) => {
@@ -60,6 +81,18 @@ test("Todoの承認通知がオーブを避け、選択中の相棒が上を右�
       expect(pos.y).toBeGreaterThan(header.y + header.height);
       expect(pos.y + pos.height).toBeLessThanOrEqual(box.y);
       last = pos.x;
+      if (reduce || progress === 0.5) {
+        if (!first) await notify(10000);
+        await checkStack("stack-" + companion);
+        await hide();
+        await expect(toast).toHaveCount(0);
+        expect(await bar.boundingBox()).toEqual(box);
+        await notify();
+        await checkStack("again-" + companion);
+        await expect(toast).toHaveCount(0);
+        await expect(undo).toBeFocused();
+        expect(await bar.boundingBox()).toEqual(box);
+      }
       if (reduce || progress === 0.5 || companion === "hayate")
         await capture(page, "approval-" + companion + "-" + progress, "allow");
     }
@@ -70,7 +103,15 @@ test("Todoの承認通知がオーブを避け、選択中の相棒が上を右�
       await capture(page, "approval-resize", "allow");
     }
     if (width === 320) await expect(undo).toBeInViewport({ ratio: 1 });
+    await notify(10000);
+    await checkStack("end-" + companion);
     await undo.click();
+    await expect(toast).not.toHaveAttribute("data-above-undo", "true");
+    await expect(toast).toBeVisible();
+    const restored = (await toast.boundingBox())!;
+    const inset = page.viewportSize()!.height - restored.y - restored.height;
+    expect(inset).toBe(page.viewportSize()!.width > 800 ? 24 : 119);
+    await hide();
     await expect(bar).toHaveCount(0);
     expect((await api("/" + id)).events.at(-1).kind).toBe("question");
   }

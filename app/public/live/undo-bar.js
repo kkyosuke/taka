@@ -138,6 +138,7 @@
     }
     activeBar?.remove();
     activeBar = null;
+    window.takaToast?.syncUndo?.();
   }
 
   function showSnackbar(options) {
@@ -272,6 +273,7 @@
           /* Fallback to fixed positioning if showPopover is blocked. */
         }
       }
+      window.takaToast?.syncUndo?.();
       if (targetHost !== document.body && typeof targetHost.addEventListener === "function") {
         targetHost.addEventListener(
           "close",

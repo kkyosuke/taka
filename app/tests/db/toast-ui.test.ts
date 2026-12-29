@@ -158,6 +158,7 @@ function createFakeElement(tag: string, withPopover = true): FakeElement {
 }
 
 interface ToastApi {
+  syncUndo: () => void;
   DEFAULT_DURATION: number;
   ERROR_DURATION: number;
   clampDuration: (raw: unknown, tone: string) => number;
@@ -340,6 +341,33 @@ test("toast-ui.js の clampDuration と createToastController が寿命・置換
   scheduled[2].fn();
   assert.deepEqual(reasons, ["first:replaced", "second:timeout"]);
   assert.equal(ctrl.current(), null);
+});
+
+test("通常通知の表示後に承認Undoが出入りしても同じ通知を保ち、折返しと相棒分を避ける", () => {
+  const { api, body, doc } = loadToastRuntime();
+  api.info("更新しました");
+  const el = body.children[0];
+  const bar = Object.assign(createFakeElement("aside"), {
+    offsetHeight: 60,
+    querySelector: (selector: string) => selector === ".undo-snackbar__flight" ? { offsetHeight: 64 } : null,
+  });
+  bar.dataset.approval = "";
+  doc.querySelector = sel => sel === ".undo-snackbar" ? bar : null;
+  api.syncUndo();
+  assert.equal(el.dataset.aboveUndo, "true");
+  assert.equal(el.style.props.get("--taka-undo-gap"), "156px");
+  bar.offsetHeight = 80;
+  api.syncUndo();
+  assert.equal(el.style.props.get("--taka-undo-gap"), "176px");
+  delete bar.dataset.approval;
+  api.syncUndo();
+  assert.equal(el.dataset.aboveUndo, "true");
+  assert.equal(el.style.props.has("--taka-undo-gap"), false);
+  doc.querySelector = () => null;
+  api.syncUndo();
+  assert.equal(el.dataset.aboveUndo, undefined);
+  assert.equal(body.children[0], el);
+  assert.equal(el.showPopoverCalls, 1);
 });
 
 test("window.takaToast の DOM 生成は XSS 安全・安全なリンク検証・role 切替・source 指定非表示・popover トップレイヤー対応を守る", () => {
