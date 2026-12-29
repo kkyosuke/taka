@@ -648,11 +648,6 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask form .hayate-context-button[aria-expanded=true] {
   background:var(--header-shortcut-tint,#edf4ff); color:var(--accent,#1b4ec7);
 }
-.hayate-ask form .hayate-context-button:has(.hayate-context-count) svg { width:18px; height:18px; translate:0 -6px; }
-.hayate-context-count {
-  position:absolute; inset:auto 0 4px; font-size:11px; line-height:1.2; font-weight:700;
-  font-variant-numeric:tabular-nums; color:var(--accent,#1b4ec7);
-}
 .hayate-ask form .ask-project { grid-column:3; }
 .hayate-attach-button svg { width:25px; height:25px; }
 .hayate-attach-button:has(.hayate-attach-count:not([hidden])) svg { width:20px; height:20px; translate:0 -7px; }

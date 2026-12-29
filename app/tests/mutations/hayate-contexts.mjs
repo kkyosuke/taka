@@ -1,10 +1,13 @@
 export default {
   files: {
+    "contextUI": "public/live/hayate-contexts.js",
     "diagnostic": "src/server/tasks/ask.ts",
     "hayateContexts": "src/server/tasks/hayate-contexts.ts",
     "hayateCss": "public/live/hayate.css",
   },
   cases: [
+    ["contextUI", "triggerBtn.dataset.count =", "triggerBtn.append(String(count)); triggerBtn.dataset.count ="],
+    ["contextUI", "コンテキストを追加（現在${count}件）", "コンテキストを追加"],
     ["diagnostic", "(input.images !== undefined || input.contexts !== undefined) && input.boardId !== actor.boardId", "input.images !== undefined && input.boardId !== actor.boardId"],
     ["diagnostic", "value(input.question, 10000, input.images !== undefined || input.contexts !== undefined)", "value(input.question, 10000, input.images !== undefined)"],
     ["diagnostic", "includeAttached && attachedContexts.length", "attachedContexts.length"],

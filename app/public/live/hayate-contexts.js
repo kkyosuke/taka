@@ -976,18 +976,6 @@ function hayateContextDraft({
     const images = getImages?.() || [];
     const totalCount = count + images.length;
     triggerBtn.dataset.count = count ? String(count) : "";
-    let badge = triggerBtn.querySelector(".hayate-context-count");
-    if (count > 0) {
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "hayate-context-count";
-        badge.setAttribute("aria-hidden", "true");
-        triggerBtn.append(badge);
-      }
-      badge.textContent = String(count);
-    } else {
-      badge?.remove();
-    }
     triggerBtn.setAttribute(
       "aria-label",
       count ? `コンテキストを追加（現在${count}件）` : "コンテキストを追加",
