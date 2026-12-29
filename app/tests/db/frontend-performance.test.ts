@@ -509,3 +509,26 @@ test("assets.mjs・app/route.ts・launch-images.mjs のバンドル構成と画�
   assert.match(hayateSource, /liveBoard\?\.isReady\(\) && typeof renderTodo === "function"/);
 });
 
+
+test("遅延したチャット初期化は着地中のカードを置換せず、通常の再描画は維持する", () => {
+  const source = readFileSync("public/live/hayate.js", "utf8");
+  const init = source.slice(source.indexOf('if (typeof document !== "undefined") {\n  const existingAsk'),
+    source.indexOf("\nfunction hayateReaction("));
+  for (const masked of [true, false]) {
+    let renders = 0;
+    runInNewContext(init, {
+      window: { takaCompanion: { current: { name: "アカネ" } } },
+      liveBoard: { isReady: () => true },
+      renderTodo: () => renders++,
+      document: {
+        querySelector(selector: string) {
+          if (selector === "#ask-hayate") return { setAttribute() {} };
+          if (selector === "nav .home-icon") return { dataset: {}, insertAdjacentHTML() {} };
+          if (selector === ".todo-perched-bird.pwa-startup-target" && masked) return {};
+          return null;
+        },
+      },
+    });
+    assert.equal(renders, masked ? 0 : 1);
+  }
+});
