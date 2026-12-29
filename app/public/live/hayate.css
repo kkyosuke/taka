@@ -1835,7 +1835,8 @@ nav .home-icon.asking .ask-ring { display:block; }
   gap:7px; padding:12px; min-width:0; grid-template-columns:minmax(0,1fr);
 }
 .hayate-ask[data-conversation] .hayate-live-visual { min-height:32px; padding:0; }
-.hayate-ask[data-conversation] .hayate-live-captions { min-height:52px; max-height:92px; }
+.hayate-ask[data-conversation] .hayate-live-captions { min-height:0; max-height:92px; }
+.hayate-ask[data-conversation] .hayate-live-captions:not(:has(.hayate-live-caption:not([hidden]))) { display:none; }
 .hayate-ask[data-conversation] .hayate-live-caption { max-height:4.1em; overflow:auto; padding:6px 10px; }
 .hayate-live-stage [data-live-draft]:not([hidden]) {
   display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px; border-radius:14px;

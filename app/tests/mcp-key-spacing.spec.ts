@@ -27,11 +27,15 @@ test("MCP のコピー結果と失効を分ける（320 / 390 / 1280px）", asyn
     await page.setViewportSize({ width, height: 844 });
     if (width !== 320) await page.goto("/app?key-space=" + width + mcpHash);
     await page.getByText("API キーを発行").click();
+    const copy = page.getByRole("button", { name: "API キーをコピー" });
     const issue = page.locator("[data-action=issue]");
     const revoke = page.getByRole("button", { name: "API キーを失効" });
+    await expect(copy).toBeVisible();
+    await expect(issue).toBeVisible();
+    await expect(revoke).toBeVisible();
     const beforeIssueTop = (await issue.boundingBox())!.y;
     const beforeRevokeTop = (await revoke.boundingBox())!.y;
-    await page.getByRole("button", { name: "API キーをコピー" }).click();
+    await copy.click();
     await expect(page.locator(".taka-toast")).toContainText("キーをコピーしました。");
     expect((await issue.boundingBox())!.y).toBeCloseTo(beforeIssueTop, 0);
     expect((await revoke.boundingBox())!.y).toBeCloseTo(beforeRevokeTop, 0);
