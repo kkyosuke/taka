@@ -207,6 +207,20 @@
 
     bar.append(text, undoBtn, closeBtn, progress);
 
+    if (options.approval) {
+      bar.dataset.approval = "";
+      const profile = window.takaCompanion?.current?.profile;
+      if (profile) {
+        const bird = document.createElement("img");
+        bird.className = "undo-snackbar__flight";
+        bird.alt = "";
+        bird.setAttribute("aria-hidden", "true");
+        bird.onerror = () => bird.remove();
+        bird.src = profile;
+        bar.append(bird);
+      }
+    }
+
     const setPaused = (paused) => {
       bar.toggleAttribute("data-paused", paused);
       if (paused) handle.pause();

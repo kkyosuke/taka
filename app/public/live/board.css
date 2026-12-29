@@ -5120,6 +5120,37 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   inset: auto auto 24px 50%;
   margin: 0;
 }
+/* Approval is pending until the existing undo window closes. */
+.undo-snackbar[data-approval] {
+  overflow: visible;
+}
+.undo-snackbar[data-approval] .undo-snackbar__text {
+  text-wrap: balance;
+}
+.undo-snackbar[data-approval] .undo-snackbar__progress {
+  inset-inline: 12px;
+}
+body:has(.undo-snackbar__flight) #page-todo :is(.todo-flight-stage, .todo-swipe-wait img, .todo-perched-bird) {
+  visibility: hidden;
+}
+.undo-snackbar__flight {
+  position: absolute;
+  pointer-events: none;
+  bottom: calc(100% + 2px);
+  width: 64px;
+  height: 64px;
+  left: calc(50% - 32px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .undo-snackbar__flight {
+    animation: approval-flight var(--undo-duration) ease-in-out both;
+  }
+}
+@keyframes approval-flight {
+  from { transform: translateX(-150%); }
+  50% { transform: translateY(-6px); }
+  to { transform: translateX(150%); }
+}
 .undo-snackbar__text {
   flex: 1;
   min-width: 0;
@@ -5187,6 +5218,10 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   .undo-snackbar,
   .undo-snackbar[popover] {
     bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  /* Keep the existing Todo clearance even when the card has left the deck. */
+  .undo-snackbar[data-approval] {
+    bottom: calc(var(--todo-nav-clearance, 116px + env(safe-area-inset-bottom)) + 8px);
   }
   .undo-snackbar__action,
   .undo-snackbar__close {

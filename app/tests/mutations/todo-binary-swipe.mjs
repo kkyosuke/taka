@@ -5,6 +5,7 @@ export default {
     "todoBinarySwipe": "public/live/todo-binary-swipe.js",
   },
   cases: [
+    ["todoBinarySwipe", 'kind: "decision", value: "approve", approval: true', 'kind: "decision", value: "approve", approval: false'],
     ["todoBinarySwipe", "if (ownerTodo || paused) return null;", "if (false) return null;"],
     ["todoBinarySwipe", "if (questionType === \"choice\" && Array.isArray(replyOptions) && replyOptions.length === 2) {", "if (questionType === \"choice\" && Array.isArray(replyOptions) && replyOptions.length >= 2) {"],
     ["todoBinarySwipe", "if (absX <= absY * 1.25) return { state: \"cancel\", side: null, progress: 0 };", "if (false) return { state: \"cancel\", side: null, progress: 0 };"],
