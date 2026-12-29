@@ -33,5 +33,6 @@ export default {
     ["launchImagesScript", "compressionLevel: 9, adaptiveFiltering: true", "compressionLevel: 0, adaptiveFiltering: false"],
     ["mockupApp", "typeof hayateReaction === \"function\"", "true"],
     ["chat", "if (typeof liveBoard !== \"undefined\" && liveBoard?.isReady() && typeof renderTodo === \"function\")", "if (false)"],
+    ["chat", 'if (!document.querySelector(".todo-perched-bird.pwa-startup-target")) renderTodo();', "renderTodo();"],
   ],
 };
