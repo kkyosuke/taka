@@ -262,9 +262,7 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
       : "担当AIが再び報告できるようにします。";
     submit.textContent = action === "pause" ? "一時停止する" : "再開する";
   }
-  const error = document.createElement("p");
-  error.setAttribute("role", "alert");
-  form.append(error, submit);
+  form.append(submit);
   body.replaceChildren(title, context, form);
   mountBoardChoices(form);
   form.onsubmit = async event => {
@@ -277,7 +275,7 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
       payload.questionId = task.latestEventId;
       payload.message = message.value.trim();
       if (!decision && !payload.message) {
-        error.textContent = "返信を入力してください。";
+        window.takaToast?.error("返信を入力してください。", { source: "hayate-action" });
         return;
       }
     } else {
@@ -286,18 +284,24 @@ async function openHayateAction(host, { id, number }, proposal, trigger, onDecis
         payload.targetId = form.querySelector("select").value;
         payload.note = message.value.trim();
         if (!payload.targetId || !payload.note) {
-          error.textContent = "次の担当と引き継ぎメモを入力してください。";
+          window.takaToast?.error("次の担当と引き継ぎメモを入力してください。", {
+            source: "hayate-action",
+          });
           return;
         }
       }
     }
     form.inert = true;
     window.takaLoading.setButtonBusy(submit, true);
-    error.textContent = "";
     try {
       await liveBoard.api(encodeURIComponent(id) + (action === "reply" ? "/replies" : "/work"), "POST", payload);
     } catch (cause) {
-      error.textContent = cause.status === 409 ? "更新がありました。閉じて最新の状態を確認してください。" : "保存できませんでした。内容を確認して再試行してください。";
+      window.takaToast?.error(
+        cause.status === 409
+          ? "更新がありました。閉じて最新の状態を確認してください。"
+          : "保存できませんでした。内容を確認して再試行してください。",
+        { source: "hayate-action" },
+      );
       form.inert = false;
       window.takaLoading.setButtonBusy(submit, false);
       if (cause.status === 409) submit.disabled = true;

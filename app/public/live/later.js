@@ -17,7 +17,10 @@ async function setLater(task, until, button, dialog, options) {
     }
   } catch (error) {
     button.disabled = false;
-    window.alert(error.message);
+    window.takaToast?.error(
+      error?.message || "操作を完了できませんでした。",
+      { source: "todo-later" },
+    );
   }
 }
 
@@ -51,8 +54,9 @@ function showLater(open, hasProposals = false) {
     const next = document.createElement(featured ? "section" : "details");
     next.id = "todo-later";
     next.toggleAttribute("data-featured", featured);
-    if (panel) panel.replaceWith(next);
-    else $("#cards").before(next);
+    if (panel) panel.remove();
+    if (featured) $("#cards").before(next);
+    else ($("#deck-status") || $("#cards")).after(next);
     panel = next;
   }
   panel.hidden = false;

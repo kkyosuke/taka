@@ -23,6 +23,11 @@
 - ローディング表示とレイアウト安定性の基準は [loading-ui.md](docs/loading-ui.md) を正本とする。構造が決まっているデータ取得には共通スケルトン（`loading-ui.css` の `.taka-sk` と GPU 合成シマー）、操作中・再取得・AI 思考にはインラインローディング（幅固定の `.taka-busy-btn` 等）、PWA 起動・スマホ Todo 初回・作成配達のみ相棒演出を使う。
 - 読み込み完了後に既存の見出し・タブ・カードの上へ要素を差し込まず、固定シェルの座標を維持して CLS ゼロを守る。`app/tests/db/loading-ui.test.ts` で共通定義と禁止パターンを検査し、E2E では `PerformanceObserver("layout-shift")` で CLS < 0.001 と固定 UI 座標の一致を確認する。
 
+### トースト通知（更新・コピー・エラー）
+
+- 保存・更新・コピー・解除・送信失敗などの一時的な操作フィードバックをインラインの `<p role="status">` / `<p role="alert">` やボタン文言の書き換え、画面独自のトースト部品（`#sent` / `#toast` / `.shake-toast` 等）で表示しない。ボード・管理画面では共通の `window.takaToast`（`app/public/live/toast-ui.js` / `toast-ui.css`）、React 画面では `app/src/ui/toast-ui.tsx`（`showSuccessToast` / `showInfoToast` / `showErrorToast` / `hideToast`）を唯一の正本（SSOT）として使う。
+- 共通トーストは画面下部に固定表示し（認証済みモバイル `/app` は下部 5 タブと中央の Todo オーブの上 `112px + safe-area`、PC・単独画面は `24px`、`popover="manual"` で `<dialog>` モーダルより前面に描画、左端の色帯なし）、レイアウトを 1px も動かさない。`app/tests/db/toast-ui.test.ts` で共通部品以外の一時トーストや禁止したインライン状態欄の再導入を検査する。
+
 ### 共通定義と依存関係の方針
 
 - **定義の正本（SSOT）**　値や条件を追加する前に、DB・API・MCP・画面・テストで同じ概念を検索する。タスクの列挙値と優先順位は [task-values.ts](mcp/src/task-values.ts)、MCP の共通入力は [fields.ts](mcp/src/fields.ts)、質問と返信候補の組み合わせは [reply-options.ts](mcp/src/reply-options.ts) から参照する。公開仕様の期待値はテスト側で独立に検証する。

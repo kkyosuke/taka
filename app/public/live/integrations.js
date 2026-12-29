@@ -74,8 +74,6 @@ function mountIntegrations(host, pending) {
   const pickerHeader = dialog.querySelector(".s-top");
   const close = pickerHeader.querySelector("button");
   const empty = dialog.querySelector("#integration-empty");
-  const pickerFeedback = add(dialog, "p", "", "integration-feedback");
-  pickerFeedback.setAttribute("role", "status");
   const pickerCard = add(dialog, "div", "", "integration-details");
 
   const row = action(listView, "", () => openDetail(), "integration-row");
@@ -90,8 +88,6 @@ function mountIntegrations(host, pending) {
   backButton.title = "外部連携一覧に戻る";
   backButton.insertAdjacentHTML("afterbegin", backIcon + "<span>サービス一覧</span>");
   const detailHead = add(detailView, "div", "", "integration-detail-head");
-  const detailFeedback = add(detailView, "p", "", "integration-feedback");
-  detailFeedback.setAttribute("role", "status");
   const detailCard = add(detailView, "div", "", "integration-details");
 
   host._integrationsCleanup?.();
@@ -125,7 +121,6 @@ function mountIntegrations(host, pending) {
     const name = add(pickerHeader, "div", "", "integration-title");
     add(name, "h2", "サービスを追加").id = "integration-title";
     pickerHeader.append(close);
-    pickerFeedback.textContent = "";
     pickerCard.replaceChildren();
     if (!noServices) {
       const select = action(pickerCard, "", () => change("PUT", select), "integration-row");
@@ -143,15 +138,15 @@ function mountIntegrations(host, pending) {
     dialog.scrollTop = 0;
   }
 
-  function render(data, message) {
+  function render(data) {
     github = data;
     if (view.parentNode !== host) host.replaceChildren(view);
     count.textContent = data.added ? "1" : "0";
     row.hidden = !data.added;
     badge.dataset.status = data.status;
     badge.textContent = labels[data.status];
-    notice.hidden = !message && data.added;
-    notice.textContent = message || (data.added ? "" : "追加したサービスはありません。");
+    notice.hidden = Boolean(data.added);
+    notice.textContent = data.added ? "" : "追加したサービスはありません。";
   }
 
   function closeDetail({ focusTarget = "row", immediate = false } = {}) {
@@ -187,7 +182,15 @@ function mountIntegrations(host, pending) {
       if (!active()) return;
       const callback = after === "initial" && (result === "connected" || Object.hasOwn(messages, result));
       const outcome = callback && Object.hasOwn(messages, result) ? messages[result] : "";
-      render(data, message || (!data.added && outcome));
+      render(data);
+      if (message) {
+        window.takaToast?.success(message, { source: "integrations" });
+      } else if (outcome) {
+        if (result === "cancelled") window.takaToast?.info(outcome, { source: "integrations" });
+        else window.takaToast?.error(outcome, { source: "integrations" });
+      } else if (callback && result === "connected") {
+        window.takaToast?.success("GitHubと連携しました。", { source: "integrations" });
+      }
       if (!data.added) {
         if (dialog.open) dialog.close();
         if (detailOpen) {
@@ -196,12 +199,12 @@ function mountIntegrations(host, pending) {
           create.focus();
         }
       } else if (callback) {
-        openDetail(outcome, { immediate: true });
+        openDetail({ immediate: true });
       } else if (after === "added") {
         if (dialog.open) dialog.close();
-        openDetail(outcome, { immediate: false });
+        openDetail({ immediate: false });
       } else if (detailOpen && after !== "initial") {
-        openDetail(outcome, { immediate: true });
+        openDetail({ immediate: true });
       }
     } catch {
       if (!active()) return;
@@ -219,8 +222,6 @@ function mountIntegrations(host, pending) {
     if (busy) return;
     busy = true;
     button.disabled = true;
-    pickerFeedback.textContent = "";
-    detailFeedback.textContent = "";
     const unlist = method === "DELETE" && !github.login;
     try {
       const res = await fetch(endpoint + (unlist ? "?unlinked=1" : ""), { method, cache: "no-store" });
@@ -240,16 +241,14 @@ function mountIntegrations(host, pending) {
       const afterKind = method === "PUT" ? "added" : "change";
       await load(afterKind, method === "DELETE" ? (unlist ? "一覧から削除しました。" : "連携を解除しました。") : "");
     } catch {
-      const target = dialog.open ? pickerFeedback : detailOpen ? detailFeedback : notice;
-      target.hidden = false;
-      target.textContent = "変更できませんでした。もう一度お試しください。";
+      window.takaToast?.error("変更できませんでした。もう一度お試しください。", { source: "integrations" });
     } finally {
       busy = false;
       button.disabled = false;
     }
   }
 
-  function renderDetailBody(message = "") {
+  function renderDetailBody() {
     const { status, login, accounts, installUrl, more } = github;
     detailHead.replaceChildren();
     detailHead.append(mark());
@@ -257,7 +256,6 @@ function mountIntegrations(host, pending) {
     add(name, "h2", "GitHub");
     if (login) add(name, "small", "@" + login);
     detailHead.append(badge.cloneNode(true));
-    detailFeedback.textContent = message;
     detailCard.replaceChildren();
 
     if (status === "connected") {
@@ -313,10 +311,10 @@ function mountIntegrations(host, pending) {
     const remove = action(confirm, "解除する", () => change("DELETE", remove), "integration-remove");
   }
 
-  function openDetail(message = "", { immediate = false } = {}) {
+  function openDetail({ immediate = false } = {}) {
     const alreadyOpen = detailOpen && !detailView.hidden;
     detailOpen = true;
-    renderDetailBody(message);
+    renderDetailBody();
     const focusBack = () => {
       if (active() && detailOpen) backButton.focus({ preventScroll: true });
     };

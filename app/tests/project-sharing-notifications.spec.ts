@@ -304,7 +304,7 @@ test("共有プロジェクト別の通知・Todo設定とハヤテ相談導線�
     // Toggle showInTodo OFF using keyboard (Space)
     await showSwitch.focus();
     await editorPage.keyboard.press("Space");
-    await expect(editorPage.locator("#project-pref-status")).toContainText(
+    await expect(editorPage.locator(".taka-toast")).toContainText(
       "「製品リリース計画」のTodo に表示をオフにしました。",
     );
     await expect(showSwitch).not.toBeChecked();
@@ -340,7 +340,7 @@ test("共有プロジェクト別の通知・Todo設定とハヤテ相談導線�
     });
     await expect(detailShowSwitch).not.toBeChecked();
     await detailShowSwitch.click();
-    await expect(notifyPanel.locator("#project-pref-status")).toContainText(
+    await expect(editorPage.locator(".taka-toast")).toContainText(
       "「製品リリース計画」のTodo に表示をオンにしました。",
     );
     await editorPage.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
@@ -399,7 +399,7 @@ test("共有プロジェクト別の通知・Todo設定とハヤテ相談導線�
 
     // Viewer toggles emailEnabled OFF via touch/click and persists across reload
     await viewerEmailSwitch.click();
-    await expect(viewerPage.locator("#project-pref-status")).toContainText(
+    await expect(viewerPage.locator(".taka-toast")).toContainText(
       "「製品リリース計画」のメール通知をオフにしました。",
     );
     await viewerPrefSection.scrollIntoViewIfNeeded();

@@ -80,7 +80,7 @@ for (const width of [390, 1280]) {
       const permission = page.getByRole("switch", { name: /指示の更新を許可/ });
       await expect(permission).not.toBeChecked();
       await permission.check();
-      await expect(page.locator("#instructions-permission-status")).toHaveText("許可しました。");
+      await expect(page.locator(".taka-toast")).toContainText("許可しました。");
       await permission.scrollIntoViewIfNeeded();
       await capture(page, "instructions-permission-" + width);
 
@@ -256,7 +256,7 @@ for (const width of [390, 1280]) {
       expect((await call("list_instruction_history",{project_id:project.id,hook:"on_complete"})).structuredContent)
         .toMatchObject({history:[{version:8,instructions:"結果を共有"}]});
       await permission.uncheck();
-      await expect(page.locator("#instructions-permission-status")).toHaveText("許可を取り消しました。");
+      await expect(page.locator(".taka-toast")).toContainText("許可を取り消しました。");
       expect((await call("update_instructions", { version: 8, instructions: "変更不可" })).isError).toBe(true);
       expect((await call("update_instructions_batch",{...batch,version:8})).isError).toBe(true);
     } finally {

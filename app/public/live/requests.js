@@ -141,7 +141,7 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     ${!task && !parentId ? `<div class="template-bar" role="region" aria-label="テンプレートレシピ">
       <button type="button" class="template-bar-open" data-open-templates aria-haspopup="dialog">${icon("M5 4h14v16H5zM9 8h6M9 12h6M9 16h4")}<span>レシピから入力</span></button>
       <button type="button" class="template-bar-save" data-save-template-draft aria-haspopup="dialog"><span>この内容をレシピ保存</span></button>
-    </div><p class="template-bar-status" role="status" aria-live="polite"></p>` : ""}
+    </div>` : ""}
     <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${!task ? '<section class="dup-suggest-box" aria-label="似ているタスクの候補" aria-live="polite" hidden></section>' : ""}
@@ -178,7 +178,6 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>${task?.assignedToOwner ? "完了するまで編集できます。" : "着手または完了するまで編集できます。"}</p>
     </div>
-    <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
     </footer>
@@ -186,7 +185,6 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
   if (!createHost) document.body.append(editor);
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
-  const error = form.querySelector('[role="alert"]');
   const attempts = draft?.attempts ?? new Map();
   if (suggestion) {
     editor.querySelector("#request-heading").textContent = "#" + suggestion.number + " " + suggestion.heading;
@@ -306,29 +304,21 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
   function syncWorkflowLiveValidation() {
     syncWorkflowCount();
     if (!workflowDetails || workflowDetails.hidden) {
-      if (error.textContent.startsWith("子タスク")) {
-        error.textContent = "";
-        error.hidden = true;
-      }
+      window.takaToast?.hide("request-workflow");
       return;
     }
     const stageRows = workflowStageRows();
     if (!stageRows.length) {
-      if (error.textContent.startsWith("子タスク")) {
-        error.textContent = "";
-        error.hidden = true;
-      }
+      window.takaToast?.hide("request-workflow");
       return;
     }
     const check = typeof collectWorkflowStages === "function"
       ? collectWorkflowStages(stageRows)
       : collectAndValidateStepStarts(workflowLaneEls());
     if (check.error) {
-      error.textContent = check.error;
-      error.hidden = false;
-    } else if (error.textContent.startsWith("子タスク")) {
-      error.textContent = "";
-      error.hidden = true;
+      window.takaToast?.error(check.error, { source: "request-workflow" });
+    } else {
+      window.takaToast?.hide("request-workflow");
     }
   }
   function syncWorkflowAvailability() {
@@ -352,10 +342,7 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
         clock.disabled = disabled || !hasDay;
       }
     }
-    if (disabled && error.textContent.startsWith("子タスク")) {
-      error.textContent = "";
-      error.hidden = true;
-    }
+    if (disabled) window.takaToast?.hide("request-workflow");
   }
   let planStepsApi = null;
   if (workflowDetails && typeof setupPlanSteps === "function") {
@@ -663,6 +650,8 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
       window.removeEventListener("popstate", leave);
       clearDuplicateSuggest();
       drawing?.dispose?.();
+      window.takaToast?.hide("request-start");
+      window.takaToast?.hide("request-workflow");
       editor.remove();
     };
   }
@@ -677,11 +666,9 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
   function syncStartLiveValidation() {
     const check = validateRequestStartInputs(form.elements);
     if (check.error) {
-      error.textContent = check.error;
-      error.hidden = false;
-    } else if (error.textContent.startsWith("開始")) {
-      error.textContent = "";
-      error.hidden = true;
+      window.takaToast?.error(check.error, { source: "request-start" });
+    } else {
+      window.takaToast?.hide("request-start");
     }
   }
   for (const el of [form.elements.startDate, form.elements.startTime, form.elements.dueOn]) {
@@ -712,15 +699,16 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     }
     // A prefilled suggestion and the preserved tail together can exceed maxlength.
     if (description.value.length > description.maxLength) {
-      error.textContent = "作業内容を" + description.maxLength.toLocaleString("ja-JP") + "文字以内にしてください。";
-      error.hidden = false;
+      window.takaToast?.error(
+        "作業内容を" + description.maxLength.toLocaleString("ja-JP") + "文字以内にしてください。",
+        { source: "request-submit" },
+      );
       description.focus();
       return;
     }
     const startCheck = validateRequestStartInputs(form.elements);
     if (startCheck.error) {
-      error.textContent = startCheck.error;
-      error.hidden = false;
+      window.takaToast?.error(startCheck.error, { source: "request-start" });
       startCheck.focusEl?.focus();
       return;
     }
@@ -741,8 +729,7 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
       const collected = collectWorkflowStages(stageRows);
       if (collected.error) {
         if (workflowDetails) workflowDetails.open = true;
-        error.textContent = collected.error;
-        error.hidden = false;
+        window.takaToast?.error(collected.error, { source: "request-workflow" });
         collected.focusEl?.focus();
         return;
       }
@@ -752,7 +739,6 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     }
     if (draft) rememberDraft();
     form.inert = true;
-    error.hidden = true;
     const tagIds = selectedTagIds(tagPicker);
     const payload = {
       title: title.value,
@@ -780,9 +766,9 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
         delete payload.startAt;
       if (!Object.keys(payload).length) {
         form.inert = false;
-        error.textContent = "変更する内容を入力してください。";
-        error.hidden = false;
-        error.scrollIntoView({ block: "nearest" });
+        window.takaToast?.error("変更する内容を入力してください。", {
+          source: "request-submit",
+        });
         return;
       }
       window.takaLoading.setButtonBusy(form.querySelector("button[type=submit]"), true);
@@ -838,7 +824,12 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
       clearDuplicateSuggest();
       if (attachment) {
         try { await attachment(saved.id); }
-        catch { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
+        catch {
+          window.takaToast?.error(
+            "依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。",
+            { source: "request-attachment", duration: 6000 },
+          );
+        }
       }
       if (draft) {
         delete draft.detailed;
@@ -870,18 +861,17 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     } catch (cause) {
       form.inert = false;
       if (suggestion) window.takaLoading.setButtonBusy(form.querySelector("button[type=submit]"), false);
-      error.textContent =
+      window.takaToast?.error(
         cause instanceof TypeError
           ? task ? "通信に失敗しました。接続を確認してもう一度お試しください。"
             : "通信に失敗しました。同じ内容で再送できます。内容を変更すると別の依頼になります。"
-          : cause.message;
-      error.hidden = false;
-      if (suggestion) error.scrollIntoView({ block: "nearest" });
+          : cause.message,
+        { source: "request-submit" },
+      );
     }
   };
   const templateOpenBtn = form.querySelector("[data-open-templates]");
   const templateSaveBtn = form.querySelector("[data-save-template-draft]");
-  const templateStatus = form.querySelector(".template-bar-status");
   if (templateOpenBtn) {
     templateOpenBtn.onclick = () => {
       openTemplatePicker({
@@ -918,7 +908,9 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
             syncWorkflowAvailability();
             syncWorkflowLiveValidation();
           }
-          if (templateStatus) templateStatus.textContent = `レシピ「${tpl.name}」を反映しました。`;
+          window.takaToast?.success(`レシピ「${tpl.name}」を反映しました。`, {
+            source: "task-templates",
+          });
           if (draft) rememberDraft();
           scheduleDuplicateSuggest();
           title.focus({ preventScroll: true });
@@ -964,7 +956,9 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
         workflow: validWf,
       }, {
         onSaved: (savedName) => {
-          if (templateStatus) templateStatus.textContent = `レシピ「${savedName}」を保存しました。`;
+          window.takaToast?.success(`レシピ「${savedName}」を保存しました。`, {
+            source: "task-templates",
+          });
         },
       });
     };
@@ -1110,13 +1104,16 @@ function openTemplatePicker({ onApply }) {
             assignedAgentId: item.assignedAgentId,
             workflow: item.workflow,
           }, {
-            onSaved: (_name, updatedList) => {
+            onSaved: (savedName, updatedList) => {
               if (Array.isArray(updatedList)) {
                 allItems = updatedList;
                 render();
               } else {
                 void fetchTemplates();
               }
+              window.takaToast?.success(`レシピ「${savedName}」を更新しました。`, {
+                source: "task-templates",
+              });
             },
           });
         };
@@ -1131,12 +1128,13 @@ function openTemplatePicker({ onApply }) {
             const res = await liveBoard.api("templates/" + encodeURIComponent(item.id), "DELETE");
             allItems = res.templates ?? [];
             render();
+            window.takaToast?.success(`レシピ「${item.name}」を削除しました。`, {
+              source: "task-templates",
+            });
           } catch (err) {
-            const alertEl = body.querySelector(".template-picker-alert");
-            if (alertEl) {
-              alertEl.textContent = err.message;
-              alertEl.hidden = false;
-            }
+            window.takaToast?.error(err.message || "レシピを削除できませんでした。", {
+              source: "task-templates",
+            });
             delBtn.disabled = false;
           }
         };
@@ -1157,7 +1155,6 @@ function openTemplatePicker({ onApply }) {
         <span class="template-picker-count">0件</span>
       </div>
     </div>
-    <p class="template-picker-alert" role="alert" hidden></p>
     <div class="template-list-host"></div>`;
     const searchInput = body.querySelector(".template-search");
     searchInput.oninput = () => {
@@ -1224,7 +1221,6 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
       <input type="checkbox" name="includeTags" checked>
       <span>設定中のタグ（${tagCount}件）を含める</span>
     </label>` : ""}
-    <p role="alert" hidden></p>
     <div class="template-save-actions">
       <button type="button" class="detail-utility-quiet" data-cancel-save>キャンセル</button>
       <button type="submit" class="s-primary">${editing ? "変更を保存" : "レシピを保存"}</button>
@@ -1234,7 +1230,6 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
   form.elements.name.value = seed.name || "";
   form.elements.title.value = seed.title || "";
   form.elements.description.value = seed.description || "";
-  const alertEl = form.querySelector('[role="alert"]');
   const submitBtn = form.querySelector('[type="submit"]');
   form.querySelector("[data-cancel-save]").onclick = () => box.close();
   form.onsubmit = async (event) => {
@@ -1243,8 +1238,9 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
     const name = form.elements.name.value.trim();
     const titleVal = form.elements.title.value.trim();
     if (!name || !titleVal) {
-      alertEl.textContent = "レシピ名とタイトルを入力してください。";
-      alertEl.hidden = false;
+      window.takaToast?.error("レシピ名とタイトルを入力してください。", {
+        source: "task-templates",
+      });
       return;
     }
     const includeWorkflow = !stepCount || Boolean(form.elements.includeWorkflow?.checked);
@@ -1263,7 +1259,6 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
       workflow: includeWorkflow && stepCount ? seed.workflow : null,
     };
     form.inert = true;
-    alertEl.hidden = true;
     window.takaLoading?.setButtonBusy(submitBtn, true);
     try {
       const res = editing
@@ -1272,8 +1267,9 @@ function openSaveTemplateDialog(seed, { onSaved } = {}) {
       box.close();
       onSaved?.(name, res.templates);
     } catch (err) {
-      alertEl.textContent = err.message;
-      alertEl.hidden = false;
+      window.takaToast?.error(err.message || "レシピを保存できませんでした。", {
+        source: "task-templates",
+      });
       form.inert = false;
       window.takaLoading?.setButtonBusy(submitBtn, false);
     }

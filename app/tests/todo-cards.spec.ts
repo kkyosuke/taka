@@ -70,7 +70,7 @@ test("Todoの2列表示でカードの高さと返信位置を揃え、送信エ
   await expect(send).toHaveText("");
   await expect(send.locator("svg")).toBeVisible();
   await send.click();
-  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
   await capture(page, "todo-failure");
   await expect(card.getByRole("textbox")).toHaveValue(draft);
   await checkRow();

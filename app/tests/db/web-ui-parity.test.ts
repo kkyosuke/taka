@@ -930,8 +930,8 @@ test("detail.js / model.js / plan-editor.js / board.ts: 関連リンク省略・
   );
   assert.match(planEditorSrc, /window\.takaScheduleValidation\?\.validateStepStarts/);
   assert.match(planEditorSrc, /window\.takaScheduleValidation\?\.MAX_STEP_DAY_OFFSET \?\? 30/);
-  assert.match(planEditorSrc, /if \(isHuman && alert\?\.textContent\.startsWith\("子タスク"\)\) alert\.textContent = "";/);
-  assert.match(planEditorSrc, /form\.querySelector\("p\[role=alert\]"\)\.textContent = error\.message;/);
+  assert.match(planEditorSrc, /if \(isHuman\) window\.takaToast\?\.hide\("plan-editor-steps"\);/);
+  assert.match(planEditorSrc, /window\.takaToast\?\.error\(error\.message \|\| "定期予定を保存できませんでした。"/);
   assert.match(planEditorSrc, /row\.toggleAttribute\("data-deleted-step-agent", isDeleted\);/);
   assert.match(planEditorSrc, /const leadingEdge = clampedDy < 0 \? tops\[from\] \+ clampedDy : tops\[from\] \+ height \+ clampedDy;/);
 });

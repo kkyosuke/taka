@@ -102,7 +102,7 @@ test("スマホはプッシュとメールを独立して開閉し、オフで�
   const device = deviceSwitch(page);
   const mail = page.getByRole("switch", { name: "メール通知", exact: true });
   const send = page.getByRole("button", { name: "テスト送信" });
-  const status = page.locator("#notice-status");
+  const status = page.locator(".taka-toast");
   const read = async () => (await page.request.get("/api/tasks/notifications/channels")).json();
   await expect(device).toBeEnabled();
   await expectMobileGroups(page, false, true);
@@ -158,7 +158,7 @@ test("6種類のプッシュとメールを別々に保存し、再読込・端�
   await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-channels");
   const panel = page.locator("#channel-preferences");
-  const status = page.locator("#notice-status");
+  const status = page.locator(".taka-toast");
   const toggle = (name: string) => panel.getByRole("switch", { name, exact: true });
   const push = toggle("タスクの完了のプッシュ通知");
   const email = toggle("タスクの完了のメール通知");
@@ -407,7 +407,7 @@ test("Chrome Beta・Devで非対応とされた購読を、設定を開き直し
     status: 400, json: { code: "PUSH_ENDPOINT_UNSUPPORTED" },
   }));
   await enable.click();
-  await expect(section.getByRole("status")).toContainText("このブラウザの通知サービスには対応していません");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("このブラウザの通知サービスには対応していません");
   await expectMobileGroups(page, false, true);
   await page.unroute(path);
   await page.reload();
@@ -431,7 +431,7 @@ test("端末で通知を拒否した場合もメール通知を操作できる",
   await expect(page.getByText(/端末またはブラウザの設定/)).toBeVisible();
   await expectUnavailable(page);
   await page.getByRole("switch", { name: "返信待ちのメール通知", exact: true }).click();
-  await expect(page.locator("#notice-status")).toContainText("オフにしました");
+  await expect(page.locator(".taka-toast")).toContainText("オフにしました");
   await capture(page, "push-denied");
 });
 
@@ -460,7 +460,7 @@ test("プッシュ非対応のブラウザでもメールの開閉は使える",
   await expect(page.locator(".device-push")).toContainText("プッシュ通知に対応したブラウザ");
   await expectUnavailable(page);
   await page.getByRole("switch", { name: "メール通知", exact: true }).click();
-  await expect(page.locator("#notice-status")).toContainText("オフにしました");
+  await expect(page.locator(".taka-toast")).toContainText("オフにしました");
   await expect(page.locator("#email-topics")).toBeHidden();
 });
 
@@ -495,7 +495,7 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await browser(page);
   const enable = deviceSwitch(page);
   const section = page.locator(".device-push");
-  const status = section.getByRole("status");
+  const status = page.locator(".taka-toast");
   await page.evaluate(() => sessionStorage.setItem("test-subscribe-failure", "1"));
   await enable.click();
   await expect(status).toContainText("ブラウザでプッシュ通知を登録できませんでした");
@@ -559,7 +559,6 @@ test("通知の準備が終わらない端末でも再試行でき、遅れて�
   });
   await browser(page);
   const enable = deviceSwitch(page);
-  const section = page.locator(".device-push");
   await expect(enable).toBeEnabled();
   await page.clock.install();
   // Do not block actual SW registration, only pause the browser's readiness promise.
@@ -579,7 +578,7 @@ test("通知の準備が終わらない端末でも再試行でき、遅れて�
   await enable.click();
   await expect(page.locator("html")).toHaveAttribute("data-test-push-waiting", "true");
   await page.clock.runFor(10_100);
-  await expect(section.getByRole("status")).toContainText("ブラウザで通知を準備できませんでした");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("ブラウザで通知を準備できませんでした");
   await expect(enable).toBeEnabled();
   await expectMobileGroups(page, false, true);
   await page.evaluate(async () => {

@@ -163,7 +163,7 @@ for (const mobile of [true, false]) test((mobile ? "スマホ Todo" : "PC 詳細
   if (mobile) {
     await page.route("**/api/tasks/*/replies", route => route.abort(), { times: 1 });
     await send.click();
-    await expect(root.locator(".reply-error")).toContainText("再送");
+    await expect(page.locator(".taka-toast")).toContainText("再送");
     await expect(draft).toBeVisible();
     await expect(field).toHaveValue(message);
   }
@@ -231,7 +231,7 @@ for (const mode of ["承認", "通常返信", "共有解除"]) test(mode + " の
     });
     expect(response.ok()).toBe(true);
     await send.click();
-    await expect(page.locator(".reply-error")).toContainText("書き込みを外し");
+    await expect(page.locator(".taka-toast")).toContainText("書き込みを外し");
     expect((await tool("get_task")).version).toBe(2);
     await select();
     await expect(page.locator(".revision-start")).toBeDisabled();

@@ -40,6 +40,7 @@ import {
   PlanInvoicesSkeleton,
   PlanPaymentSkeleton,
 } from "@/ui/loading-ui";
+import { showErrorToast, showInfoToast, showSuccessToast } from "@/ui/toast-ui";
 
 export type PlanUsageData = Readonly<
   Omit<BoardUsage, "monthlyLiveSeconds" | "monthlyLiveSecondsMonth" | "sharedProjects"> & {
@@ -376,16 +377,18 @@ export default function BoardPlanPanel({
   const [saving, setSaving] = useState(false);
   const [portalOpening, setPortalOpening] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<BillingInvoice | null>(null);
-  const [planError, setPlanError] = useState("");
-  const [planNotice, setPlanNotice] = useState("");
   const autoSyncedKey = useRef<string | null>(null);
 
+  const initialBilling = plan.billing ?? defaultBilling;
+  const initialShowBillingDetails =
+    section !== "usage" &&
+    Boolean(boardId) &&
+    initialBilling.mode === "stripe" &&
+    (initialBilling.hasCustomer || initialBilling.managedByStripe);
   const [invoicesState, setInvoicesState] = useState<
     "idle" | "loading" | "loaded" | "error"
-  >("idle");
+  >(() => (initialShowBillingDetails ? "loading" : "idle"));
   const [invoices, setInvoices] = useState<readonly BillingInvoice[]>([]);
   const [paymentMethod, setPaymentMethod] =
     useState<BillingPaymentMethod | null>(null);
@@ -516,8 +519,6 @@ export default function BoardPlanPanel({
       if (!boardId) return;
       if (mode === "manual") {
         setSyncing(true);
-        setPlanError("");
-        setPlanNotice("");
       }
       try {
         const response = await fetch("/api/billing/sync", {
@@ -530,7 +531,7 @@ export default function BoardPlanPanel({
         if (signal?.aborted) return;
         if (response.status === 401) {
           if (mode === "manual") {
-            setPlanError("再ログインしてからお試しください。");
+            showErrorToast("再ログインしてからお試しください。", { source: "plan" });
           }
           return;
         }
@@ -552,20 +553,23 @@ export default function BoardPlanPanel({
         }
         if (!response.ok || !payload?.plan || !payload.usage) {
           if (mode === "manual") {
-            setPlanError(
+            showErrorToast(
               payload?.error ||
                 (response.status === 403
                   ? "再ログインしてからお試しください。"
                   : "契約状態を同期できませんでした。もう一度お試しください。"),
+              { source: "plan" },
             );
           } else if (mode === "return_success") {
-            setPlanNotice(
+            showInfoToast(
               "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+              { source: "plan" },
             );
             refreshRef.current?.();
           } else if (mode === "return_portal") {
-            setPlanNotice(
+            showInfoToast(
               "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+              { source: "plan" },
             );
             refreshRef.current?.();
           }
@@ -578,25 +582,28 @@ export default function BoardPlanPanel({
         }));
         setSelectedId(payload.plan.id);
         if (mode === "manual") {
-          setPlanNotice(
+          showSuccessToast(
             payload.changed
               ? "Stripe の最新の契約状態を反映しました。"
               : "契約状態は最新です。",
+            { source: "plan" },
           );
         } else if (mode === "return_success") {
-          setPlanNotice(
+          showSuccessToast(
             payload.changed
               ? "お支払い手続きが完了し、最新のプランを反映しました。"
               : "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+            { source: "plan" },
           );
         } else if (mode === "return_portal") {
-          setPlanNotice(
+          showSuccessToast(
             payload.changed
               ? "お支払い設定の変更を反映しました。"
               : "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+            { source: "plan" },
           );
         } else if (payload.changed) {
-          setPlanNotice("最新の契約状態を反映しました。");
+          showSuccessToast("最新の契約状態を反映しました。", { source: "plan" });
         }
         refreshRef.current?.();
         if (
@@ -608,17 +615,20 @@ export default function BoardPlanPanel({
       } catch {
         if (signal?.aborted) return;
         if (mode === "manual") {
-          setPlanError(
+          showErrorToast(
             "契約状態を同期できませんでした。通信と端末の設定をご確認ください。",
+            { source: "plan" },
           );
         } else if (mode === "return_success") {
-          setPlanNotice(
+          showInfoToast(
             "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+            { source: "plan" },
           );
           refreshRef.current?.();
         } else if (mode === "return_portal") {
-          setPlanNotice(
+          showInfoToast(
             "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+            { source: "plan" },
           );
           refreshRef.current?.();
         }
@@ -655,29 +665,34 @@ export default function BoardPlanPanel({
     window.history.replaceState(window.history.state, "", nextUrl);
     if (outcome === "success") {
       if (isStripe && boardId) {
-        setPlanNotice(
+        showInfoToast(
           "お支払い手続きを受け付けました。最新の契約状態を確認しています…",
+          { source: "plan" },
         );
         void syncBillingState({ mode: "return_success" });
       } else {
-        setPlanNotice(
+        showInfoToast(
           "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+          { source: "plan" },
         );
         refreshRef.current?.();
       }
     } else if (outcome === "cancel") {
-      setPlanNotice(
+      showInfoToast(
         "お支払い手続きをキャンセルしました。現在のプランのままご利用いただけます。",
+        { source: "plan" },
       );
     } else if (outcome === "portal") {
       if (isStripe && boardId) {
-        setPlanNotice(
+        showInfoToast(
           "お支払い設定から戻りました。最新の契約状態を確認しています…",
+          { source: "plan" },
         );
         void syncBillingState({ mode: "return_portal" });
       } else {
-        setPlanNotice(
+        showInfoToast(
           "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+          { source: "plan" },
         );
         refreshRef.current?.();
       }
@@ -776,7 +791,6 @@ export default function BoardPlanPanel({
     isOverLimit(usage.sharedProjects ?? 0, freeLimits.sharedProjectsLimit);
 
   const actionBusy = busy || saving || portalOpening || syncing;
-  const anyDialogOpen = dialogOpen || cancelDialogOpen || Boolean(activeInvoice);
 
   function returnTarget(): "plan" | "account" {
     if (
@@ -791,12 +805,9 @@ export default function BoardPlanPanel({
   function openChoices(target: PlanId, opener?: HTMLElement | null) {
     lastOpener.current = opener ?? chooseButton.current;
     setSelectedId(target);
-    setPlanError("");
-    setPlanNotice("");
     const dialog = chooser.current;
     if (!dialog) return;
     dialog.showModal();
-    setDialogOpen(true);
     dialog.scrollTop = 0;
     dialog
       .querySelector<HTMLInputElement>(`input[value="${target}"]`)
@@ -805,12 +816,9 @@ export default function BoardPlanPanel({
 
   function openCancelConfirm(opener?: HTMLElement | null) {
     lastOpener.current = opener ?? cancelButton.current;
-    setPlanError("");
-    setPlanNotice("");
     const dialog = cancelDialog.current;
     if (!dialog) return;
     dialog.showModal();
-    setCancelDialogOpen(true);
     dialog.scrollTop = 0;
   }
 
@@ -838,8 +846,6 @@ export default function BoardPlanPanel({
     if (!boardId || actionBusy) return;
     if (mode === "checkout") setSaving(true);
     else setPortalOpening(true);
-    setPlanError("");
-    setPlanNotice("");
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -848,7 +854,7 @@ export default function BoardPlanPanel({
         body: JSON.stringify({ ...body, boardId, returnTo: returnTarget() }),
       });
       if (response.status === 401) {
-        setPlanError("再ログインしてからお試しください。");
+        showErrorToast("再ログインしてからお試しください。", { source: "plan" });
         return;
       }
       const payload = (await response.json().catch(() => null)) as
@@ -859,17 +865,20 @@ export default function BoardPlanPanel({
         return;
       }
       if (!response.ok || !payload?.url) {
-        setPlanError(
+        showErrorToast(
           payload?.error ||
             (response.status === 403
               ? "再ログインしてからお試しください。"
               : fallbackError),
+          { source: "plan" },
         );
         return;
       }
       window.location.assign(payload.url);
     } catch {
-      setPlanError(`${fallbackError}通信と端末の設定をご確認ください。`);
+      showErrorToast(`${fallbackError}通信と端末の設定をご確認ください。`, {
+        source: "plan",
+      });
     } finally {
       if (mode === "checkout") setSaving(false);
       else setPortalOpening(false);
@@ -882,8 +891,6 @@ export default function BoardPlanPanel({
   ) {
     if (!boardId || actionBusy) return;
     setSaving(true);
-    setPlanError("");
-    setPlanNotice("");
     try {
       const response = await fetch("/api/billing/subscription", {
         method: "PATCH",
@@ -898,7 +905,7 @@ export default function BoardPlanPanel({
         }),
       });
       if (response.status === 401) {
-        setPlanError("再ログインしてからお試しください。");
+        showErrorToast("再ログインしてからお試しください。", { source: "plan" });
         return;
       }
       const payload = (await response.json().catch(() => null)) as
@@ -915,11 +922,12 @@ export default function BoardPlanPanel({
         return;
       }
       if (!response.ok || !payload?.plan || !payload.usage) {
-        setPlanError(
+        showErrorToast(
           payload?.error ||
             (response.status === 403
               ? "再ログインしてからお試しください。"
               : "契約内容を更新できませんでした。もう一度お試しください。"),
+          { source: "plan" },
         );
         return;
       }
@@ -931,30 +939,34 @@ export default function BoardPlanPanel({
       });
       setSelectedId(payload.plan.id);
       const nextPeriodEnd = formatBillingDate(nextBilling.currentPeriodEnd);
+      chooser.current?.close();
+      cancelDialog.current?.close();
       if (action === "cancel") {
-        setPlanNotice(
+        showSuccessToast(
           nextPeriodEnd
             ? `${nextPeriodEnd}での解約を予約しました。期間終了前であればいつでも取り消せます。`
             : "期間終了時の解約を予約しました。期間終了前であればいつでも取り消せます。",
+          { source: "plan" },
         );
       } else if (action === "resume") {
-        setPlanNotice(
+        showSuccessToast(
           "解約予約を取り消しました。引き続き自動更新でご利用いただけます。",
+          { source: "plan" },
         );
       } else {
-        setPlanNotice(
+        showSuccessToast(
           `「${payload.plan.name}」プランに変更しました。差額は日割り計算され、次回請求で精算されます。`,
+          { source: "plan" },
         );
       }
-      chooser.current?.close();
-      cancelDialog.current?.close();
       refresh?.();
       if (showBillingDetails) {
         void loadInvoices();
       }
     } catch {
-      setPlanError(
+      showErrorToast(
         "契約内容を更新できませんでした。通信と端末の設定をご確認ください。",
+        { source: "plan" },
       );
     } finally {
       setSaving(false);
@@ -997,8 +1009,6 @@ export default function BoardPlanPanel({
     if (targetId === currentPlan.id) return;
     setSelectedId(targetId);
     setSaving(true);
-    setPlanError("");
-    setPlanNotice("");
     try {
       const response = await fetch("/api/account/plan", {
         method: "PATCH",
@@ -1007,7 +1017,7 @@ export default function BoardPlanPanel({
         body: JSON.stringify({ planId: targetId, boardId }),
       });
       if (response.status === 401) {
-        setPlanError("再ログインしてからお試しください。");
+        showErrorToast("再ログインしてからお試しください。", { source: "plan" });
         return;
       }
       const payload = (await response.json().catch(() => null)) as
@@ -1024,11 +1034,12 @@ export default function BoardPlanPanel({
         return;
       }
       if (!response.ok || !payload?.plan || !payload.usage) {
-        setPlanError(
+        showErrorToast(
           payload?.error ||
             (response.status === 403
               ? "再ログインしてからお試しください。"
               : "プランを変更できませんでした。もう一度お試しください。"),
+          { source: "plan" },
         );
         return;
       }
@@ -1038,12 +1049,15 @@ export default function BoardPlanPanel({
         billing: payload.billing ?? billing,
       });
       setSelectedId(payload.plan.id);
-      setPlanNotice(`「${payload.plan.name}」プランに変更しました。`);
       chooser.current?.close();
+      showSuccessToast(`「${payload.plan.name}」プランに変更しました。`, {
+        source: "plan",
+      });
       refresh?.();
     } catch {
-      setPlanError(
+      showErrorToast(
         "プランを変更できませんでした。通信と端末の設定をご確認ください。",
+        { source: "plan" },
       );
     } finally {
       setSaving(false);
@@ -1078,21 +1092,21 @@ export default function BoardPlanPanel({
 
   const dialogSubmitLabel = isStripe
     ? managedByStripe
-      ? saving
-        ? "更新しています…"
-        : selectedId === "free"
-          ? "期間終了時に解約する"
-          : selectedId === currentPlan.id && billing.cancelAtPeriodEnd
-            ? "解約を取り消す"
-            : selectedId !== currentPlan.id
-              ? `${planCatalog[selectedId].name} へ変更する`
-              : "プランを変更"
-      : saving
-        ? "お支払いページを開いています…"
-        : "お支払いへ進む"
-    : saving
-      ? "変更しています…"
-      : "プランを変更";
+      ? selectedId === "free"
+        ? "期間終了時に解約する"
+        : selectedId === currentPlan.id && billing.cancelAtPeriodEnd
+          ? "解約を取り消す"
+          : selectedId !== currentPlan.id
+            ? `${planCatalog[selectedId].name} へ変更する`
+            : "プランを変更"
+      : "お支払いへ進む"
+    : "プランを変更";
+
+  const dialogSubmitBusyLabel = isStripe
+    ? managedByStripe
+      ? "更新しています…"
+      : "お支払いページを開いています…"
+    : "変更しています…";
 
   const dialogNoteText = isStripe
     ? managedByStripe
@@ -1232,16 +1246,6 @@ export default function BoardPlanPanel({
             )}
           </p>
         )}
-        {planNotice && (
-          <p className="notice plan-feedback" role="status">
-            {planNotice}
-          </p>
-        )}
-        {!anyDialogOpen && planError && (
-          <p className="error plan-feedback" role="alert">
-            {planError}
-          </p>
-        )}
       </div>
 
       {showUpgradePrompt && nextPlan && (
@@ -1274,19 +1278,21 @@ export default function BoardPlanPanel({
             ))}
           </ul>
           {!isUnavailable && (
-            <button
+            <BusyButton
               type="button"
               className="primary plan-upgrade-button"
-              disabled={actionBusy}
+              disabled={actionBusy && !(saving && selectedId === nextPlan.id)}
+              busy={saving && selectedId === nextPlan.id}
+              busyLabel={
+                isStripe && !managedByStripe
+                  ? "お支払いページを開いています…"
+                  : "変更しています…"
+              }
               aria-haspopup="dialog"
               onClick={(event) => openChoices(nextPlan.id, event.currentTarget)}
             >
-              {saving && selectedId === nextPlan.id
-                ? isStripe && !managedByStripe
-                  ? "お支払いページを開いています…"
-                  : "変更しています…"
-                : `${nextPlan.name} プランにアップグレード`}
-            </button>
+              {`${nextPlan.name} プランにアップグレード`}
+            </BusyButton>
           )}
         </section>
       )}
@@ -1609,7 +1615,6 @@ export default function BoardPlanPanel({
               if (saving || portalOpening) event.preventDefault();
             }}
             onClose={() => {
-              setDialogOpen(false);
               if (document.activeElement === document.body) {
                 (lastOpener.current ?? chooseButton.current)?.focus();
               }
@@ -1636,8 +1641,6 @@ export default function BoardPlanPanel({
                         disabled={actionBusy}
                         onChange={() => {
                           setSelectedId(option.id);
-                          setPlanError("");
-                          setPlanNotice("");
                         }}
                       />
                       <span className="plan-option-body">
@@ -1697,18 +1700,15 @@ export default function BoardPlanPanel({
               >
                 キャンセル
               </button>
-              <button
+              <BusyButton
                 type="submit"
                 className="primary"
-                disabled={dialogSubmitDisabled}
+                disabled={dialogSubmitDisabled && !saving}
+                busy={saving}
+                busyLabel={dialogSubmitBusyLabel}
               >
                 {dialogSubmitLabel}
-              </button>
-              {dialogOpen && planError && (
-                <p className="error" role="alert">
-                  {planError}
-                </p>
-              )}
+              </BusyButton>
             </form>
           </dialog>
 
@@ -1721,7 +1721,6 @@ export default function BoardPlanPanel({
               if (saving) event.preventDefault();
             }}
             onClose={() => {
-              setCancelDialogOpen(false);
               if (document.activeElement === document.body) {
                 (lastOpener.current ?? cancelButton.current)?.focus();
               }
@@ -1771,11 +1770,6 @@ export default function BoardPlanPanel({
               >
                 期間終了時に解約する
               </BusyButton>
-              {cancelDialogOpen && planError && (
-                <p className="error" role="alert">
-                  {planError}
-                </p>
-              )}
             </div>
           </dialog>
 

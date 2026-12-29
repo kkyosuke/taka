@@ -67,6 +67,7 @@ dialog.image-editor {
 }
 .image-info [hidden] { display:none; }
 .image-info button { font-size:13px; color:#dae5f9; padding:0 6px; }
+.image-info [data-zoom] { min-width:64px; font-variant-numeric:tabular-nums; }
 .image-info [data-pan][aria-pressed=true] { background:#29426b; color:#acd3ff; }
 .image-info [data-compare] { margin-left:auto; touch-action:none; }
 .image-info [data-compare].active { color:#97c7ff; }
@@ -104,7 +105,6 @@ dialog.image-editor {
   .image-stage { padding:10px 0; }
   .image-tools { gap:4px; }
   .image-tools button { height:60px; }
-  .image-bar small { white-space:normal; text-wrap:balance; }
   .image-controls { padding-bottom:10px; }
   .image-info { gap:6px; font-size:12px; }
   .image-info [data-compare] { font-size:12px; }

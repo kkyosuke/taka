@@ -287,7 +287,7 @@ test("W12 MCP接続設定 UI が @taka/mcp/capabilities の正本と規約（左
   assert.match(settingsJs, /data-mcp-capabilities/);
   assert.equal((settingsJs.match(/data-action="copy-mcp-cap"/g) ?? []).length, 2);
   assert.match(settingsJs, /if \(action === "copy-mcp-cap"\)/);
-  assert.match(settingsJs, /id="mcp-cap-status"/);
+  assert.match(settingsJs, /window\.takaToast\?\.success\(`\$\{value\} をコピーしました。`/);
 
   assert.match(boardCss, /\.mcp-cap-item\s*\{/);
   assert.match(boardCss, /\.mcp-cap-copy\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/);

@@ -642,7 +642,10 @@ const imageEditor = (() => {
           saving = false;
           input.readOnly = false;
           draw();
-          find("small").textContent = error instanceof RangeError ? error.message : "反映できませんでした。もう一度お試しください。";
+          window.takaToast?.error(
+            error instanceof RangeError ? error.message : "反映できませんでした。もう一度お試しください。",
+            { source: "image-editor" },
+          );
         }
       };
     }

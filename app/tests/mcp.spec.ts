@@ -85,7 +85,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await expect(project.getByLabel("その他の色")).toHaveValue(attrs.color);
     await project.getByRole("textbox", { name: "プロジェクト名" }).fill("設計レビュー");
     await project.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(project.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
     await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
     await expect(page.getByRole("link", { name: /設計レビュー/ })).toBeVisible();
     expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }], ...emptyInbox });
@@ -624,7 +624,7 @@ test.describe("定期予定の子タスクの担当権限", () => {
     const settings = "/app#mcp/" + codex.id;
     const permission = "/api/tasks/agents/" + codex.id;
     const toggle = page.getByRole("switch", { name: /子タスクの担当変更を許可/ });
-    const status = page.locator("#schedule-steps-permission-status");
+    const status = page.locator(".taka-toast");
     try {
       await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization } } }));
       const tools = (await client.listTools()).tools;
@@ -683,7 +683,7 @@ test.describe("定期予定の子タスクの担当権限", () => {
       await expect(toggle).not.toBeChecked();
       expect(await toggle.boundingBox()).toEqual(position);
       await toggle.tap();
-      await expect(status).toHaveText("許可しました。");
+      await expect(status).toContainText("許可しました。");
       expect(await toggle.boundingBox()).toEqual(position);
       expect(await layout.evaluate(async ({ observer, shifts }) => {
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -716,7 +716,7 @@ test.describe("定期予定の子タスクの担当権限", () => {
       }
       await page.goto(settings);
       await toggle.press("Space");
-      await expect(status).toHaveText("許可を取り消しました。");
+      await expect(status).toContainText("許可を取り消しました。");
       const after = await call(client, "list_schedules");
       expect(after).not.toHaveProperty("stepAgentCandidates");
       expect((await client.callTool({ name: "update_schedule", arguments: { ...edit, version: saved.version, workflow } })).isError).toBe(true);

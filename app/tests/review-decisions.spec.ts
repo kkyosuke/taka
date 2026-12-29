@@ -98,7 +98,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
     await route.abort("failed");
   }, { times: 1 });
   await submit.click();
-  await expect(detail.locator(".reply-error")).toBeVisible();
+  await expect(page.locator(".taka-toast")).toBeVisible();
   await expect(revise).toBeEnabled();
   await expect(revise).toBeChecked();
   await expect(memo).toHaveValue("見出しを短くしてください。");

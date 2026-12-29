@@ -101,9 +101,9 @@ for (const width of [390, 1280]) {
     await expect(panel.locator("[data-learning-upsell]")).toBeHidden();
     await expect(panel.locator('input[value="confirm"]')).toBeEnabled();
     await panel.locator("label").filter({ hasText: "都度確認" }).click();
-    await expect(panel.locator("[data-learning-status]")).toContainText("「都度確認」に保存しました");
+    await expect(page.locator(".taka-toast")).toContainText("「都度確認」に保存しました");
     await panel.locator("label").filter({ hasText: "自動反映" }).click();
-    await expect(panel.locator("[data-learning-status]")).toContainText("「自動反映」に保存しました");
+    await expect(page.locator(".taka-toast")).toContainText("「自動反映」に保存しました");
     await page.reload();
     await expect(panel.locator('input[value="auto"]')).toBeChecked();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -304,7 +304,7 @@ for (const width of [390, 1280]) {
     await expect(dialog).toBeVisible();
 
     releaseSlowApprove();
-    await expect(dialog.locator("[data-learning-error]")).toBeVisible();
+    await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
     await expect(approveBtn).toHaveAttribute("data-busy", "false");
     await expect(approveBtn).toBeEnabled();
     await expect(rejectBtn).toBeEnabled();

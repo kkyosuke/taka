@@ -124,7 +124,7 @@ test("依頼ゼロ、内容の変更、連携解除を区別し、古い一覧�
     await expect(dialog.locator(".hayate-task-confirm")).toHaveCount(0);
   };
   await confirm();
-  await expect(inbox).toContainText("レビュー依頼が変わりました");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("レビュー依頼が変わりました");
   await expect(inbox.locator(".review-pick")).toHaveCount(1);
   await confirm();
   await expect(inbox.locator(".review-item")).toHaveCount(0);

@@ -7,7 +7,7 @@ export default {
   },
   cases: [
     ["boardCss", ".s-share-panel {\n  min-height: 240px;\n}", ".s-share-panel {\n  min-height: 0;\n}"],
-    ["boardCss", ".s-share-panel :is(#share-issued-url, #share-status, #share-error):empty {\n  display: none;\n}", ".s-share-panel :is(#share-issued-url, #share-status, #share-error):empty {\n  display: block;\n}"],
+    ["boardCss", ".s-share-panel #share-issued-url:empty {\n  display: none;\n}", ".s-share-panel #share-issued-url:empty {\n  display: block;\n}"],
     ["mockupSettings", 'role="tablist" aria-label="プロジェクト詳細の切替"', 'class="no-project-tabs"'],
     ["mockupSettings", 'class="taka-sk s-share-skeleton-block"', 'class="plain-skeleton"'],
     ["mockupSettings", 'role="tablist" aria-label="招待方法"', 'class="no-tabs"'],

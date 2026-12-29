@@ -156,7 +156,7 @@ test("旧形式の非共有・解除済みと共有中の添付は保存時の�
     await expect(checkbox).toBeChecked({checked:name === "共有中.html"});
     if (name === "共有中.html") {
       await checkbox.uncheck();
-      await expect(section.getByRole("status")).toHaveText("共有を解除しました。");
+      await expect(page.locator(".taka-toast")).toContainText("共有を解除しました。");
     }
     await section.getByRole("button",{name:"プレビューを閉じる"}).click();
   }

@@ -609,13 +609,8 @@ body[data-authenticated] .identity::before {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
-#notice-status {
+.notice-auto-hint {
   margin: 8px 0 0;
-  min-height: 1.75em;
-}
-#notice-status[data-failed] {
-  color: var(--danger, #b43528);
-  font-weight: 600;
 }
 .channel-table .topic-choice span,
 .topic-list,
@@ -814,14 +809,6 @@ body[data-authenticated] .identity::before {
   flex-direction: column;
   min-width: 0;
 }
-#project-pref-status {
-  margin: 10px 0 0;
-  min-height: 1.75em;
-}
-#project-pref-status[data-failed] {
-  color: var(--danger, #b43528);
-  font-weight: 600;
-}
 @media (prefers-reduced-motion: no-preference) {
   .channel-group input[role=switch]::before,
   .project-pref-controls input[role=switch]::before,
@@ -908,14 +895,10 @@ body[data-authenticated] .identity::before {
   .channel-group .topic-choice input[role=switch]:checked::before {
     transform: translateX(15px);
   }
-  #notice-status {
+  .notice-auto-hint {
     justify-content: center;
     margin: 14px 0 0;
     text-align: center;
-  }
-  #notice-status[data-failed] {
-    margin: 0 0 10px;
-    text-align: left;
   }
   @media (max-width: 360px) {
     #channel-preferences .channel-group { padding-inline: 11px; }
@@ -1007,9 +990,6 @@ label.s-line {
 .s-project-colors input[type="radio"]:focus-visible {
   outline: 2px solid #1d4ed8;
   outline-offset: 3px;
-}
-#edit-setting [role="alert"]:not(:empty) {
-  margin-top: 15px;
 }
 body:has(#page-settings:not([hidden])) {
   background: white;

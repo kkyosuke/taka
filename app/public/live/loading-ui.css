@@ -487,24 +487,19 @@ html:has(.account-section) {
 }
 .taka-sk-admin-monitor {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
   margin-block-end: 20px;
 }
 .taka-sk-admin-panel {
   display: grid;
   gap: 12px;
-  padding: 18px 20px;
+  padding: 22px 24px;
   border: 1px solid var(--taka-sk-edge);
   border-radius: 16px;
   background: var(--taka-sk-surface);
-  min-block-size: 152px;
+  min-block-size: 168px;
   align-content: start;
-}
-@media (max-width: 960px) {
-  .taka-sk-admin-monitor {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ---- Schedule Calendar Skeleton (exact match to .sched-cal-* box model) ---- */

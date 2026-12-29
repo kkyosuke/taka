@@ -205,13 +205,9 @@ const adminLive = (() => {
         showToast(message);
       } catch (error) {
         form.inert = false;
-        let warning = form.querySelector('[role="alert"]');
-        if (!warning) {
-          warning = document.createElement("p");
-          warning.setAttribute("role", "alert");
-          form.querySelector(".modal-body").append(warning);
-        }
-        warning.textContent = error.message;
+        window.takaToast?.error(error.message || "保存できませんでした。", {
+          source: "admin-modal",
+        });
       }
     },
   };
@@ -227,7 +223,12 @@ const adminLive = (() => {
       const changed=incidents.filter(i=>previous.get(i.operation)!==(i.recovered??i.opened));
       previous=new Map(incidents.map(i=>[i.operation,i.recovered??i.opened]));
       renderAlerts({time:date(data.at,true),incidents});
-      if (changed.length) showToast(changed.some(i=>!i.recovered)?"監視で異常を検知しました":"復旧を確認しました");
+      if (changed.length) {
+        const hasIssue = changed.some(i=>!i.recovered);
+        showToast(hasIssue?"監視で異常を検知しました":"復旧を確認しました", {
+          tone: hasIssue ? "error" : "info",
+        });
+      }
       if (data.jobs && state.health && $(".operations")) {
         const jobs=data.jobs.map(j=>({...j,last:j.success===null?"記録なし":date(j.success,true)}));
         if (JSON.stringify(jobs)!==JSON.stringify(state.health.jobs)) {

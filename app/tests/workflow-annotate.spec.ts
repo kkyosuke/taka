@@ -21,7 +21,7 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   png.data.fill(255);
   const picker = panel.locator("input[type=file]");
   await picker.setInputFiles({name:"invalid.png",mimeType:"image/png",buffer:Buffer.from("invalid")});
-  await expect(panel.locator("[role=status]")).toBeVisible();
+  await expect(page.locator(".taka-toast[role=alert]")).toBeVisible();
   await picker.setInputFiles({name:"example.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
   await expect(panel.locator("canvas")).toBeVisible();
   await expect(panel.locator("p:visible")).toHaveCount(0);
@@ -219,9 +219,9 @@ test("スクショを添付を展開せずに画像を選んで送信でき、PC
     mimeType: "image/png",
     buffer: Buffer.from("not-a-png"),
   });
-  await expect(mobilePanel.locator("[role=status]")).toContainText("12MB以下のPNG、JPEG、WebPを選んでください。");
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("12MB以下のPNG、JPEG、WebPを選んでください。");
   await hiddenInput.setInputFiles({ name: "recovered.png", mimeType: "image/png", buffer: sampleBuf });
-  await expect(mobilePanel.locator("[role=status]")).toHaveText("");
+  await expect(page.locator(".taka-toast[role=alert]")).toBeHidden();
   await expect(mobilePanel.locator("canvas")).toBeVisible();
 
   await mobileForm.getByLabel("タイトル").fill("展開なしでスクショ送信（スマホ）");

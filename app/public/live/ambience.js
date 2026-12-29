@@ -255,17 +255,23 @@
       shakeAction:shakeAction.value,
     };
     character.choose(preferences.companion, preferences.landscape);
+    let savedLocal = true;
     try {
       localStorage.setItem(key, JSON.stringify(preferences));
       character.applyHomeIcon(preferences.homeIcon);
+    } catch {
+      savedLocal = false;
+      window.takaToast?.error("設定を保存できないため、このページでのみ適用します。", { source: "display-settings" });
     }
-    catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     setTextScale(document.body, preferences.textSize);
     document.body.dataset.handedness = preferences.handedness;
     window.takaDeskMonitor?.evaluateOrientation?.();
     window.takaGyroParallax?.setEnabled?.(preferences.gyroParallax);
     window.takaShake?.setAction?.(preferences.shakeAction);
     refresh();
+    if (savedLocal) {
+      window.takaToast?.success("表示と振動の設定を保存しました。", { source: "display-settings" });
+    }
     window.takaSettings.back();
   };
   mobile.addEventListener("change", refresh);

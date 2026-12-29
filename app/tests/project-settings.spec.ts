@@ -53,7 +53,7 @@ test("短い画面でもプロジェクトを追加でき、プロジェクト�
   await expect(name).toHaveValue(longName);
   await name.fill("更新済み");
   await detail.getByRole("button", { name: "保存" }).click();
-  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
   await expect(page.locator(".settings-detail-head h1")).toHaveText("更新済み");
 
   await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
@@ -95,7 +95,7 @@ test.describe("タッチ操作のプロジェクト管理", () => {
     await detail.getByRole("radio", { name: "緑", exact: true }).tap();
     await expect(page.locator("#settings-content")).not.toHaveAttribute("data-text-focused", "");
     await detail.getByRole("button", { name: "保存" }).tap();
-    await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
 
     // Swipe right to return from Project Detail to Project Management list
     await expect(page.locator(".settings-slide-stage")).toHaveCount(0);
@@ -119,7 +119,7 @@ test.describe("タッチ操作のプロジェクト管理", () => {
     await expect(detailName).toBeFocused();
     await detailName.fill("夏の企画");
     await detail.getByRole("button", { name: "保存" }).tap();
-    await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
     await page.locator(".settings-up").tap();
     await expect(page.getByRole("link", { name: /夏の企画/ })).toBeVisible();
   });
@@ -180,7 +180,7 @@ test("狭い画面で色をキーボードで選択し、作成・詳細編集�
   await expect(detail.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
   await detail.getByRole("radio", { name: "紫", exact: true }).check();
   await detail.getByRole("button", { name: "保存" }).click();
-  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
   await page.reload();
   await expect(detail.getByRole("radio", { name: "紫", exact: true })).toBeChecked();
   await page.getByRole("link", { name: "プロジェクト管理に戻る" }).click();
@@ -189,7 +189,7 @@ test("狭い画面で色をキーボードで選択し、作成・詳細編集�
   await expect(detail.getByLabel("その他の色")).toHaveValue("#123abc");
   await detail.getByRole("textbox", { name: "プロジェクト名" }).fill("既存色を維持");
   await detail.getByRole("button", { name: "保存" }).click();
-  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
   await page.reload();
   await expect(detail.getByLabel("その他の色")).toHaveValue("#123abc");
 });
@@ -233,7 +233,7 @@ test("プロジェクト追加と詳細画面は「詳細」と担当AI共有の
 
   await editDetails.fill("リリース前にスマホとPCの両方で確認する。");
   await detail.getByRole("button", { name: "保存" }).click();
-  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
 
   // Verify saved 詳細 syncs with project on_claim instructions API.
   const board = await (await page.request.get("/api/tasks/board")).json();
@@ -386,7 +386,7 @@ test("アイコン設定済みプロジェクトの詳細画面で「アイコ�
   await expect(clearBtn).toBeHidden();
 
   await detail.getByRole("button", { name: "保存" }).click();
-  await expect(detail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+  await expect(page.locator(".taka-toast")).toContainText("変更を保存しました。");
 
   await page.reload();
   await expect(detail).toBeVisible();

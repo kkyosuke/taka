@@ -298,6 +298,7 @@ for (const file of await readdir("../docs/mockups")) {
 // The public sample uses the local mock settings and never enters authenticated mode.
 const template = await readTemplate("../docs/mockups/index.html");
 const demo = template
+  .replaceAll("../../app/public/live/", "/live/")
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"')
   .replace("</head>", '<meta name="robots" content="noindex, nofollow" /></head>');
 await writeFile("public/demo/preview.html", demo);
@@ -349,6 +350,7 @@ const [
     "public/live/board.css",
     "public/live/agent-guide.css",
     "public/live/loading-ui.css",
+    "public/live/toast-ui.css",
     "public/live/board-loading.css",
     "public/live/todo-flight.css",
     "public/live/workflow.css",
@@ -368,6 +370,7 @@ const [
   bundleFiles("board-core", "bundle.js", [
     "public/live/board.bundle.js",
     "public/live/loading-ui.js",
+    "public/live/toast-ui.js",
     "public/live/model.js",
     "public/live/collaboration.js",
     "public/live/revision-image.js",
@@ -535,6 +538,7 @@ const board = demo
   .replace(baseCssBlock, `<link rel="stylesheet" href="${boardBaseCss}">`)
   .replace(filterSheet, () => `<style data-task-filters>${filterCss}</style>`)
   .replace(uiCssBlock, `<link rel="stylesheet" href="${boardUiCss}">`)
+  .replace('    <link rel="stylesheet" href="/live/toast-ui.css" />\n', "")
   .replace("<body>", "<body data-authenticated>")
   .replace(
     "</head>",
@@ -550,6 +554,7 @@ const board = demo
       <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
+  .replace('    <script src="/live/toast-ui.js"></script>\n', "")
   .replace(earlyDemoScripts, "")
   .replace(/<template id="courier">[\s\S]*?<\/template>/, (match) => compactSvg(match))
   .replace(

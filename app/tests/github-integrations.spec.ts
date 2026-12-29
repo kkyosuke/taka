@@ -37,7 +37,7 @@ test("外部連携は同意済みの本人に限り、GitHubの拒否と再利�
   expect(denied.headers()["referrer-policy"]).toBe("no-referrer");
   expect(new URL(denied.headers().location, origin).href).toBe(origin + "/app#integrations/cancelled");
   await page.goto(denied.headers().location);
-  await expect(page.locator("#integrations").getByText(/キャンセルしました/)).toBeVisible();
+  await expect(page.locator(".taka-toast")).toContainText("キャンセルしました");
   await expect(page).toHaveURL(/#integrations$/);
   const replay = await request.get(callback, { maxRedirects:0 });
   expect(replay.headers().location).toMatch(/#integrations\/invalid$/);
@@ -51,7 +51,7 @@ test("外部連携は同意済みの本人に限り、GitHubの拒否と再利�
     await route.fulfill({ status:302, headers:{ location:callback.href } });
   });
   await panel.getByRole("button", { name:"GitHubと連携" }).click();
-  await expect(panel.getByText(/キャンセルしました/)).toBeVisible();
+  await expect(page.locator(".taka-toast")).toContainText("キャンセルしました");
   expect((await request.delete(path, { headers:{ origin } })).status()).toBe(204);
 });
 
@@ -86,7 +86,7 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   const github = dialog.getByRole("button", { name:/GitHub/ });
   await page.route("**" + path, route => route.fulfill({ status:503 }), { times:1 });
   await github.click();
-  await expect(dialog.getByText(/変更できませんでした/)).toBeVisible();
+  await expect(page.locator(".taka-toast[role=alert]")).toContainText("変更できませんでした");
   await expect(row).toBeHidden();
   await expect(github).toBeEnabled();
   await github.click();
@@ -233,7 +233,7 @@ test("追加済みの1行から詳細画面へ右スライド遷移し、更新�
   await expect(detail.getByRole("button", { name:"GitHubで再認証" })).toBeVisible();
   await disconnect.click();
   await detail.getByRole("button", { name:"解除する" }).click();
-  await expect(panel.getByText(/解除しました/)).toBeVisible();
+  await expect(page.locator(".taka-toast")).toContainText("解除しました");
   expect(removed).toBe(1);
   await expect(row).toBeHidden();
   await expect(detail).toBeHidden();

@@ -112,7 +112,7 @@ test("MCP Prompts・Resources が HTTP /mcp で応答し、W12 MCP接続設定�
     });
   });
   await details.locator('[data-mcp-prompt="taka_patrol"] button[data-action="copy-mcp-cap"]').click();
-  await expect(page.locator("#mcp-cap-status")).toHaveText("/taka_patrol をコピーしました。");
+  await expect(page.locator(".taka-toast")).toContainText("/taka_patrol をコピーしました。");
 
   const cls = await page.evaluate(() => (window as unknown as { __cls?: number }).__cls ?? 0);
   expect(cls).toBeLessThan(0.001);

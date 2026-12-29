@@ -658,7 +658,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-duplicate figure img { max-width:100%; max-height:30dvh; border-radius:11px; object-fit:contain; }
 .hayate-ask .hayate-mark-button .hayate-memo { left:30px; background:#1754ba; }
 .hayate-mark-button:not([aria-description]) .hayate-memo { display:none; }
-.hayate-attach-list,.hayate-attach-error { grid-column:1/-1; margin:0; }
+.hayate-attach-list { grid-column:1/-1; margin:0; }
 .hayate-ask form:has(.hayate-attach-list:not([hidden])) .ask-message { grid-row:2; }
 .hayate-attach-list:not([hidden]) {
   grid-row:1; min-width:0; display:flex; gap:8px; padding:2px; list-style:none;
@@ -684,7 +684,6 @@ nav .home-icon.asking .ask-ring { display:block; }
   background:#0d203bc9; color:white; box-shadow:0 0 0 1px #fff5;
 }
 .hayate-ask .hayate-mark-button svg { position:absolute; bottom:5px; left:5px; width:20px; height:20px; }
-.hayate-attach-error { padding:2px 8px 4px; font-size:12px; font-weight:700; }
 .hayate-chat-prompt:empty, .hayate-chat-images:empty { display:none; }
 .hayate-chat-images {
   display:flex; flex-wrap:wrap; justify-content:end; gap:6px; margin:0 0 8px var(--reply-inset);
@@ -1428,7 +1427,12 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-live-captions {
   display:grid;
+  align-content:start;
   gap:6px;
+  min-height:76px;
+  max-height:124px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
 }
 .hayate-live-caption {
   margin:0;
@@ -1719,8 +1723,6 @@ nav .home-icon.asking .ask-ring { display:block; }
   width:100%; padding:10px; box-sizing:border-box; font-size:16px; border:1px solid var(--edge,#cadbf7);
   border-radius:10px; background:var(--surface,#fff); color:inherit;
 }
-.hayate-action-dialog [role=alert] { color:var(--danger,#a22c38); margin:0; }
-.hayate-action-dialog [role=alert]:empty { display:none; }
 .hayate-ask :is(.hayate-action-proposal,.hayate-edit-lookup) { margin-top:8px; }
 
 /* Separate tab stops share a grid cell. The action sits in the link's reserved padding. */
@@ -1833,8 +1835,9 @@ nav .home-icon.asking .ask-ring { display:block; }
   gap:7px; padding:12px; min-width:0; grid-template-columns:minmax(0,1fr);
 }
 .hayate-ask[data-conversation] .hayate-live-visual { min-height:32px; padding:0; }
+.hayate-ask[data-conversation] .hayate-live-captions { min-height:0; max-height:92px; }
+.hayate-ask[data-conversation] .hayate-live-captions:not(:has(.hayate-live-caption:not([hidden]))) { display:none; }
 .hayate-ask[data-conversation] .hayate-live-caption { max-height:4.1em; overflow:auto; padding:6px 10px; }
-.hayate-live-captions:not(:has(p:not([hidden]))) { display:none; }
 .hayate-live-stage [data-live-draft]:not([hidden]) {
   display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px; border-radius:14px;
   color:#153875; background:#ecf4ff;

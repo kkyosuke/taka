@@ -583,7 +583,7 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await editProjDetail.getByRole("textbox", { name: "プロジェクト名" }).fill("プロダクト改善 v2");
     await capture(pageC, "admin-project-edit-1280");
     await editProjDetail.getByRole("button", { name: "保存" }).click();
-    await expect(editProjDetail.locator("#project-edit-status")).toHaveText("変更を保存しました。");
+    await expect(pageC.locator(".taka-toast")).toContainText("変更を保存しました。");
 
     await pageC.goto("/app#projects");
     await pageC.reload();

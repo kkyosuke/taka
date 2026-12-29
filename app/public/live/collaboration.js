@@ -138,9 +138,7 @@ function parseCsvRows(source) {
   return rows;
 }
 
-async function copyAttachmentText(button, text, statusEl) {
-  const original = button.dataset.idleLabel || button.textContent;
-  button.dataset.idleLabel = original;
+async function copyAttachmentText(_button, text, _statusEl) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -155,13 +153,9 @@ async function copyAttachmentText(button, text, statusEl) {
       document.execCommand("copy");
       area.remove();
     }
-    button.textContent = "コピー済み";
-    if (statusEl) statusEl.textContent = "内容をコピーしました。";
-    setTimeout(() => {
-      if (button.isConnected) button.textContent = original;
-    }, 1800);
+    window.takaToast?.success("内容をコピーしました。", { source: "attachment-copy" });
   } catch {
-    if (statusEl) statusEl.textContent = "コピーできませんでした。";
+    window.takaToast?.error("コピーできませんでした。", { source: "attachment-copy" });
   }
 }
 
@@ -784,7 +778,7 @@ async function showArtifacts(button) {
         return;
       }
       if (!cursor) {
-        body.replaceChildren(pickers, more, preview, scrubber, filmstrip, actions);
+        body.replaceChildren(pickers, preview, scrubber, filmstrip, more, actions);
         list.onchange();
         mountBoardChoices(body);
       } else {
@@ -840,7 +834,7 @@ function proposalCard(task, p) {
         ${allowed ? `<button class="detail-utility-action" type="button" data-vote="approve">${action}</button>` : ""}
       </div>`
     }
-    <p role="alert" hidden></p></section>`;
+    </section>`;
 }
 
 function postProposalDecision(task, kind, id, decision) {
@@ -898,7 +892,6 @@ async function loadTodoProposal(deck, entry, previous) {
     </div>
     ${followup ? `<div class="proposal-reason"><strong>提案理由</strong><p>${escapeHtml(proposal.reason)}</p></div>` : steps}
     <p class="proposal-effect">${effect}</p>
-    <p role="alert" hidden></p>
     <div class="proposal-actions">
       <button type="button" data-vote="reject">${actionIcons.close}却下</button>
       ${allowed ? `<button type="button" data-vote="approve">${icon("M5 12l4 4L19 6")}${action}</button>` : ""}
@@ -935,7 +928,7 @@ function workControls(task) {
     </details>`
         : ""
     }
-    <p role="alert" hidden></p></section>`
+    </section>`
       : "";
 }
 
@@ -959,7 +952,6 @@ function bindWork(root, task, modal, onVote) {
     button.onclick = async () => {
       const card = button.closest(".work-card");
       if (card.inert || board !== liveBoard.boardId() || !card.isConnected) return;
-      const error = card.querySelector('[role="alert"]');
       const kind = button.dataset.work;
       const input = { version: task.version, kind, decision: button.dataset.vote };
       const mobileUndoPause =
@@ -974,8 +966,9 @@ function bindWork(root, task, modal, onVote) {
         input.targetId = card.querySelector("select").value;
         input.note = card.querySelector("textarea").value.trim();
         if (!input.targetId || !input.note) {
-          error.textContent = "次の担当と引き継ぎメモを入力してください。";
-          error.hidden = false;
+          window.takaToast?.error("次の担当と引き継ぎメモを入力してください。", {
+            source: "work-card",
+          });
           return;
         }
         if (
@@ -1008,10 +1001,9 @@ function bindWork(root, task, modal, onVote) {
                 });
                 await liveBoard.syncAfterSave();
               } catch (err) {
-                if (error.isConnected) {
-                  error.textContent = err.message;
-                  error.hidden = false;
-                }
+                window.takaToast?.error(err.message || "再開できませんでした。", {
+                  source: "work-card",
+                });
               }
             },
           });
@@ -1022,8 +1014,9 @@ function bindWork(root, task, modal, onVote) {
           restoreWorkToggleFor = undefined;
           if (document.activeElement === document.body && button.isConnected) button.focus({ preventScroll: true });
         }
-        error.textContent = e.message;
-        error.hidden = false;
+        window.takaToast?.error(e.message || "操作を完了できませんでした。", {
+          source: "work-card",
+        });
         return;
       }
       if (input.decision) onVote?.(card.dataset.proposal, input.decision);

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
+import { showErrorToast, showSuccessToast } from "@/ui/toast-ui";
 import KeyIcon from "../key-icon";
 import AccountHeading from "./heading";
 import BoardPlanPanel, { planMenuValue } from "./plan-panel";
@@ -77,16 +78,13 @@ function RoutingPreference({
 }) {
   const key = "taka:hayate-routing:v1:" + boardId;
   const [enabled, setEnabled] = useState<boolean>();
-  const [error, setError] = useState(false);
   useEffect(() => {
     function read() {
       try {
         // The previous "gemini" mode meant both switches had been explicitly enabled.
         setEnabled(localStorage.getItem(key) === "gemini");
-        setError(false);
       } catch {
         setEnabled(undefined);
-        setError(true);
       }
     }
     read();
@@ -103,9 +101,17 @@ function RoutingPreference({
       if (value) localStorage.setItem(key, "gemini");
       else localStorage.removeItem(key);
       setEnabled(value);
-      setError(false);
+      showSuccessToast(
+        value
+          ? "ざっくり依頼の自動振り分けをオンにしました。"
+          : "ざっくり依頼の自動振り分けをオフにしました。",
+        { source: "account-routing" },
+      );
     } catch {
-      setError(true);
+      showErrorToast(
+        "設定を保存できません。ブラウザの保存設定を確認してください。",
+        { source: "account-routing" },
+      );
     }
   }
 
@@ -135,11 +141,6 @@ function RoutingPreference({
           を利用できる場合は、分類・匿名の候補番号・実績件数のみを送ります。依頼本文や名前は送りません。オフなら自動で割り振りません。
         </p>
         <p>設定はこのブラウザのボードごとに保存します。</p>
-        {error && (
-          <p role="alert">
-            設定を保存できません。ブラウザの保存設定を確認してください。
-          </p>
-        )}
       </div>
     </Group>
   );
@@ -203,36 +204,20 @@ export default function AccountContent({
   const [iconOverride, setIconOverride] = useState<string | null>();
   const revision = iconOverride === undefined ? iconRevision : iconOverride;
 
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [editingProfile, setEditingProfile] = useState(false);
-  const feedback = error ? (
-    <p className="error" role="alert">
-      {error}
-    </p>
-  ) : notice ? (
-    <p className="notice" role="status">
-      {notice}
-    </p>
-  ) : null;
-
   async function run(
     operation: () => Promise<{ error: { status?: number } | null }>,
     success: string,
-    profileChange = false,
   ) {
     if (busy) return;
-    setEditingProfile(profileChange);
     setBusy(true);
-    setError("");
-    setNotice("");
     try {
       const result = await operation();
       if (result.error) {
-        setError(
+        showErrorToast(
           result.error.status === 401 || result.error.status === 403
             ? "再ログインしてからお試しください。"
             : "操作を完了できませんでした。もう一度お試しください。",
+          { source: "account" },
         );
         return;
       }
@@ -240,11 +225,12 @@ export default function AccountContent({
         location.replace("/login");
         return;
       }
-      setNotice(success);
+      showSuccessToast(success, { source: "account" });
       refresh();
     } catch {
-      setError(
+      showErrorToast(
         "操作を完了できませんでした。通信と端末の設定をご確認ください。",
+        { source: "account" },
       );
     } finally {
       setBusy(false);
@@ -263,7 +249,6 @@ export default function AccountContent({
         void run(
           () => client.updateUser({ name: displayName.trim() }),
           "名前を保存しました。",
-          true,
         );
       }}
     >
@@ -273,10 +258,6 @@ export default function AccountContent({
           value={displayName}
           onChange={(e) => {
             setDisplayName(e.target.value);
-            if (editingProfile) {
-              setNotice("");
-              setError("");
-            }
           }}
           autoComplete="name"
           required
@@ -310,7 +291,6 @@ export default function AccountContent({
           <div className="account-fields">
             {iconEditor}
             {profile}
-            {editingProfile && feedback}
           </div>
         </details>
       ) : (
@@ -384,9 +364,9 @@ export default function AccountContent({
             onSubmit={(e) => {
               e.preventDefault();
               if (!window.isSecureContext || !window.PublicKeyCredential) {
-                setEditingProfile(false);
-                setError(
+                showErrorToast(
                   "この環境ではパスキーを登録できません。対応ブラウザでお試しください。",
+                  { source: "account" },
                 );
                 return;
               }
@@ -414,13 +394,11 @@ export default function AccountContent({
               パスキーを{keys.length ? "追加" : "登録"}
             </button>
           </form>
-          {compact && !editingProfile && feedback}
         </Group>
       )}
       {boardId && (
         <RoutingPreference key={boardId} boardId={boardId} compact={compact} />
       )}
-      {!compact && feedback}
       {!compact && (
         <section className="account-section">
           <h2>プロフィール</h2>

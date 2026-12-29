@@ -160,7 +160,8 @@ function createDependencyView(root) {
     lastSource = [source, authenticated, loadingMarkup, candidates];
     if (loadingMarkup) {
       disconnect?.();
-      controls.hidden = true;
+      controls.hidden = false;
+      controls.inert = true;
       if (lastView !== loadingMarkup) contents.innerHTML = loadingMarkup;
       lastView = loadingMarkup;
       return;
@@ -173,6 +174,7 @@ function createDependencyView(root) {
     const graph = dependencyGraph(source, authenticated);
     const { tasks, dependents, ids, waiting } = graph;
     const blockedOnly = filter.getAttribute("aria-pressed") === "true";
+    controls.inert = false;
     controls.hidden = !dependents.length;
     modes.forEach(button => button.setAttribute("aria-pressed", String((button.dataset.mode === "stage") === stageMode)));
     const ready = candidates.filter(({ id }) => tasks.has(id) && ids.has(id));

@@ -98,7 +98,6 @@ function editTaskTags(task, project) {
   const box = workDialog("タグを編集");
   box.querySelector(".work-body").innerHTML = `<form class="tag-assignment">
     <fieldset class="task-tag-picker"></fieldset>
-    <p role="alert" hidden></p>
     <button type="submit" class="s-primary">保存</button>
   </form>`;
   const form = box.querySelector("form");
@@ -107,19 +106,19 @@ function editTaskTags(task, project) {
     event.preventDefault();
     if (form.inert) return;
     const submit = form.querySelector('[type="submit"]');
-    const error = form.querySelector('[role="alert"]');
     form.inert = true;
-    error.hidden = true;
     window.takaLoading?.setButtonBusy(submit, true);
     try {
       await liveBoard.api(task.id + "/tags", "PATCH", {
         tagIds: selectedTagIds(form), tagRevision: task.tagRevision,
       });
       box.close();
+      window.takaToast?.success("タグを更新しました。", { source: "task-tags" });
       await liveBoard.syncAfterSave();
     } catch (failure) {
-      error.textContent = failure.message;
-      error.hidden = false;
+      window.takaToast?.error(failure.message || "タグを保存できませんでした。", {
+        source: "task-tags",
+      });
     } finally {
       form.inert = false;
       window.takaLoading?.setButtonBusy(submit, false);
@@ -286,7 +285,6 @@ async function openTask(row, origin) {
     const aiFeedHtml = `<div class="w-feed"><div class="w-heading"><h2>${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}報告履歴</h2><small>日本時間</small></div>
       ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || ownerCompletionEntry || `<div class="w-empty">${empty}</div>`}
       ${artifactButton(task)}
-      ${isSharedTask ? '<p class="memo-quote-status" data-memo-quote-status role="status" hidden></p>' : ""}
       ${cancelled ? "" : ownerCompleteComposer || (task.latestKind === "question" && canReply ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : "")}
       </div>`;
     const activityMainHtml = isSharedTask
@@ -485,7 +483,6 @@ function duplicateSection(group, task) {
     ).join("")}</ul>` : ""}
     ${count === 0 ? '<p class="detail-utility-muted duplicate-empty">まとまっているタスクはありません。</p>' : ""}
     ${suggestionsHtml}
-    <p role="alert" hidden></p>
   </section>`;
 }
 
@@ -493,7 +490,6 @@ function bindDuplicateActions(task, row, origin) {
   const group = task.duplicateGroup;
   const section = dialog.querySelector(".task-duplicates");
   if (!group || !section) return;
-  const alert = section.querySelector('[role="alert"]');
   const save = async (id, representativeId, version) => {
     await liveBoard.api(id + "/duplicates", "PATCH", { representativeId, version });
   };
@@ -518,26 +514,28 @@ function bindDuplicateActions(task, row, origin) {
       const quickButtons = [...section.querySelectorAll("[data-duplicate-quick-link]")];
       for (const btn of quickButtons) btn.disabled = true;
       window.takaLoading?.setButtonBusy(quickLink, true);
-      alert.hidden = true;
       try {
         await save(row.id, targetId, group.version);
+        window.takaToast?.success("代表タスクにまとめました。", { source: "task-duplicates" });
         reload();
       } catch (error) {
-        alert.textContent = error.message;
-        alert.hidden = false;
+        window.takaToast?.error(error.message || "まとめられませんでした。", {
+          source: "task-duplicates",
+        });
         window.takaLoading?.setButtonBusy(quickLink, false);
         for (const btn of quickButtons) btn.disabled = false;
       }
     } else if (detach && !detach.disabled) {
       const member = group.members.find((m) => m.id === detach.dataset.duplicateDetach);
       detach.disabled = true;
-      alert.hidden = true;
       try {
         await save(member?.id ?? row.id, null, member?.version ?? group.version);
+        window.takaToast?.success("まとめを解除しました。", { source: "task-duplicates" });
         reload();
       } catch (error) {
-        alert.textContent = error.message;
-        alert.hidden = false;
+        window.takaToast?.error(error.message || "まとめを解除できませんでした。", {
+          source: "task-duplicates",
+        });
         detach.disabled = false;
       }
     }
@@ -553,13 +551,12 @@ function openDuplicatePicker(task, save, opener) {
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
     <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" ${focusHeading ? "" : "autofocus"}>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
-    <p role="alert" hidden></p><div class="duplicate-actions">
+    <div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
   const input = picker.querySelector("input");
   const target = picker.querySelector("select");
   const cancel = picker.querySelector("[data-duplicate-cancel]");
   const submit = picker.querySelector('[type="submit"]');
-  const alert = picker.querySelector('[role="alert"]');
   const candidates = rows.filter(
     (r) =>
       r.id !== task.id &&
@@ -607,14 +604,17 @@ function openDuplicatePicker(task, save, opener) {
   picker.querySelector("form").onsubmit = async (event) => {
     event.preventDefault();
     if (!target.value || submit.disabled) return;
-    alert.hidden = true;
     submit.disabled = target.disabled = input.disabled = dismiss.disabled = cancel.disabled = true;
+    window.takaLoading?.setButtonBusy?.(submit, true);
     try {
       await save(target.value);
       picker.close();
+      window.takaToast?.success("代表タスクにまとめました。", { source: "task-duplicates" });
     } catch (error) {
-      alert.textContent = error.message;
-      alert.hidden = false;
+      window.takaLoading?.setButtonBusy?.(submit, false);
+      window.takaToast?.error(error.message || "まとめられませんでした。", {
+        source: "task-duplicates",
+      });
       submit.disabled = target.disabled = input.disabled = dismiss.disabled = cancel.disabled = false;
       (target.nextElementSibling?.querySelector("button") || input).focus();
     }
@@ -660,7 +660,7 @@ function followupCard(proposal) {
     <div class="task-buttons">
       ${allowed ? `<button class="detail-utility-action" type="button" data-followup-decision="approve">${action}</button>` : ""}
       <button class="detail-utility-quiet" type="button" data-followup-decision="reject">却下</button>
-    </div><p role="alert" hidden></p>`}
+    </div>`}
   </article>`;
 }
 
@@ -677,8 +677,6 @@ function bindFollowups(task, root = dialog, onVote) {
     card.dataset.sending = "true";
     const buttons = card.querySelectorAll("button");
     buttons.forEach((element) => { element.disabled = true; });
-    const errorText = card.querySelector('[role="alert"]');
-    errorText.hidden = true;
     try {
       const response = await postProposalDecision(task, "followups", proposal.id, button.dataset.followupDecision);
       Object.assign(proposal, response);
@@ -695,8 +693,9 @@ function bindFollowups(task, root = dialog, onVote) {
       await liveBoard.syncAfterSave();
     } catch (error) {
       if (!card.isConnected) return;
-      errorText.textContent = error.message;
-      errorText.hidden = false;
+      window.takaToast?.error(error.message || "操作を完了できませんでした。", {
+        source: "followup",
+      });
       buttons.forEach((element) => { element.disabled = false; });
       delete card.dataset.sending;
       if (document.activeElement === document.body) button.focus({ preventScroll: true });
@@ -966,7 +965,7 @@ function taskControls(task) {
     ${action("cancel", "stop", "中止", "中止する")}`
     }
     ${saveRecipe}
-    </div><p role="alert" hidden></p></section>`;
+    </div></section>`;
 }
 
 function bindTaskActions(task) {
@@ -1012,11 +1011,9 @@ function bindTaskActions(task) {
         workflow: cleanWorkflow,
       }, {
         onSaved: (name) => {
-          const message = actions.querySelector('[role="alert"]');
-          if (message) {
-            message.hidden = false;
-            message.textContent = `レシピ「${name}」を保存しました。`;
-          }
+          window.takaToast?.success(`レシピ「${name}」を保存しました。`, {
+            source: "task-templates",
+          });
         },
       });
       return;
@@ -1036,11 +1033,9 @@ function bindTaskActions(task) {
       } catch (error) {
         if (actions.isConnected) {
           actions.inert = false;
-          const message = actions.querySelector('[role="alert"]');
-          if (message) {
-            message.hidden = false;
-            message.textContent = error.message;
-          }
+          window.takaToast?.error(error.message || "操作を完了できませんでした。", {
+            source: "task-actions",
+          });
         }
       }
     };
@@ -1097,7 +1092,6 @@ function attachmentSection(readOnly = false) {
       <p id="attachment-hint" class="detail-utility-muted attachment-hint">${hint}</p>
     </form>`}
     <p class="detail-utility-muted attachment-status" role="status">添付ファイルを読み込んでいます…</p>
-    <p class="attachment-error" role="alert" hidden></p>
     <ul class="detail-utility-list"></ul><button class="detail-utility-quiet" type="button" data-attachments-more hidden>添付ファイルをもっと表示</button>
     <div class="attachment-preview"></div>
   </section>`;
@@ -1123,7 +1117,6 @@ function bindAttachments(task, readOnly = false) {
   };
   if (input && clear && submit) {
     input.onchange = () => {
-      alert.hidden = true;
       syncSelection();
       if (!selection.hidden && selection.getBoundingClientRect().bottom > innerHeight - 118)
         selection.scrollIntoView({block:"center",behavior:"instant"});
@@ -1131,7 +1124,6 @@ function bindAttachments(task, readOnly = false) {
     clear.onclick = () => {
       if (submit.disabled) return;
       input.value = "";
-      alert.hidden = true;
       syncSelection();
       input.focus({preventScroll:true});
     };
@@ -1146,12 +1138,12 @@ function bindAttachments(task, readOnly = false) {
     status.classList.toggle("attachment-empty", empty);
     status.textContent = message;
   };
-  const alert = section.querySelector(".attachment-error");
   let cursor = null;
   let operation = 0;
   const fail = (error) => {
-    alert.textContent = error.message;
-    alert.hidden = false;
+    window.takaToast?.error(error?.message || "添付ファイルの操作に失敗しました。", {
+      source: "attachments",
+    });
   };
   async function api(url, options) {
     const response = await fetch(url, options);
@@ -1207,14 +1199,14 @@ function bindAttachments(task, readOnly = false) {
         const warning = file.deleteOnly ? "\n担当AIは今後取得できません。取得済みの内容は回収できません。" : "";
         if (!confirm(file.name + " を削除しますか？" + warning)) return;
         remove.disabled = true;
-        alert.hidden = true;
         try {
           await api(path, { method: "DELETE" });
           if (!section.isConnected) return;
           if (preview.dataset.file === file.id) preview.replaceChildren();
           row.remove();
           updateCount();
-          setStatus("添付ファイルを削除しました。");
+          setStatus(list.childElementCount ? "" : "添付ファイルはありません。", !list.childElementCount);
+          window.takaToast?.success("添付ファイルを削除しました。", { source: "attachments" });
           input?.focus();
         } catch (error) {
           fail(error);
@@ -1233,12 +1225,14 @@ function bindAttachments(task, readOnly = false) {
       sharing.append(share, "担当 AI と共有");
       share.onchange = async () => {
         share.disabled = true;
-        alert.hidden = true;
         try {
           const saved = await api(path, { method:"PATCH", headers:{ "Content-Type":"application/json" },
             body:JSON.stringify({ shared:share.checked }) });
           file.shared = saved.shared;
-          setStatus(file.shared ? "担当 AI に共有しました。" : "共有を解除しました。");
+          window.takaToast?.success(
+            file.shared ? "担当 AI に共有しました。" : "共有を解除しました。",
+            { source: "attachments" },
+          );
         } catch (error) { fail(error); }
         finally { share.checked = file.shared; share.disabled = false; }
       };
@@ -1250,7 +1244,6 @@ function bindAttachments(task, readOnly = false) {
   async function load(after = null) {
     const current = ++operation;
     more.disabled = true;
-    alert.hidden = true;
     try {
       const { attachments, cursor: next } = await api(base + (after ? "?cursor=" + encodeURIComponent(after) : ""));
       if (current !== operation || !section.isConnected) return;
@@ -1274,7 +1267,6 @@ function bindAttachments(task, readOnly = false) {
       event.preventDefault();
       const file = input.files?.[0];
       if (!file || submit.disabled || event.submitter !== submit) return;
-      alert.hidden = true;
       const extension = file.name.toLowerCase().split(".").at(-1);
       const media = {
         png: "image/png",
@@ -1299,6 +1291,7 @@ function bindAttachments(task, readOnly = false) {
       }
       submit.disabled = true;
       input.disabled = clear.disabled = true;
+      window.takaLoading?.setButtonBusy?.(submit, true);
       try {
         const stored = await api(base, {
           method: "POST",
@@ -1311,10 +1304,12 @@ function bindAttachments(task, readOnly = false) {
         form.reset();
         syncSelection();
         updateCount();
-        setStatus("ファイルを添付しました。");
+        setStatus("", false);
+        window.takaToast?.success("ファイルを添付しました。", { source: "attachments" });
       } catch (error) {
         fail(error);
       } finally {
+        window.takaLoading?.setButtonBusy?.(submit, false);
         submit.disabled = false;
         input.disabled = clear.disabled = false;
         if (selection.hidden && section.isConnected) input.focus({ preventScroll: true });
@@ -1357,7 +1352,6 @@ function teamMemosShell() {
       <span>共有メンバー専用のメモ欄です（<strong>AI には共有・送信されません</strong>）</span>
     </div>
     <p class="memo-status" data-memo-status role="status">チームメモを読み込んでいます…</p>
-    <p class="memo-error" data-memo-error role="alert" hidden></p>
     <ul class="memo-list" data-memo-list></ul>
     <div class="memo-composer-wrap" data-memo-composer-wrap></div>
   </div>`;
@@ -1408,7 +1402,6 @@ function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
   const memosPanel = dialog.querySelector("#detail-panel-memos");
   const badge = dialog.querySelector("[data-memo-badge]");
   const statusEl = dialog.querySelector("[data-memo-status]");
-  const errorEl = dialog.querySelector("[data-memo-error]");
   const listEl = dialog.querySelector("[data-memo-list]");
   const composerWrap = dialog.querySelector("[data-memo-composer-wrap]");
   if (!tablist || !aiTab || !memosTab || !aiPanel || !memosPanel || !listEl || !composerWrap) return;
@@ -1523,11 +1516,9 @@ function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
     aiTextarea.dispatchEvent(new Event("input", { bubbles: true }));
     aiTextarea.focus({ preventScroll: false });
     aiTextarea.setSelectionRange(aiTextarea.value.length, aiTextarea.value.length);
-    const quoteStatus = aiPanel.querySelector("[data-memo-quote-status]");
-    if (quoteStatus) {
-      quoteStatus.textContent = "メモの内容を AI 返信の下書きに引用しました（まだ送信されていません）。";
-      quoteStatus.hidden = false;
-    }
+    window.takaToast?.info("メモの内容を AI 返信の下書きに引用しました（まだ送信されていません）。", {
+      source: "team-memos",
+    });
   });
 
   const mountComposer = () => {
@@ -1671,7 +1662,6 @@ function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
       const body = textarea.value.trim();
       if (!body || form.inert) return;
       form.inert = true;
-      if (errorEl) errorEl.hidden = true;
       window.takaLoading?.setButtonBusy(submitBtn, true);
       try {
         const res = await liveBoard.api(task.id + "/memos", "POST", {
@@ -1690,10 +1680,9 @@ function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
         renderList();
         syncBadge();
       } catch (failure) {
-        if (errorEl) {
-          errorEl.textContent = failure.message || "チームメモを投稿できませんでした。";
-          errorEl.hidden = false;
-        }
+        window.takaToast?.error(failure.message || "チームメモを投稿できませんでした。", {
+          source: "team-memos",
+        });
       } finally {
         form.inert = false;
         window.takaLoading?.setButtonBusy(submitBtn, false);
@@ -1719,11 +1708,12 @@ function bindTaskMemos(task, row, { canReply, cancelled, roleLabels }) {
       if (!memosPanel.hidden) markReadIfNeeded();
     } catch (failure) {
       if (!memosPanel.isConnected || dialog.dataset.task !== task.id) return;
-      if (statusEl) statusEl.hidden = true;
-      if (errorEl) {
-        errorEl.textContent = failure.message || "チームメモを取得できませんでした。";
-        errorEl.hidden = false;
+      const msg = failure.message || "チームメモを取得できませんでした。";
+      if (statusEl) {
+        statusEl.textContent = msg;
+        statusEl.hidden = false;
       }
+      window.takaToast?.error(msg, { source: "team-memos" });
     }
   })();
 }

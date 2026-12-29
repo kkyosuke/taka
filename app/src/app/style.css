@@ -1,5 +1,6 @@
 @import "../../public/live/plan-dialog.css";
 @import "../../public/live/loading-ui.css";
+@import "../../public/live/toast-ui.css";
 
 :root {
   color-scheme: light;
@@ -704,11 +705,6 @@ main:has(.legal-form) {
   font-size: 13px;
   color: var(--muted);
   line-height: 1.65;
-}
-.board-plan .plan-feedback {
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 600;
 }
 .plan-subheading {
   margin: 0;
