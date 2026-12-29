@@ -211,6 +211,7 @@ test("承認・許可・2択の Todo カードを左右スワイプで判断し�
     { x: dx0 - 104, y: dy0 + 2 },
   );
   await expect(bar).toContainText("「拒否」で送信します…");
+  await expect(bar.locator(".undo-snackbar__flight")).toHaveCount(0);
   await bar.getByRole("button", { name: "閉じる" }).click();
   await expect(page.locator("#cards [data-binary-pending]")).toHaveCount(0);
   await expect(activeDeck().locator("h1")).toHaveText("通知文面の2択確認");

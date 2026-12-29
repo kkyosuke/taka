@@ -16,7 +16,7 @@
       return {
         mode: "review",
         left: { kind: "decision", value: "request_changes", label: "修正依頼", tone: "warn" },
-        right: { kind: "decision", value: "approve", label: "承認", tone: "positive" },
+        right: { kind: "decision", value: "approve", approval: true, label: "承認", tone: "positive" },
       };
     }
     if (questionType === "permission") {
@@ -169,7 +169,7 @@
     bindDeck(deck, {
       mode: "proposal",
       left: { value: "reject", label: "却下", tone: "danger" },
-      right: { value: "approve", label: action, tone: "positive" },
+      right: { value: "approve", approval: true, label: action, tone: "positive" },
     });
   }
 
@@ -205,7 +205,7 @@
       if (!deck.dataset.binaryPending) clearDrag(deck, card);
     }
 
-    function deferChoice(deck, side, label, commit, undo, release) {
+    function deferChoice(deck, side, choice, commit, undo, release) {
       if (!window.takaUndo) return commit();
       const card = deck.querySelector("article.card") || deck;
       card.inert = true;
@@ -222,7 +222,8 @@
         }
       };
       window.takaUndo.show({
-        message: `「${label}」で送信します…`,
+        message: `「${choice.label}」で送信します…`,
+        approval: choice.approval,
         duration: 3000,
         onUndo: () => finish(undo),
         onCommit: () => finish(commit),
@@ -234,7 +235,7 @@
       if (spec.mode === "proposal") {
         const button = deck.querySelector(`[data-vote="${choice.value}"]`);
         if (!button || button.disabled || button.closest("[inert]")) return;
-        return deferChoice(deck, side, choice.label, () => button.click(), null, release);
+        return deferChoice(deck, side, choice, () => button.click(), null, release);
       }
       const form = deck.querySelector("form.reply");
       const field = form?.querySelector("textarea");
@@ -254,7 +255,7 @@
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }
 
-      deferChoice(deck, side, choice.label, () => {
+      deferChoice(deck, side, choice, () => {
         if (form.isConnected && !submitBtn.disabled) form.requestSubmit(submitBtn);
       }, () => {
         if (choice.kind === "decision") {

@@ -148,7 +148,37 @@
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
   }
 
+  let undoObserver = null;
+  function syncUndo() {
+    undoObserver?.disconnect();
+    undoObserver = null;
+    const el = activeEl;
+    if (!el) return;
+    const bar = document.querySelector?.(".undo-snackbar");
+    el.style.removeProperty("--taka-undo-gap");
+    if (!bar) {
+      delete el.dataset.aboveUndo;
+      return;
+    }
+    el.dataset.aboveUndo = "true";
+    if (bar.dataset.approval === undefined) return;
+
+    // Allow for the flight arc, toast entrance, base inset difference and a visible gap.
+    const measure = () => {
+      const bird = bar.querySelector(".undo-snackbar__flight");
+      const gap = bar.offsetHeight + (bird?.offsetHeight ?? 0) + 32;
+      el.style.setProperty("--taka-undo-gap", gap + "px");
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      undoObserver = new ResizeObserver(measure);
+      undoObserver.observe(bar);
+    }
+  }
+
   function removeEl() {
+    undoObserver?.disconnect();
+    undoObserver = null;
     viewportCleanup?.();
     viewportCleanup = null;
     if (activeEl?.matches?.(":popover-open")) {
@@ -262,9 +292,6 @@
     if (interactive) {
       el.dataset.interactive = "true";
     }
-    if (document.querySelector?.(".undo-snackbar")) {
-      el.dataset.aboveUndo = "true";
-    }
     el.setAttribute("role", tone === "error" ? "alert" : "status");
     el.setAttribute("aria-live", tone === "error" ? "assertive" : "polite");
     el.setAttribute("aria-atomic", "true");
@@ -356,6 +383,7 @@
     };
 
     activeEl = el;
+    syncUndo();
     mountIn(resolveMountHost());
     viewportCleanup = bindViewportPosition(el);
     return handle;
@@ -375,6 +403,7 @@
     ERROR_DURATION,
     clampDuration,
     createToastController,
+    syncUndo,
     show: showToast,
     success: (message, options = {}) => showToast(message, { ...options, tone: "success" }),
     info: (message, options = {}) => showToast(message, { ...options, tone: "info" }),

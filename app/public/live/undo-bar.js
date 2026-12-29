@@ -138,6 +138,7 @@
     }
     activeBar?.remove();
     activeBar = null;
+    window.takaToast?.syncUndo?.();
   }
 
   function showSnackbar(options) {
@@ -207,6 +208,20 @@
 
     bar.append(text, undoBtn, closeBtn, progress);
 
+    if (options.approval) {
+      bar.dataset.approval = "";
+      const profile = window.takaCompanion?.current?.profile;
+      if (profile) {
+        const bird = document.createElement("img");
+        bird.className = "undo-snackbar__flight";
+        bird.alt = "";
+        bird.setAttribute("aria-hidden", "true");
+        bird.onerror = () => bird.remove();
+        bird.src = profile;
+        bar.append(bird);
+      }
+    }
+
     const setPaused = (paused) => {
       bar.toggleAttribute("data-paused", paused);
       if (paused) handle.pause();
@@ -258,6 +273,7 @@
           /* Fallback to fixed positioning if showPopover is blocked. */
         }
       }
+      window.takaToast?.syncUndo?.();
       if (targetHost !== document.body && typeof targetHost.addEventListener === "function") {
         targetHost.addEventListener(
           "close",

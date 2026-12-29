@@ -92,7 +92,7 @@ test("提案だけでも相棒が着地し、右スワイプの取消・保存�
   expect((await api("?q=" + encodeURIComponent(title))).tasks).toHaveLength(1);
 });
 
-test("最後の1枚は取り消し中に相棒が旋回し、送信中に別タブを往復しても決定と件数を保つ", async ({ page }) => {
+test("最後の1枚は承認通知の上を相棒が飛び、送信中に別タブを往復しても決定と件数を保つ", async ({ page }) => {
   const { id, api, title } = await propose(page, "todo-swipe-pending");
   const path = "**/api/tasks/" + id + "/followups/*/decision";
   let resume!: () => void;
@@ -107,6 +107,8 @@ test("最後の1枚は取り消し中に相棒が旋回し、送信中に別タ�
   await swipe(page, page.locator("#cards .question"), [24, 72, 110]);
   const stage = page.locator(".todo-flight-stage");
   await expect(stage).toHaveAttribute("data-phase", "orbit");
+  await expect(stage).toBeHidden();
+  await expect(page.locator(".undo-snackbar__flight")).toBeVisible();
   await expect(page.locator(".todo-swipe-wait img")).toBeHidden();
   await expect(page.locator("#todo-compact-status")).toBeHidden();
   expect(saves).toBe(0);

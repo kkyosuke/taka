@@ -21,8 +21,8 @@ function loadBinarySwipe() {
       paused?: boolean,
     ) => {
       mode: string;
-      left: { kind: string; value: string; label: string; tone: string };
-      right: { kind: string; value: string; label: string; tone: string };
+      left: { kind: string; value: string; label: string; tone: string; approval?: boolean };
+      right: { kind: string; value: string; label: string; tone: string; approval?: boolean };
     } | null;
     classifyBinarySwipe: (
       dx: number,
@@ -39,6 +39,10 @@ test("binarySwipeSpec は review・permission・2択 choice のみを対象に�
   assert.equal(review.mode, "review");
   assert.equal(review.left.value, "request_changes");
   assert.equal(review.right.value, "approve");
+  assert.equal(review.right.approval, true);
+  assert.equal(review.left.approval, undefined);
+  assert.equal(binarySwipeSpec("permission", null)?.right.approval, undefined);
+  assert.equal(binarySwipeSpec("choice", ["approve", "承認"])?.right.approval, undefined);
 
   const permission = binarySwipeSpec("permission", null);
   assert.ok(permission);

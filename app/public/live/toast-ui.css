@@ -33,11 +33,11 @@
 }
 
 .taka-toast[data-above-undo="true"] {
-  bottom: calc(var(--taka-toast-bottom, 24px) + 68px);
+  bottom: calc(var(--taka-toast-bottom, 24px) + var(--taka-undo-gap, 68px));
 }
 
 .taka-toast[popover][data-above-undo="true"] {
-  inset: auto 0 calc(var(--taka-toast-bottom, 24px) + 68px) 0;
+  inset: auto 0 calc(var(--taka-toast-bottom, 24px) + var(--taka-undo-gap, 68px)) 0;
 }
 
 .taka-toast[data-interactive="true"] {
@@ -187,7 +187,7 @@
       var(
         --taka-toast-bottom,
         calc(112px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom, 0px))
-      ) + 68px
+      ) + var(--taka-undo-gap, 68px)
     );
   }
 
@@ -197,7 +197,7 @@
         var(
           --taka-toast-bottom,
           calc(112px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom, 0px))
-        ) + 68px
+        ) + var(--taka-undo-gap, 68px)
       )
       0;
   }

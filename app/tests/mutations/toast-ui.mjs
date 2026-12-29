@@ -13,6 +13,8 @@ export default {
     imageEditorCss: "public/live/image-editor.css",
   },
   cases: [
+    ["toastJs", "bar.offsetHeight + (bird?.offsetHeight ?? 0) + 32", "bar.offsetHeight + 32"],
+    ["toastJs", "delete el.dataset.aboveUndo;", "/* stale Undo offset */"],
     [
       "toastJs",
       "return Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(raw)));",
