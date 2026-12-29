@@ -199,7 +199,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         plan.elements.priority.add(new Option(label, value));
       plan.elements.priority.value = priority ?? "normal";
       mountBoardChoices(plan);
-      plan.oninput = plan.onchange = readPlan;
+      // Partial native fields can change validity without changing their value.
+      plan.oninput = plan.onchange = plan.onkeyup = plan.onfocusout = readPlan;
       readPlan();
       if (!isLive) syncAttachmentNote();
     }

@@ -1179,10 +1179,10 @@ dialog:not(.hayate-ask) {
   font-size:12px; font-weight:650; white-space:nowrap;
 }
 .task-links .link-count[hidden], .task-workflow .workflow-count[hidden], .request-composer .task-workflow[hidden] { display:none; }
-.request-composer :is(.task-links,.task-workflow,.drawing) {
+.request-composer :is(.task-links,.task-workflow,.drawing,.request-original-description) {
   margin:0; min-width:0; border-radius:15px; border:1px solid var(--edge,#d4e2f5);
 }
-.request-composer :is(.task-links,.task-workflow) > summary,
+.request-composer :is(.task-links,.task-workflow,.request-original-description) > summary,
 .request-composer .drawing > .drawing-head {
   display:flex; align-items:center; gap:8px; min-height:50px; padding:8px 12px;
   border-radius:14px; color:var(--accent,#234fb2); font-weight:700; list-style:none;
@@ -1213,6 +1213,10 @@ dialog:not(.hayate-ask) {
 }
 .request-composer details[open] > summary svg:last-child { transform:rotate(-90deg); }
 .request-composer summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.request-original-description > div {
+  max-height:10em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  padding:10px 12px; font-size:14px; line-height:1.6;
+}
 .request-composer :is(.task-links,.task-workflow)[open] { padding:0 12px 12px; }
 .request-composer :is(.task-links,.task-workflow)[open] > summary {
   margin:0 -12px 12px; border-radius:14px 14px 0 0; border-bottom:1px solid var(--edge,#d4e2f5);

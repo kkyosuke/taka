@@ -9,6 +9,7 @@ export default {
     liveClient: "public/live/hayate-live.js",
     contextsClient: "public/live/hayate-contexts.js",
     actionsClient: "public/live/hayate-actions.js",
+    requestsClient: "public/live/requests.js",
     viewsClient: "public/live/hayate-views.js",
   },
   cases: [
@@ -34,6 +35,10 @@ export default {
     ["relay", "if (\n          !canEditProjectTasks(freshAccess.role) &&\n          (call.name === \"propose_task\" || call.name === \"propose_action\" || call.name === \"propose_bulk\")\n        ) {\n          return { data: { error: \"action_unavailable\" } };\n        }", "if (false) {\n          return { data: { error: \"action_unavailable\" } };\n        }"],
     // client helpers
     ["actionsClient", "matches.length === 1 ? matches[0] : null", "matches[0] ?? null"],
+    ["actionsClient", "!proposal.fromLookup && proposal.tool !== \"propose_action\"", "false"],
+    ["actionsClient", "return /(?:確定|確てい|かくてい)", "return /(?:確てい|かくてい)"],
+    ["requestsClient", "input.validity && !input.validity.valid", "false"],
+    ["requestsClient", "replacement + original.slice(prefixLength)", "replacement"],
     ["actionsClient", "if (!Object.hasOwn(proposal, key)) continue;", "if (proposal[key] == null) continue;"],
     ["liveClient", "setState(\"ended\");\n        render();", "setState(\"idle\");"],
     ["liveClient", "if (myGen !== generation || state === \"idle\" || state === \"error\" || state === \"ended\") return;\n      if (!isReady) {", "if (myGen !== generation || state === \"idle\" || state === \"error\") return;\n      if (!isReady) {"],

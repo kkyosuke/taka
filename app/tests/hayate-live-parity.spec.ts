@@ -125,8 +125,14 @@ for (const width of [1280, 390]) {
       await ctxBtn.click();
       const picker = chat.locator(".hayate-context-picker");
       await expect(picker).toBeVisible();
-      await picker.locator(".hayate-ctx-picker-search").fill(`添付テスト案件${i}`);
-      await picker.locator("[role=option]").first().click();
+      const search = picker.locator(".hayate-ctx-picker-search");
+      const before = await search.boundingBox();
+      if (i === 1 && width === 390) await saveEvidence(page, "picker-before-390.png");
+      await search.fill(`添付テスト案件${i}`);
+      await expect(picker.locator("[role=option]")).toHaveCount(1);
+      expect(await search.boundingBox()).toEqual(before);
+      if (i === 1 && width === 390) await saveEvidence(page, "picker-after-390.png");
+      await picker.locator("[role=option]").click();
     }
     await expect(chat.locator(".hayate-context-inline .hayate-ctx-chip")).toHaveCount(5);
 

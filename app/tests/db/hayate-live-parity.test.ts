@@ -738,7 +738,41 @@ test("ハヤテの編集案は選択内で番号が一意のときだけ開き�
   const suggestion = hayateEditSuggestion(edit, 2);
   assert.deepEqual({ ...suggestion.changes }, { title: "確認", dueOn: null });
   assert.ok(suggestion.lines.includes("期限　解除"));
+  assert.equal(hayateEditSuggestion({ action: "edit" }, 2), undefined);
+  assert.equal(hayateEditSuggestion({ action: "edit", fromLookup:true }, 2).heading, "日付・依頼を編集");
+  assert.equal(hayateEditSuggestion({ tool:"propose_action", action:"edit" }, 2).heading, "日付・依頼を編集");
   assert.equal(hayateEditSuggestion({ action: "pause", title: "確認" }, 2), undefined);
+});
+
+test("確定の依頼と、未確定の説明や通常の相談を区別する", () => {
+  const src = readFileSync("public/live/hayate-actions.js", "utf8");
+  const asks = runInNewContext(src + "\nhayateRequestsConfirmation");
+  for (const text of ["画面から確定をお願いします。", "確定して下さい", "「変更を確定」を押してください", "確定ボタンをタップしてね"]) {
+    assert.equal(asks(text), true, text);
+  }
+  for (const text of ["会場は未確定です。", "確定していません。", "確定する必要はありません。", "開始と期限が未設定です。"]) {
+    assert.equal(asks(text), false, text);
+  }
+});
+
+test("日程の入力途中は空欄と区別し、作業内容の変更は表示した範囲に限る", () => {
+  const src = readFileSync("public/live/requests.js", "utf8");
+  const { validateRequestStartInputs, mergeRequestDescription } = runInNewContext(
+    src + "\n({ validateRequestStartInputs, mergeRequestDescription })",
+    { window: { takaTaskStart: { compose: () => ({value:null}), parse: () => null, validateAgainstDueOn: () => null } } },
+  );
+  const blank = { value:"", validity:{ valid:true } };
+  const partial = { value:"", validity:{ valid:false } };
+  const fields = { startDate:blank, startTime:blank, dueOn:blank };
+  assert.equal(validateRequestStartInputs(fields).error, null);
+  for (const key of Object.keys(fields)) {
+    const result = validateRequestStartInputs({ ...fields, [key]:partial });
+    assert.ok(result.error);
+    assert.equal(result.focusEl, partial);
+  }
+  assert.equal(mergeRequestDescription("前の文章", "新しい文章"), "新しい文章");
+  assert.equal(mergeRequestDescription("掲載\n📅末尾", "追記済み", 2), "追記済み\n📅末尾");
+  assert.equal(mergeRequestDescription("先頭と末尾", "", 3), "末尾");
 });
 
 test("クライアント純粋関数: hayateTaskStatus・hayateAvailableActions・hayateDayItems・hayateDayDelayedChildren", () => {

@@ -193,6 +193,7 @@ function createHayateLiveController({
   let userCaption = "";
   let assistantCaption = "";
   let toolTurn = null;
+  let suppressConfirmation = false;
   let workspace = false;
   let sentSelection = emptySelectionKey;
   let prompt = "";
@@ -206,6 +207,7 @@ function createHayateLiveController({
         onTurn?.({ question, answer: assistantCaption || "（音声で回答しました）" });
     }
     toolTurn = null;
+    suppressConfirmation = false;
     userCaption = "";
     assistantCaption = "";
   }
@@ -614,7 +616,8 @@ function createHayateLiveController({
     }
     const outputEl = stage.querySelector("[data-live-output]");
     if (outputEl) {
-      outputEl.textContent = assistantCaption ? `${companion.name}: ${assistantCaption}` : "";
+      const caption = suppressConfirmation ? "確定できる変更案はありません。" : assistantCaption;
+      outputEl.textContent = caption ? `${companion.name}: ${caption}` : "";
       outputEl.hidden = !assistantCaption;
     }
   }
@@ -801,10 +804,15 @@ function createHayateLiveController({
       }
       if ((msg.type === "outputTranscript" || msg.type === "text") && typeof msg.text === "string") {
         assistantCaption = (assistantCaption + msg.text).trim();
+        if (!toolTurn?.hasProposal?.() && hayateRequestsConfirmation(assistantCaption)) {
+          suppressConfirmation = true;
+          stopPlayback();
+        }
         updateLiveView();
         return;
       }
       if (msg.type === "audio" && typeof msg.data === "string") {
+        if (suppressConfirmation) return;
         if (state !== "speaking") setState("speaking");
         updateLiveView();
         playAudioChunk(msg.data);

@@ -85,7 +85,13 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   const defer = notice.getByRole("button", { name: "あとで" });
   const advance = async () => {
     const previous = checks;
-    await page.clock.fastForward(5 * 60_000 + 2000);
+    // The route counts requests on arrival, but the next poll is scheduled
+    // only after the response. Don't advance past it while a request is in flight.
+    const [release] = await Promise.all([
+      page.waitForResponse("**/api/release"),
+      page.clock.fastForward(5 * 60_000 + 2000),
+    ]);
+    await release.finished();
     await expect.poll(() => checks).toBe(previous + 1);
   };
   await advance();

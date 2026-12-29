@@ -47,12 +47,24 @@ const plan = {
   dueOn: day.nullable().optional().describe("期限日。日本時間 YYYY-MM-DD。解除はnull、指定なしは省略"),
   priority: z.enum(priorities).optional().describe("指定された優先度"),
 };
-const editFields = {
-  number: number.optional().describe("編集対象の選択済みタスク番号。複数選択時は必須"),
+const editChanges = {
   title: line(160).optional().describe("変更後のタイトル"),
-  description: z.string().trim().max(3000).refine(v => !v.includes("\0")).optional().describe("変更後の概要全文"),
+  description: z.string().trim().max(3000).refine(v => !v.includes("\0")).optional()
+    .describe("変更後の作業内容。descriptionTruncated が true なら表示された先頭部分だけを置き換え、続きは自動で保持"),
   ...plan,
 };
+const editFields = {
+  number: number.optional().describe("編集対象の選択済みタスク番号。複数選択時は必須"),
+  ...editChanges,
+};
+
+// Use the same boundary for chat, Live and the edit card. Only the browser
+// combines the edited prefix with the original tail after checking the version.
+export function hayateDescription(value: string | null | undefined) {
+  const original = value ?? "";
+  const description = original.slice(0, 1600).replace(/[\uD800-\uDBFF]$/, "");
+  return { description, ...(description.length < original.length && { descriptionTruncated: true }) };
+}
 function validPlan({ startAt, dueOn }: { startAt?: string | null; dueOn?: string | null }) {
   return !validateStartAtAgainstDueOn(startAt ? parseTaskStartAt(startAt) : null, dueOn);
 }
@@ -449,7 +461,7 @@ export function boardTools(
         ...(parentNumber !== undefined ? { parentNumber } : {}),
         ...(childNumbers.length ? { childNumbers } : {}),
         ...(blockedByCount ? { blockedByCount, ...(blockedByNumbers.length ? { blockedByNumbers } : {}) } : {}),
-        description: t.description?.slice(0, 1600),
+        ...hayateDescription(t.description),
         messages: rows.reverse().map(({kind,body,at}) => ({ kind, text: body?.slice(0, 500), at })),
       },
     };
@@ -512,6 +524,7 @@ export function boardTools(
       resolvedInstructions?: readonly { readonly kind: "instruction" | "instruction_overview" }[];
     },
     attachedTasks?: readonly Item[],
+    workspace = false,
   ) {
     // Gemini may omit the args object for an empty search or count.
     const { name, args = {} } = call;
@@ -588,12 +601,16 @@ export function boardTools(
             (params.startAt !== undefined && (task.scheduleId || task.flowStep != null))) {
           return { data: { error: "action_unavailable" } };
         }
+        const preview = hayateDescription(task.description);
+        const requiresUserConfirmation = Object.keys(editChanges).some(key => Object.hasOwn(params, key));
         return {
           card: {
             tool: "propose_action", ...params, requestVersion: task.requestUpdatedAt.getTime(),
+            ...(params.description !== undefined && preview.descriptionTruncated &&
+              { descriptionPrefixLength: preview.description.length }),
             ...(live && { taskIds: [...live.taskIds] }),
           } as const,
-          data: { displayed: true, requiresUserConfirmation: true, numbers: [task.number] },
+          data: { displayed: true, requiresUserConfirmation, numbers: [task.number] },
         };
       }
       if (!live) {
@@ -642,7 +659,7 @@ export function boardTools(
       const n = request.number;
       if (!details.has(n)) details.set(n, await readDetail(n));
       const data = details.get(n)!;
-      if (live || attachedTasks?.some(t => t.number === n)) {
+      if (live || workspace || attachedTasks?.some(t => t.number === n)) {
         const item = (await tasks()).find(t => t.number === n);
         return {
           data, view: liveView("タスク詳細", item ? [item] : [], { number: n }),

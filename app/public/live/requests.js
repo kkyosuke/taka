@@ -96,6 +96,11 @@ function showTagChoices(host, project, selected = []) {
   };
 }
 function validateRequestStartInputs({ startDate, startTime, dueOn }) {
+  // Native date/time controls also return "" when only some segments are filled.
+  for (const [input, label] of [[startDate, "開始日"], [startTime, "開始時刻"], [dueOn, "期限"]]) {
+    if (input.validity && !input.validity.valid)
+      return { error: label + "を最後まで正しく入力するか、欄を空にしてください。", focusEl: input };
+  }
   const start = window.takaTaskStart;
   const composed = start.compose(startDate.value, startTime.value);
   if (composed.error) {
@@ -103,6 +108,11 @@ function validateRequestStartInputs({ startDate, startTime, dueOn }) {
   }
   const error = start.validateAgainstDueOn(start.parse(composed.value), dueOn.value);
   return { value: composed.value, error, focusEl: error ? startDate : null };
+}
+
+// Only the task fetched for the verified proposal version provides the unseen suffix.
+function mergeRequestDescription(original, replacement, prefixLength) {
+  return prefixLength === undefined ? replacement : replacement + original.slice(prefixLength);
 }
 
 function editRequest(projects, task, parentId, createHost, onSaved, suggestion) {
@@ -185,6 +195,21 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
   const initial = suggestion ? { ...task, ...suggestion.changes } : task;
   title.value = initial?.title ?? draft?.detailed?.title ?? seeded?.title ?? "";
   description.value = initial?.description ?? draft?.detailed?.description ?? seeded?.description ?? "";
+  if (suggestion && Object.hasOwn(suggestion.changes, "description")) {
+    const original = task.description ?? "";
+    const prefix = suggestion.descriptionPrefixLength;
+    const comparison = document.createElement("details");
+    comparison.className = "request-original-description";
+    comparison.innerHTML = `<summary><span>変更前の作業内容</span>${arrow}</summary><div></div>`;
+    comparison.querySelector("div").textContent = original || "未設定";
+    description.closest("label").before(comparison);
+    description.value = mergeRequestDescription(original, suggestion.changes.description, prefix);
+    if (prefix !== undefined) {
+      const note = document.createElement("small");
+      note.textContent = "AIの編集範囲は先頭" + prefix.toLocaleString("ja-JP") + "文字です。続きは元のまま残しています。";
+      comparison.after(note);
+    }
+  }
   const parentRow = parentId ? rows.find((r) => r.id === parentId) : null;
   const lockedSharedProjectId = task?.sharedProject
     ? task.projectId
@@ -683,6 +708,13 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     if (!title.value.trim()) {
       title.setCustomValidity("タイトルを入力してください。");
       title.reportValidity();
+      return;
+    }
+    // A prefilled suggestion and the preserved tail together can exceed maxlength.
+    if (description.value.length > description.maxLength) {
+      error.textContent = "作業内容を" + description.maxLength.toLocaleString("ja-JP") + "文字以内にしてください。";
+      error.hidden = false;
+      description.focus();
       return;
     }
     const startCheck = validateRequestStartInputs(form.elements);

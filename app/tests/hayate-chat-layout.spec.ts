@@ -5,6 +5,8 @@ import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
+// Wait for the final board refresh before Playwright disposes the response.
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "wait" }); });
 
 test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
 
