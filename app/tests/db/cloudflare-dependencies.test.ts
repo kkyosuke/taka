@@ -27,3 +27,15 @@ test("Cloudflare 開発ツールは修正版の undici 8 を使い、dotenvx は
   const openNext = dependency("@opennextjs/cloudflare", import.meta.url);
   assert.match(undiciVersion(dependency("@dotenvx/dotenvx", openNext)), /^6\./);
 });
+
+test("app・cron の直接依存と Wrangler が使う Miniflare は修正版の ws 8 を読み込む", () => {
+  for (const workspace of ["app", "cron"]) {
+    const base = new URL("../../../" + workspace + "/package.json", import.meta.url).href;
+    for (const parent of [base, dependency("wrangler", base)]) {
+      const miniflare = dependency("miniflare", parent);
+      const version = createRequire(miniflare)("ws/package.json").version as string;
+      const [major, minor, patch] = version.split(".").map(Number);
+      assert.ok(major === 8 && (minor > 23 || (minor === 23 && patch >= 4)), version);
+    }
+  }
+});
