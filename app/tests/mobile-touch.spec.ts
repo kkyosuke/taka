@@ -165,7 +165,7 @@ test.describe("指で操作", () => {
   });
 
   test("スキップも指ぶれを許容し、複数の指ではあとで確認を開かない", async ({ page }) => {
-    const { ask } = await setup(page, "touch-skip");
+    const { ask, api } = await setup(page, "touch-skip");
     await ask("展示会の日程");
     await page.goto("/app");
     const skip = page.locator("#cards .skip");
@@ -176,12 +176,23 @@ test.describe("指で操作", () => {
     await pair.end();
     await expect(later).toHaveCount(0);
     await expect(skip).toBeVisible();
+    const interrupted = await finger(page, skip);
+    await interrupted.move(0, 30);
+    await interrupted.end(true);
+    await expect(skip).not.toHaveAttribute("data-skip-hold", "");
+    await api("", { title: "別の作業" }, 201);
     const hold = await finger(page, skip);
+    await page.evaluate(() => (window as unknown as {
+      takaBoard: { sync: (force: boolean) => Promise<boolean> }
+    }).takaBoard.sync(false));
     await hold.move(9, 2);
     await expect(later).toBeVisible();
     await hold.end();
+    await expect(later).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(skip).toBeVisible();
+    await expect(skip).toBeFocused();
+    await skip.press("Enter");
+    await expect(page.locator("#cards .paused")).toBeVisible();
   });
 
   test("アカウントから開き、回答中・履歴・二本指・キャンセル時は閉じない", async ({ page }) => {

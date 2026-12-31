@@ -208,6 +208,7 @@ function laterDialog(task, trigger, opts = {}) {
     const r = dialog.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
   };
+  trigger.focus({ preventScroll: true });
   dialog.showModal();
   position();
   window.addEventListener("resize", position);
@@ -297,12 +298,12 @@ function bindLater(cards, visible) {
 
     function onWindowCancel(ev) {
       if (ev.pointerId !== activePointerId) return;
-      activeFlick = null;
-      activePointerId = null;
-      clear();
+      interrupt();
     }
 
     const clear = () => {
+      delete skip.dataset.skipHold;
+      window.removeEventListener("blur", interrupt);
       clearTimeout(timer);
       timer = null;
       document.removeEventListener("pointerdown", interrupt, true);
@@ -320,6 +321,8 @@ function bindLater(cards, visible) {
       held = false;
       activeFlick = null;
       clear();
+      skip.dataset.skipHold = "";
+      window.addEventListener("blur", interrupt);
       activePointerId = event.pointerId;
       startX = event.clientX;
       startY = event.clientY;
@@ -336,7 +339,9 @@ function bindLater(cards, visible) {
     };
     skip.oncontextmenu = event => event.preventDefault();
     skip.addEventListener("click", event => {
-      if (held) { held = false; event.stopImmediatePropagation(); }
+      // A touch release over the dialog may never deliver its click to Skip.
+      if (held && event.detail !== 0) event.stopImmediatePropagation();
+      held = false;
     }, true);
   }
 }
