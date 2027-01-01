@@ -19,6 +19,7 @@ export default {
     planEditor: "public/live/plan-editor.js",
   },
   cases: [
+    ["model", '$("#cards [data-skip-hold], .later-popup[open]")', '$(".later-popup[open]")'],
     // 1. Night-mode CSS desktop contrast isolation & mobile night today preservation
     [
       "projectChoiceCss",

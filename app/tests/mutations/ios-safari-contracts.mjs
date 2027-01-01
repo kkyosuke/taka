@@ -38,6 +38,7 @@ export default {
     "tests/detail-layout.spec.ts",
     "tests/mobile-shared-sky.spec.ts",
     "tests/todo-mobile-queue-controls.spec.ts",
+    "tests/skip-hold.spec.ts",
     "tests/pwa-startup.spec.ts",
     "tests/release-notice.spec.ts",
     "tests/radio-mode.spec.ts",

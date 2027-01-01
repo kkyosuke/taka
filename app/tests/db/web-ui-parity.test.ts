@@ -935,3 +935,15 @@ test("detail.js / model.js / plan-editor.js / board.ts: 関連リンク省略・
   assert.match(planEditorSrc, /row\.toggleAttribute\("data-deleted-step-agent", isDeleted\);/);
   assert.match(planEditorSrc, /const leadingEdge = clampedDy < 0 \? tops\[from\] \+ clampedDy : tops\[from\] \+ height \+ clampedDy;/);
 });
+
+test("スキップ押下中とあとで確認を開いた間だけ自動更新を保留する", () => {
+  const model = readFileSync("public/live/model.js", "utf8");
+  const guard = model.slice(model.indexOf("function editingBoard()"), model.indexOf("function syncAfterSave()"));
+  for (const match of ["#cards [data-skip-hold]", ".later-popup[open]", ""]) {
+    const blocked = runInNewContext(guard + "\nBoolean(editingBoard())", {
+      sending: false, document: { activeElement: null },
+      $: (selector: string) => selector.split(", ").includes(match),
+    });
+    assert.equal(blocked, !!match);
+  }
+});
