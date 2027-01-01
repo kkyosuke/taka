@@ -209,16 +209,19 @@ test("定期タブでリスト／カレンダー切替と 2 本指ピンチ拡�
   const otherWeekRow = page.locator(`.sched-cal-week-row:not([data-week-row-date="${tomorrowJst}"])`).first();
   const otherDate = await otherWeekRow.getAttribute("data-week-row-date");
   expect(otherDate).toBeTruthy();
+  // A week can span two months. The old data can already show the selected
+  // date and events while the pending month response will replace the stage.
+  const readyWeek = page.locator('#schedule-calendar[data-zoom="week"]:not([aria-busy="true"])');
   await otherWeekRow.click();
-  await expect(page.locator(`.sched-cal-week-row[data-week-row-date="${otherDate}"]`)).toHaveAttribute("aria-current", "date");
+  await expect(readyWeek.locator(`.sched-cal-week-row[data-week-row-date="${otherDate}"]`)).toHaveAttribute("aria-current", "date");
   await page.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`).click();
-  await expect(page.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`)).toHaveAttribute("aria-current", "date");
+  await expect(readyWeek.locator(`.sched-cal-week-row[data-week-row-date="${tomorrowJst}"]`)).toHaveAttribute("aria-current", "date");
   await expect(page.locator(".sched-cal-event", { hasText: "毎朝ブリーフィング準備" })).toHaveCSS("border-left-width", "0px");
   await expect(projectLabel).toHaveText("店舗運営");
   await capture(page, "schedule-calendar-week-390");
 
   // Two-finger pinch-out from the SAME lower-half region transitions Week -> Day Timeline with identical stage dimensions.
-  await page.locator(".sched-cal-stage").scrollIntoViewIfNeeded();
+  await readyWeek.locator(".sched-cal-stage").scrollIntoViewIfNeeded();
   await dispatchPinch(page, 80, 120, 0.72);
   await expect(page.locator("#schedule-calendar")).toHaveAttribute("data-zoom", "day");
   await expect(page.locator("#schedule-calendar")).not.toHaveAttribute("data-zoom-transition", /.+/);
