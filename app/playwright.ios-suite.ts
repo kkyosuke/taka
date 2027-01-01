@@ -20,6 +20,7 @@ export const IOS_SAFARI_E2E_SPECS = [
   "tests/detail-layout.spec.ts",
   "tests/mobile-shared-sky.spec.ts",
   "tests/todo-mobile-queue-controls.spec.ts",
+  "tests/skip-hold.spec.ts",
   "tests/pwa-startup.spec.ts",
   "tests/release-notice.spec.ts",
   "tests/radio-mode.spec.ts",

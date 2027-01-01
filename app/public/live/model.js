@@ -1501,6 +1501,8 @@ window.takaBoard = (() => {
     return sending ||
       $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], #instruction-learning-dialog[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
+      // Replacing the deck during the 500ms hold detaches the popup anchor.
+      $("#cards [data-skip-hold], .later-popup[open]") ||
       $("#cards [data-binary-swipe-state]") ||
       $("#cards .outgoing, #cards [data-send-swipe], #cards [data-binary-pending]");
   }
