@@ -4,14 +4,18 @@ export default {
     tasks: "src/server/tasks/service.ts",
   },
   cases: [
-    ["tasks", "if (version !== 0) conflict();", ""],
+    ["tasks", "eq(taskState.version, version),", ""],
     ["tasks", "isNotNull(task.scheduleId),", ""],
     ["tasks", "eq(task.assignedAgentId, effectiveAgentId),", ""],
+    ["tasks", "eq(taskState.assigneeId, effectiveAgentId),", ""],
     ["tasks", "eq(task.assignmentVersion, assignmentVersion),", ""],
+    ["tasks", "inArray(taskState.status, [\"in_progress\", \"waiting_for_input\"]),", "eq(taskState.status, \"in_progress\"),"],
+    ["tasks", "const depth = tree.depth;", "const depth = 0;"],
+    ["tasks", "cancelledSubtaskCount = results.reduce((count, level) => count + level.length, 0)", "cancelledSubtaskCount = results[0]?.length ?? 0"],
     [
       "tasks",
-      "eq(task.assignmentVersion, assignmentVersion),\n      exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),",
-      "eq(task.assignmentVersion, assignmentVersion),",
+      "          exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),",
+      "",
     ],
     [
       "schedules",

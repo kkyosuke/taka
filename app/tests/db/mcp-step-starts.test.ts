@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { handleMcp, type TaskOperations } from "@taka/mcp";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { changeWork } from "../../src/server/tasks/collaboration.ts";
 import { manage } from "../../src/server/tasks/identity.ts";
 import { agentInbox, getPendingActions, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
 import {
@@ -14,7 +15,7 @@ import {
   saveSchedule,
 } from "../../src/server/schedules/service.ts";
 import { HOUR, dayStart } from "../../src/server/schedules/clock.ts";
-import { assignTask, detail, listTasks, recordEvent, saveRequest, skipScheduledRun } from "../../src/server/tasks/service.ts";
+import { assignTask, cancelScheduledRun, controlTask, detail, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 
 const day = "2025-06-10";
@@ -47,7 +48,7 @@ function mcpBackend(db: ReturnType<typeof localDatabase>, actor: { boardId: stri
     schedules: (enabled) => listSchedules(db, actor, enabled, getNow()),
     scheduleStepCandidates: () => listScheduleStepCandidates(db, actor),
     saveSchedule: (change) => saveSchedule(db, actor, change, getNow()),
-    skipScheduledRun: (id, version, assignmentVersion) => skipScheduledRun(db, actor, id, version, assignmentVersion, getNow()),
+    cancelScheduledRun: (id, version, assignmentVersion) => cancelScheduledRun(db, actor, id, version, assignmentVersion, getNow()),
     projects: async () => [],
     proposeWork: async () => ({}),
     attachments: async () => ({ attachments: [] }),
@@ -252,7 +253,7 @@ test("MCP update_schedule は他 AI 割り当て済みワークフローでも s
   assert.deepEqual((delegatedEdit.structuredContent!.workflow as Record<string, unknown>).step_agent_ids, [null, "e", null]);
 });
 
-test("MCP は未着手の定期実行回だけをスキップし、再生成せず翌週の工程を維持する", async (t) => {
+test("MCP は未着手の定期実行回を1件だけ中止し、再生成せず翌週の工程を維持する", async (t) => {
   const { db } = fixture(t);
   const actor = { boardId: "b", agentId: "a" };
   const workflow = { overlap: "serial" as const, depends_on: [], steps: ["素材作成", "投稿"] };
@@ -269,17 +270,18 @@ test("MCP は未着手の定期実行回だけをスキップし、再生成せ�
   assert.equal(run.scheduleId, plan.id);
   assert.equal((await agentInbox(db, actor, now)).scheduled_overdue, 1);
   const args = { task_id: run.id, version: run.version, assignment_version: run.assignmentVersion };
-  const skip = await callMcp(backend, "skip_scheduled_run", args);
-  assert.equal(skip.isError, undefined, skip.content[0]?.text);
-  assert.equal(skip.structuredContent!.status, "cancelled");
-  assert.equal(skip.structuredContent!.id, run.id);
-  assert.equal((await callMcp(backend, "skip_scheduled_run", args)).isError, true);
+  const cancel = await callMcp(backend, "cancel_scheduled_run", args);
+  assert.equal(cancel.isError, undefined, cancel.content[0]?.text);
+  assert.equal(cancel.structuredContent!.status, "cancelled");
+  assert.equal(cancel.structuredContent!.id, run.id);
+  assert.equal(cancel.structuredContent!.cancelledSubtaskCount, 0);
+  assert.equal((await callMcp(backend, "cancel_scheduled_run", args)).isError, true);
   assert.equal((await callMcp(backend, "claim_task", { task_id: run.id })).isError, true);
   assert.equal((await generateDay(db, day, now)).written, 0);
-  const skipped = await detail(db, actor, run.id);
-  assert.equal(skipped.status, "cancelled");
-  assert.deepEqual(skipped.events, []);
-  assert.deepEqual(skipped.childIds, []);
+  const cancelled = await detail(db, actor, run.id);
+  assert.equal(cancelled.status, "cancelled");
+  assert.deepEqual(cancelled.events, []);
+  assert.deepEqual(cancelled.childIds, []);
   assert.deepEqual((await getPendingActions(db, actor, { limit: 20, offset: 0 }, now)).actions, []);
   assert.equal((await agentInbox(db, actor, now)).scheduled_overdue ?? 0, 0);
   assert.deepEqual(await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, now), []);
@@ -295,11 +297,11 @@ test("MCP は未着手の定期実行回だけをスキップし、再生成せ�
   assert.equal((await callMcp(backend, "claim_task", { task_id: next.id })).isError, undefined);
   const started = await detail(db, actor, next.id);
   assert.equal(started.childIds.length, 1);
-  assert.equal((await callMcp(backend, "skip_scheduled_run", { ...args, task_id: next.id })).isError, true);
+  assert.equal((await callMcp(backend, "cancel_scheduled_run", { ...args, task_id: next.id })).isError, true);
   assert.equal((await detail(db, actor, next.id)).status, "in_progress");
 });
 
-test("定期実行回のスキップは単発・他の担当・未割当・古い版・停止した予定を拒否する", async (t) => {
+test("定期実行回の一括中止は単発・他の担当・未割当・古い版・停止した予定・完了済みを拒否する", async (t) => {
   const { db } = fixture(t);
   const actor = { boardId: "b", agentId: "a" };
   const other = { boardId: "b", agentId: "c" };
@@ -314,17 +316,138 @@ test("定期実行回のスキップは単発・他の担当・未割当・古�
   const solo = await saveRequest(db, owner, {
     title: "単発", requestId: crypto.randomUUID(), assignedAgentId: actor.agentId,
   });
-  await assert.rejects(skipScheduledRun(db, actor, solo.id, 0, solo.assignmentVersion), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, solo.id, 0, solo.assignmentVersion), { status: 409 });
   assert.equal((await detail(db, actor, solo.id)).status, "pending");
-  await assert.rejects(skipScheduledRun(db, actor, plan.id, 0, 0), { status: 404 });
-  await assert.rejects(skipScheduledRun(db, owner, run.id, 0, 0), { status: 403 });
-  await assert.rejects(skipScheduledRun(db, other, run.id, 0, 0), { status: 409 });
-  await assert.rejects(skipScheduledRun(db, actor, run.id, 1, 0), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, plan.id, 0, 0), { status: 404 });
+  await assert.rejects(cancelScheduledRun(db, owner, run.id, 0, 0), { status: 403 });
+  await assert.rejects(cancelScheduledRun(db, other, run.id, 0, 0), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, run.id, 1, 0), { status: 409 });
   await assignTask(db, owner, run.id, { agentId: null, assignmentVersion: 0 });
-  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 1), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, run.id, 0, 1), { status: 409 });
   await assignTask(db, owner, run.id, { agentId: actor.agentId, assignmentVersion: 1 });
-  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 0), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, run.id, 0, 0), { status: 409 });
   assert.equal((await detail(db, actor, run.id)).status, "pending");
   await saveSchedule(db, actor, { schedule_id: plan.id, version: plan.version, enabled: false }, at(9));
-  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 2), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, actor, run.id, 0, 2), { status: 409 });
+  const now = at(12);
+  await saveSchedule(db, actor, {
+    title: "完了分", brief: { goal: "確認", work: "点検", done: "点検済み" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 11, minute: 0 },
+  }, at(8));
+  const [finished] = await listTasks(db, actor, new URLSearchParams("assigned_only=true&q=完了分"), undefined, false, now);
+  await recordEvent(db, actor, finished.id, "claim", {}, undefined, now);
+  await recordEvent(db, actor, finished.id, "complete", { version: 1, message: "点検済み" }, undefined, now);
+  await assert.rejects(cancelScheduledRun(db, actor, finished.id, 2, 0), { status: 409 });
+  assert.equal((await detail(db, actor, finished.id)).status, "completed");
+});
+
+test("MCP は着手済みの定期実行回と未完了の子孫をまとめて中止し、完了実績を残す", async (t) => {
+  const { db } = fixture(t);
+  const actor = { boardId: "b", agentId: "a" };
+  const owner = { boardId: "b", userId: "u" };
+  const now = at(12);
+  const backend = mcpBackend(db, actor, () => now);
+  const plan = await saveSchedule(db, actor, {
+    title: "週次配信",
+    brief: { goal: "週次配信", work: "準備して投稿", done: "投稿済み" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "weekly", iso_weekday: 2, hour: 10, minute: 0 },
+    workflow: { overlap: "serial", depends_on: [], steps: ["素材作成", "下書き", "投稿"] },
+  }, at(9));
+  const [run] = await listTasks(db, actor, new URLSearchParams());
+  const claim = async (task_id: string) => {
+    const result = await callMcp(backend, "claim_task", { task_id });
+    assert.equal(result.isError, undefined, result.content[0]?.text);
+  };
+  await claim(run.id);
+  const [done] = (await detail(db, actor, run.id)).childIds;
+  await claim(done);
+  assert.equal((await callMcp(backend, "complete_task", { task_id: done, version: 1, summary: "素材完成" })).isError, undefined);
+  const parent = await detail(db, actor, run.id);
+  const active = parent.childIds.find((id: string) => id !== done)!;
+  await claim(active);
+  const pending = await saveRequest(db, owner, {
+    title: "下書きの確認", requestId: crypto.randomUUID(), assignedAgentId: actor.agentId, parentId: active,
+  });
+  const args = { task_id: run.id, version: parent.version, assignment_version: parent.assignmentVersion };
+  const result = await callMcp(backend, "cancel_scheduled_run", args);
+  assert.equal(result.isError, undefined, result.content[0]?.text);
+  assert.equal(result.structuredContent!.status, "cancelled");
+  assert.equal(result.structuredContent!.cancelledSubtaskCount, 2);
+  for (const id of [run.id, active, pending.id]) {
+    const item = await detail(db, actor, id);
+    assert.equal(item.status, "cancelled");
+    assert.deepEqual(item.cancelledAt, now);
+    assert.equal(item.events.some(event => event.kind === "complete"), false);
+  }
+  assert.equal((await detail(db, actor, done)).status, "completed");
+  assert.deepEqual((await detail(db, actor, run.id)).childIds, parent.childIds);
+  assert.deepEqual((await getPendingActions(db, actor, { limit: 20, offset: 0 }, now)).actions, []);
+  assert.equal((await generateDay(db, day, now)).written, 0);
+  assert.equal((await listSchedules(db, actor, true, now))[0].version, plan.version);
+});
+
+test("確認待ちの定期実行回は担当だけが中止でき、保存失敗時に子だけ中止されない", async (t) => {
+  const { db, sqlite } = fixture(t);
+  const actor = { boardId: "b", agentId: "a" };
+  const other = { boardId: "b", agentId: "c" };
+  const owner = { boardId: "b", userId: "u" };
+  const now = at(12);
+  await manageSchedule(db, owner, {
+    title: "定期配信", agentId: "a",
+    brief: { goal: "告知", work: "投稿", done: "投稿済み" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 10, minute: 0 },
+    workflow: { overlap: "serial", depends_on: [], steps: ["投稿"], step_agent_ids: ["c"] },
+  }, at(9));
+  const [run] = await listTasks(db, actor, new URLSearchParams());
+  await recordEvent(db, actor, run.id, "claim", {}, undefined, now);
+  await recordEvent(db, actor, run.id, "questions", { version: 1, message: "投稿しますか" }, undefined, now);
+  const parent = await detail(db, actor, run.id);
+  assert.equal(parent.status, "waiting_for_input");
+  const [post] = parent.childIds;
+  assert.equal((await detail(db, other, post)).isAssignedToMe, true);
+  const cancel = (ai: typeof actor) => cancelScheduledRun(db, ai, run.id, parent.version, parent.assignmentVersion, now);
+  await assert.rejects(cancel(other), { status: 409 });
+  await assert.rejects(cancelScheduledRun(db, other, post, 0, 0, now), { status: 409 });
+  sqlite.exec(`CREATE TRIGGER fail_parent_cancel BEFORE UPDATE OF cancelled_at ON task
+    WHEN NEW.schedule_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'parent write failure'); END`);
+  await assert.rejects(cancel(actor), /parent write failure/);
+  assert.equal((await detail(db, actor, run.id)).status, "waiting_for_input");
+  assert.equal((await detail(db, other, post)).status, "pending");
+  sqlite.exec("DROP TRIGGER fail_parent_cancel");
+  assert.equal((await cancel(actor)).cancelledSubtaskCount, 1);
+  assert.equal((await detail(db, other, post)).status, "cancelled");
+  assert.deepEqual((await detail(db, actor, run.id)).events, parent.events);
+  assert.deepEqual((await getPendingActions(db, other, { limit: 20, offset: 0 }, now)).actions, []);
+  await assert.rejects(recordEvent(db, other, post, "claim", {}, undefined, now), { status: 409 });
+});
+
+test("引き継ぎ後の定期実行回は新担当が未完了の並列工程だけを中止できる", async (t) => {
+  const { db } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const original = { boardId: "b", agentId: "a" };
+  const current = { boardId: "b", agentId: "c" };
+  const now = at(12);
+  await manageSchedule(db, owner, {
+    title: "毎朝の点検", agentId: "a",
+    brief: { goal: "点検", work: "確認", done: "共有" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 10, minute: 0 },
+    workflow: {
+      overlap: "serial", depends_on: [], steps: [],
+      stages: [{ lanes: [{ title: "集計" }, { title: "検算" }, { title: "照合" }], merge: "all" }],
+    },
+  }, at(9));
+  const [run] = await listTasks(db, original, new URLSearchParams());
+  await recordEvent(db, original, run.id, "claim", {}, undefined, now);
+  await changeWork(db, owner, run.id, { kind: "handoff", targetId: "c", version: 1, note: "交代" });
+  const parent = await detail(db, current, run.id);
+  const [closed, ...open] = parent.childIds;
+  assert.equal(open.length, 2);
+  const previous = await controlTask(db, owner, closed, "cancel", { version: 0 });
+  const cancel = (actor: typeof current) =>
+    cancelScheduledRun(db, actor, run.id, parent.version, parent.assignmentVersion, now);
+  await assert.rejects(cancel(original), { status: 409 });
+  assert.equal((await cancel(current)).cancelledSubtaskCount, 2);
+  assert.deepEqual((await detail(db, owner, closed)).cancelledAt, previous.cancelledAt);
+  for (const id of open) assert.deepEqual((await detail(db, owner, id)).cancelledAt, now);
 });

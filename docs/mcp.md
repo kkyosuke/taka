@@ -246,7 +246,7 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 | `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`、`workflow`（`overlap`・`depends_on`・`steps`・`step_agent_ids`・`step_starts`）。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt`。子タスクの担当変更を許可したAIには `stepAgentCandidates` も返す |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 現在の担当 AI のみ。登録時の項目（`workflow` を含む）のほか `enabled` で停止・再開。タグ解除は null |
-| `skip_scheduled_run` | `task_id`、`version`、`assignment_version` | 自分宛ての未着手の定期実行回を1件だけ中止。元の予定と他の回を維持する |
+| `cancel_scheduled_run` | `task_id`、`version`、`assignment_version` | 自分が担当する定期実行回1件と、その未完了のサブタスクをまとめて中止。完了済みの工程と他の回は維持する |
 
 結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled` の 5 種類。
 
@@ -336,13 +336,15 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
 - `get_pending_actions`（または `list_tasks` に `{"assigned_only":true}`）で、自分宛てで今着手できる定期分と単発分を確認できる。新しい回は登録した AI が初期担当で、人が各回の担当を変更・解除できる。タスク一覧・詳細・引き受け結果の `taskOrigin` は、定期予定から生成された回なら `scheduled_occurrence`、単発なら `one_off`。定期回の `scheduleId` は元の予定、`scheduledAt` はその回の予定時刻。今回のタスクの `id` を使い、`claim_task(task_id: id)`（既定 `assigned_only: true`）を呼ぶ。
 - 人はボードの「定期タスク」で次回の予定、当日の件数、過去の実行履歴を確認できる。[日次生成の設定と再実行](schedules.md) を参照。
 
-### 今回だけスキップする
+### 今回の分をサブタスクごと対応不要にする
 
-人が特定の回を取り消すよう明示したときは、`claim_task` を呼ぶ前に次の手順で処理する。生成済みなら予定時刻前でも操作できる。
+人が特定の回を「中止」「対応不要」と明示したときに使う。実行回と未完了のサブタスクは `cancelled` になり、対応待ちから外れる。他の AI に委任した工程、開始時刻を待っている工程、孫以降も含む。完了済み・中止済みの工程と会話履歴は残る。
 
-1. `get_task` で `scheduledAt` が指定された日時に一致し、`taskOrigin=scheduled_occurrence`、`status=pending`、`isAssignedToMe=true` であることを確認する。共有プロジェクトでは編集権限も必要。
-2. `skip_scheduled_run` に今回のタスクの `id`、`version`、`assignmentVersion` を渡す。例として `{"task_id":"今回のタスクID","version":0,"assignment_version":0}` の各値を取得した値に置き換える。
-3. `status=cancelled` と `cancelledAt` を確認する。子タスクや完了実績は作られず、同じ日を再処理しても中止が維持される。競合時や結果が不明なときは `get_task` で再確認し、引き受けや予定全体の停止は行わない。
+1. `get_task` で親の `taskOrigin=scheduled_occurrence`、予定日時 `scheduledAt` と `childIds` を確認する。未着手なら `isAssignedToMe=true`、進行中・確認待ちなら `isAssignee=true` が必要。未着手の回は予定時刻前でも中止できる。`claim_task` は呼ばない。
+2. 親の `id`、`version`、`assignmentVersion` を使い、`cancel_scheduled_run` を1回呼ぶ。例えば `{"task_id":"今回の親タスクID","version":1,"assignment_version":0}` の各値を取得した値に置き換える。
+3. `status=cancelled` と `cancelledAt` を確認する。`cancelledSubtaskCount` は新たに中止した子孫の件数で、親は含まない。完了実績や後続工程は作られない。元の定期予定と他の回はそのまま残り、日次処理をやり直しても中止は維持される。
+
+共有プロジェクトでは編集権限が必要。別プロジェクトの未完了の子がある場合や保存に失敗した場合は、親子を部分的に中止しない。競合時や結果が不明なときは `get_task` で再確認する。タスクを引き受けたり、予定全体を停止したりしない。
 
 ### 定期予定の子タスクを別のAIに任せる
 

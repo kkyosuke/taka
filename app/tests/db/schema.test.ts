@@ -34,6 +34,7 @@ import {
 } from "../../src/server/schedules/service.ts";
 import {
   boardSnapshot,
+  cancelScheduledRun,
   snoozeQuestion,
   controlTask,
   recordEvent,
@@ -1246,6 +1247,21 @@ test("D1 0075 は受付の振り分け権限を引き継がず、子タスクの
     schedule_id: plan.id, version: plan.version, workflow: { ...input.workflow, step_agent_ids: [null] },
   }, new Date(+now + 1)), { status: 403 });
   assert.equal(await binding.prepare("SELECT route_intake FROM agent WHERE id='a'").first("route_intake"), 1);
+
+  // Cancelling an existing run must also close its delegated step, without
+  // granting permission to change the step assignment on future runs.
+  const runId = await binding.prepare("SELECT id FROM task WHERE schedule_id = ?").bind(plan.id).first<string>("id");
+  assert.ok(runId);
+  const due = new Date(+now + 9 * 3_600_000);
+  await recordEvent(store, actor, runId, "claim", {}, undefined, due);
+  const parent = await detail(store, actor, runId);
+  const [step] = parent.childIds;
+  assert.equal((await detail(store, actor, step)).assignedAgentId, "c");
+  const result = await cancelScheduledRun(store, actor, runId, parent.version, parent.assignmentVersion, due);
+  assert.equal(result.cancelledSubtaskCount, 1);
+  assert.equal((await detail(store, actor, step)).status, "cancelled");
+  assert.equal((await detail(store, actor, runId)).status, "cancelled");
+  assert.equal(await listScheduleStepCandidates(store, actor), undefined);
 });
 
 test("D1 0080 は既存タスクの step_start_at を NULL に保ち、工程の相対開始時刻を適用する", async () => {

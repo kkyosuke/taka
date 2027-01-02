@@ -35,10 +35,11 @@ import {
   detail,
   listProjects,
   listTasks,
+  controlTask,
   ownerTaskDetail,
   recordEvent,
   saveRequest,
-  skipScheduledRun,
+  cancelScheduledRun,
   taskLatestKind,
   writeTask,
 } from "../../src/server/tasks/service.ts";
@@ -1452,7 +1453,7 @@ test("Step 5: プロキシ隔離の追加境界（claimableTasks・intake-runner
   assert.equal(bobSharedNoticeWithoutProxy.eligibility, "unavailable");
 });
 
-test("共有の定期実行回のスキップは保存時にも編集権限を確認する", async (t) => {
+test("共有の定期実行回の一括中止は保存時にも編集権限を確認する", async (t) => {
   const { db, sqlite } = fixture(t);
   const project = await saveProject(db, ownerA, { name: "配信", color: "#205bda" });
   await joinWithRole(db, project.id, userEditor, "editor");
@@ -1467,12 +1468,34 @@ test("共有の定期実行回のスキップは保存時にも編集権限を�
     "UPDATE project_member SET role = ? WHERE project_id = ? AND user_id = ?",
   ).run(role, project.id, userEditor.userId);
   const race = raceDb(sqlite, sql => /update "task" set "cancelled_at"/i.test(sql), () => setRole("viewer"));
-  await assert.rejects(skipScheduledRun(race.db, aiEditor, run.id, 0, 0, now), { status: 409 });
+  await assert.rejects(cancelScheduledRun(race.db, aiEditor, run.id, 0, 0, now), { status: 409 });
   assert.equal(race.wasFired(), true);
-  await assert.rejects(skipScheduledRun(db, aiEditor, run.id, 0, 0, now), { status: 403 });
-  await assert.rejects(skipScheduledRun(db, aiOutsider, run.id, 0, 0, now), { status: 404 });
+  await assert.rejects(cancelScheduledRun(db, aiEditor, run.id, 0, 0, now), { status: 403 });
+  await assert.rejects(cancelScheduledRun(db, aiOutsider, run.id, 0, 0, now), { status: 404 });
   assert.equal((await detail(db, aiOwner, run.id)).status, "pending");
   setRole("editor");
-  assert.equal((await skipScheduledRun(db, aiEditor, run.id, 0, 0, now)).status, "cancelled");
+  const due = new Date(+now + 3_600_000);
+  const started = await recordEvent(db, aiEditor, run.id, "claim", {}, undefined, due);
+  const visible = await saveRequest(db, ownerA, {
+    title: "共有作業", projectId: project.id, requestId: randomUUID(), parentId: run.id,
+  });
+  const hidden = await saveRequest(db, ownerA, {
+    title: "非公開作業", requestId: randomUUID(), parentId: run.id,
+  });
+  const cancel = (store: typeof db) =>
+    cancelScheduledRun(store, aiEditor, run.id, started.version, started.assignmentVersion, due);
+  await assert.rejects(cancel(db), /invalid task transition/);
+  assert.equal((await detail(db, aiOwner, hidden.id)).status, "pending");
+  assert.equal((await detail(db, aiEditor, visible.id)).status, "pending");
+  await controlTask(db, ownerA, hidden.id, "cancel", { version: 0 });
+
+  const demotion = raceDb(sqlite, sql => /update "task" set "cancelled_at"/i.test(sql), () => setRole("viewer"));
+  await assert.rejects(cancel(demotion.db), { status: 409 });
+  assert.equal(demotion.wasFired(), true);
+  assert.equal((await detail(db, aiOwner, visible.id)).status, "pending");
+  assert.equal((await detail(db, aiOwner, run.id)).status, "in_progress");
+  setRole("editor");
+  assert.equal((await cancel(db)).cancelledSubtaskCount, 1);
+  assert.equal((await detail(db, aiEditor, visible.id)).status, "cancelled");
   assert.equal((await detail(db, aiOwner, run.id)).status, "cancelled");
 });
