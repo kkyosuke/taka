@@ -38,6 +38,7 @@ import {
   ownerTaskDetail,
   recordEvent,
   saveRequest,
+  skipScheduledRun,
   taskLatestKind,
   writeTask,
 } from "../../src/server/tasks/service.ts";
@@ -1449,4 +1450,29 @@ test("Step 5: プロキシ隔離の追加境界（claimableTasks・intake-runner
   );
   assert.ok(bobSharedNoticeWithoutProxy && bobSharedNoticeWithoutProxy.kind === "dependency");
   assert.equal(bobSharedNoticeWithoutProxy.eligibility, "unavailable");
+});
+
+test("共有の定期実行回のスキップは保存時にも編集権限を確認する", async (t) => {
+  const { db, sqlite } = fixture(t);
+  const project = await saveProject(db, ownerA, { name: "配信", color: "#205bda" });
+  await joinWithRole(db, project.id, userEditor, "editor");
+  const now = new Date("2026-06-02T00:00:00Z");
+  await saveSchedule(db, aiEditor, {
+    title: "定期配信", project_id: project.id, time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 10, minute: 0 },
+    brief: { goal: "配信", work: "投稿", done: "投稿済み" },
+  }, now);
+  const [run] = await listTasks(db, aiEditor, new URLSearchParams());
+  const setRole = (role: string) => sqlite.prepare(
+    "UPDATE project_member SET role = ? WHERE project_id = ? AND user_id = ?",
+  ).run(role, project.id, userEditor.userId);
+  const race = raceDb(sqlite, sql => /update "task" set "cancelled_at"/i.test(sql), () => setRole("viewer"));
+  await assert.rejects(skipScheduledRun(race.db, aiEditor, run.id, 0, 0, now), { status: 409 });
+  assert.equal(race.wasFired(), true);
+  await assert.rejects(skipScheduledRun(db, aiEditor, run.id, 0, 0, now), { status: 403 });
+  await assert.rejects(skipScheduledRun(db, aiOutsider, run.id, 0, 0, now), { status: 404 });
+  assert.equal((await detail(db, aiOwner, run.id)).status, "pending");
+  setRole("editor");
+  assert.equal((await skipScheduledRun(db, aiEditor, run.id, 0, 0, now)).status, "cancelled");
+  assert.equal((await detail(db, aiOwner, run.id)).status, "cancelled");
 });

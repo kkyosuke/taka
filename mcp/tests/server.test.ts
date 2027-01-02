@@ -19,6 +19,7 @@ const tasks: TaskOperations = {
   }),
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
+  skipScheduledRun: async (id, version, assignmentVersion) => ({ id, version, assignmentVersion, status: "cancelled" }),
   projects: async () => [{ id: "p" }],
   proposeWork: async (id, draft) => ({ id, ...draft }),
   attachments: async (id, cursor) => ({ id, cursor }),
@@ -104,6 +105,7 @@ test("定期実行回だけは初期化を読まなくても MCP の各ツール
   const note = recurring.scheduledRunGuidance;
   assert.match(note, /TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません/);
   assert.match(note, /今回の実行回だけを処理/);
+  assert.match(note, /明示.*claim_task を呼ばずに skip_scheduled_run/);
   assert.match(note, /定期予定・リマインダー・外部ジョブを新規登録してはいけません/);
   assert.equal(recurring.scheduleId, occurrence.scheduleId);
   assert.equal(recurring.scheduledAt, occurrence.scheduledAt.toISOString());
@@ -178,6 +180,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "report_progress",
     "request_handoff",
     "route_intake",
+    "skip_scheduled_run",
     "submit_artifact",
     "update_instructions",
     "update_instructions_batch",
@@ -1957,4 +1960,29 @@ test("並列ワークフロー（stages）の単発・定期スキーマ検証�
     recorder,
   );
   assert.equal(beforeParent.isError, true);
+});
+
+test("定期実行回のスキップは回の ID と両方の版を渡し、引き受け・予定変更に切り替えない", async () => {
+  const args = { task_id: "run", version: 0, assignment_version: 3 };
+  const name = "skip_scheduled_run";
+  assert.deepEqual((await call(name, args)).structuredContent, {
+    id: "run", version: 0, assignmentVersion: 3, status: "cancelled", ...emptyInbox,
+  });
+  for (const invalid of [
+    { ...args, task_id: " " }, { ...args, schedule_id: "plan" },
+    { ...args, version: undefined }, { ...args, assignment_version: undefined },
+    { ...args, assignment_version: -1 }, { ...args, assigned_only: false },
+  ]) {
+    assert.equal((await call(name, invalid)).isError, true);
+  }
+  for (const status of [403, 409]) {
+    const denied = await call(name, args, {
+      ...tasks,
+      skipScheduledRun: async () => { throw Error("private"); },
+      errorStatus: () => status,
+    });
+    assert.equal(denied.isError, true);
+    assert.match(denied.content[0].text, /get_task.*assignmentVersion.*引き受けや予定の停止は行わない/);
+    assert.doesNotMatch(denied.content[0].text, /private/);
+  }
 });

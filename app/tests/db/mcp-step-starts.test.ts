@@ -7,13 +7,14 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { manage } from "../../src/server/tasks/identity.ts";
 import { agentInbox, getPendingActions, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
 import {
+  generateDay,
   listSchedules,
   listScheduleStepCandidates,
   manageSchedule,
   saveSchedule,
 } from "../../src/server/schedules/service.ts";
 import { HOUR, dayStart } from "../../src/server/schedules/clock.ts";
-import { detail, listTasks, recordEvent } from "../../src/server/tasks/service.ts";
+import { assignTask, detail, listTasks, recordEvent, saveRequest, skipScheduledRun } from "../../src/server/tasks/service.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 
 const day = "2025-06-10";
@@ -46,6 +47,7 @@ function mcpBackend(db: ReturnType<typeof localDatabase>, actor: { boardId: stri
     schedules: (enabled) => listSchedules(db, actor, enabled, getNow()),
     scheduleStepCandidates: () => listScheduleStepCandidates(db, actor),
     saveSchedule: (change) => saveSchedule(db, actor, change, getNow()),
+    skipScheduledRun: (id, version, assignmentVersion) => skipScheduledRun(db, actor, id, version, assignmentVersion, getNow()),
     projects: async () => [],
     proposeWork: async () => ({}),
     attachments: async () => ({ attachments: [] }),
@@ -248,4 +250,81 @@ test("MCP update_schedule は他 AI 割り当て済みワークフローでも s
   });
   assert.equal(delegatedEdit.isError, undefined);
   assert.deepEqual((delegatedEdit.structuredContent!.workflow as Record<string, unknown>).step_agent_ids, [null, "e", null]);
+});
+
+test("MCP は未着手の定期実行回だけをスキップし、再生成せず翌週の工程を維持する", async (t) => {
+  const { db } = fixture(t);
+  const actor = { boardId: "b", agentId: "a" };
+  const workflow = { overlap: "serial" as const, depends_on: [], steps: ["素材作成", "投稿"] };
+  const plan = await saveSchedule(db, actor, {
+    title: "週次配信",
+    brief: { goal: "週次配信", work: "準備して投稿", done: "投稿済み" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "weekly", iso_weekday: 2, hour: 10, minute: 0 },
+    workflow,
+  }, at(9));
+  let now = at(12);
+  const backend = mcpBackend(db, actor, () => now);
+  const [run] = await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, now);
+  assert.equal(run.scheduleId, plan.id);
+  assert.equal((await agentInbox(db, actor, now)).scheduled_overdue, 1);
+  const args = { task_id: run.id, version: run.version, assignment_version: run.assignmentVersion };
+  const skip = await callMcp(backend, "skip_scheduled_run", args);
+  assert.equal(skip.isError, undefined, skip.content[0]?.text);
+  assert.equal(skip.structuredContent!.status, "cancelled");
+  assert.equal(skip.structuredContent!.id, run.id);
+  assert.equal((await callMcp(backend, "skip_scheduled_run", args)).isError, true);
+  assert.equal((await callMcp(backend, "claim_task", { task_id: run.id })).isError, true);
+  assert.equal((await generateDay(db, day, now)).written, 0);
+  const skipped = await detail(db, actor, run.id);
+  assert.equal(skipped.status, "cancelled");
+  assert.deepEqual(skipped.events, []);
+  assert.deepEqual(skipped.childIds, []);
+  assert.deepEqual((await getPendingActions(db, actor, { limit: 20, offset: 0 }, now)).actions, []);
+  assert.equal((await agentInbox(db, actor, now)).scheduled_overdue ?? 0, 0);
+  assert.deepEqual(await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, now), []);
+  const [unchanged] = await listSchedules(db, actor, true, now);
+  assert.equal(unchanged.version, plan.version);
+  assert.deepEqual(unchanged.workflow, workflow);
+
+  now = at(7 * 24 + 10);
+  assert.equal((await generateDay(db, "2025-06-17", now)).written, 1);
+  const [next] = await listTasks(db, actor, new URLSearchParams("assigned_only=true"), undefined, false, now);
+  assert.equal(next.scheduleId, plan.id);
+  assert.deepEqual(next.scheduledAt, now);
+  assert.equal((await callMcp(backend, "claim_task", { task_id: next.id })).isError, undefined);
+  const started = await detail(db, actor, next.id);
+  assert.equal(started.childIds.length, 1);
+  assert.equal((await callMcp(backend, "skip_scheduled_run", { ...args, task_id: next.id })).isError, true);
+  assert.equal((await detail(db, actor, next.id)).status, "in_progress");
+});
+
+test("定期実行回のスキップは単発・他の担当・未割当・古い版・停止した予定を拒否する", async (t) => {
+  const { db } = fixture(t);
+  const actor = { boardId: "b", agentId: "a" };
+  const other = { boardId: "b", agentId: "c" };
+  const owner = { boardId: "b", userId: "u" };
+  const plan = await saveSchedule(db, actor, {
+    title: "週次配信",
+    brief: { goal: "週次配信", work: "準備して投稿", done: "投稿済み" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 10, minute: 0 },
+  }, at(8));
+  const [run] = await listTasks(db, actor, new URLSearchParams());
+  const solo = await saveRequest(db, owner, {
+    title: "単発", requestId: crypto.randomUUID(), assignedAgentId: actor.agentId,
+  });
+  await assert.rejects(skipScheduledRun(db, actor, solo.id, 0, solo.assignmentVersion), { status: 409 });
+  assert.equal((await detail(db, actor, solo.id)).status, "pending");
+  await assert.rejects(skipScheduledRun(db, actor, plan.id, 0, 0), { status: 404 });
+  await assert.rejects(skipScheduledRun(db, owner, run.id, 0, 0), { status: 403 });
+  await assert.rejects(skipScheduledRun(db, other, run.id, 0, 0), { status: 409 });
+  await assert.rejects(skipScheduledRun(db, actor, run.id, 1, 0), { status: 409 });
+  await assignTask(db, owner, run.id, { agentId: null, assignmentVersion: 0 });
+  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 1), { status: 409 });
+  await assignTask(db, owner, run.id, { agentId: actor.agentId, assignmentVersion: 1 });
+  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 0), { status: 409 });
+  assert.equal((await detail(db, actor, run.id)).status, "pending");
+  await saveSchedule(db, actor, { schedule_id: plan.id, version: plan.version, enabled: false }, at(9));
+  await assert.rejects(skipScheduledRun(db, actor, run.id, 0, 2), { status: 409 });
 });

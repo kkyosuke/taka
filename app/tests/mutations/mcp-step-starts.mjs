@@ -1,8 +1,18 @@
 export default {
   files: {
     schedules: "src/server/schedules/service.ts",
+    tasks: "src/server/tasks/service.ts",
   },
   cases: [
+    ["tasks", "if (version !== 0) conflict();", ""],
+    ["tasks", "isNotNull(task.scheduleId),", ""],
+    ["tasks", "eq(task.assignedAgentId, effectiveAgentId),", ""],
+    ["tasks", "eq(task.assignmentVersion, assignmentVersion),", ""],
+    [
+      "tasks",
+      "eq(task.assignmentVersion, assignmentVersion),\n      exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),",
+      "eq(task.assignmentVersion, assignmentVersion),",
+    ],
     [
       "schedules",
       "const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, normalizedInputWorkflow));",

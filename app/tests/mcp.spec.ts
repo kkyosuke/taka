@@ -54,7 +54,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(26);
+    expect(tools).toHaveLength(27);
+    expect(tools.map(tool => tool.name)).toContain("skip_scheduled_run");
     expect(tools.map(tool => tool.name)).toContain("update_instructions_batch");
     expect(stdio.getInstructions()).toContain("get_instructions");
     expect(await call(stdio,"get_instructions")).toMatchObject({version:0,instructions:"",can_update:false});
@@ -509,6 +510,21 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await expect(check.locator(".runs a")).toHaveCount(24);
     await page.getByRole("button", { name: "定期タスク一覧に戻る" }).click();
     await expect(check).toBeFocused();
+
+    // The first occurrence is already claimed. Skip just one of the other generated slots.
+    const pending = await call(client, "list_tasks", { status: "pending", q: "稼働チェック" });
+    const [target, other] = pending.tasks as { id: string; version: number; assignmentVersion: number }[];
+    const skip = { task_id: target.id, version: target.version, assignment_version: target.assignmentVersion };
+    expect((await stdio.callTool({ name: "skip_scheduled_run", arguments: skip })).isError).toBe(true);
+    expect(await call(client, "skip_scheduled_run", skip)).toMatchObject({
+      id: target.id, scheduleId: "check", status: "cancelled",
+    });
+    expect(await (await generate(date)).json()).toEqual({ date, written: 0 });
+    expect(await call(stdio, "get_task", { task_id: target.id })).toMatchObject({
+      status: "cancelled", events: [], childIds: [],
+    });
+    expect(await call(client, "get_task", { task_id: other.id })).toMatchObject({ status: "pending" });
+    expect(await call(stdio, "get_task", { task_id })).toMatchObject({ status: "in_progress" });
   } finally {
     await Promise.all([client.close(), stdio.close()]);
   }

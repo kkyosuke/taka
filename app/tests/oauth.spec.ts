@@ -141,7 +141,8 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     }),
   );
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(26);
+  expect(tools).toHaveLength(27);
+  expect(tools.map(tool => tool.name)).toContain("skip_scheduled_run");
   expect(tools.map(tool => tool.name)).toContain("update_instructions_batch");
   expect((await client.callTool({name:"get_instructions",arguments:{}})).structuredContent)
     .toMatchObject({version:0, instructions:"", can_update:false});

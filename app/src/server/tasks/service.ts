@@ -42,7 +42,7 @@ import {
   type ScheduleWorkflow,
   type TaskWorkflow,
 } from "@taka/mcp/schedules";
-import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
@@ -4650,6 +4650,53 @@ export async function saveRequest(
     );
   }
   return detail(db, actor, id);
+}
+
+// Keep the slot occupied so a repeated schedule sweep cannot recreate it.
+// task_candidate excludes withdrawn, cancelled and claimed runs. Unlike a claim,
+// skipping a generated slot need not wait for its start time or earlier runs.
+export async function skipScheduledRun(
+  db: TaskDatabase,
+  actor: Actor,
+  id: string,
+  version: number,
+  assignmentVersion: number,
+  now = new Date(),
+) {
+  if (!actor.agentId) forbidden();
+  const access = await resolveAgentTaskAccess(db, actor, id);
+  if (!access) missing();
+  if (!canEditProjectTasks(access.role)) forbidden();
+  if (version !== 0) conflict();
+  const { boardId, effectiveAgentId, projectId } = access;
+  const permission = access.shared
+    ? and(
+        eq(task.projectId, projectId!),
+        proxyAgentActiveSql(effectiveAgentId, boardId, projectId!, access.memberUserId, actor.agentId),
+      )
+    : exists(db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, actor.agentId)));
+  const [skipped] = await db
+    .update(task)
+    .set({ cancelledAt: now })
+    .where(and(
+      eq(task.id, id),
+      eq(task.boardId, boardId),
+      permission,
+      isNotNull(task.scheduleId),
+      isNull(task.parentId),
+      eq(task.assignedToOwner, false),
+      eq(task.assignedAgentId, effectiveAgentId),
+      eq(task.assignmentVersion, assignmentVersion),
+      exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),
+    ))
+    .returning({
+      id: task.id,
+      scheduleId: task.scheduleId,
+      scheduledAt: task.scheduledAt,
+      cancelledAt: task.cancelledAt,
+    });
+  if (!skipped) conflict();
+  return { ...skipped, status: "cancelled" as const };
 }
 
 // Owner and shared editor actions never rewrite the original conversation or reuse the old assignee.
