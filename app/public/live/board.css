@@ -1379,7 +1379,7 @@ dialog:not(.hayate-ask) {
   background: white;
   border-top: 1px solid var(--line);
 }
-.request-composer :is(input, select, textarea) {
+.request-composer :is(input, select, textarea, [data-delete-request]) {
   scroll-margin-bottom: 82px;
 }
 #stall-alert {
@@ -3194,6 +3194,23 @@ body[data-authenticated][data-plan="apex"] {
   }
 }
 
+#request-editor [data-delete-request] {
+  display:inline-flex; align-items:center; justify-self:center; gap:7px;
+  min-height:46px; padding:0 16px; border-radius:var(--request-control-radius); font-weight:700;
+  background:transparent; color:var(--danger,#b32733);
+}
+#request-editor [data-delete-request]:is(:hover,:focus-visible) {
+  background:color-mix(in srgb, currentColor 9%, transparent);
+}
+#request-editor [data-delete-request] svg { width:18px; height:18px; }
+.request-delete-confirm strong { display:block; overflow-wrap:anywhere; }
+.request-delete-confirm p { margin:8px 0 20px; color:var(--muted); font-size:14px; line-height:1.6; }
+.request-delete-actions { display:flex; gap:10px; }
+.request-delete-actions button {
+  flex:1; min-height:46px; border-radius:13px; font-weight:700;
+  background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#154595);
+}
+.request-delete-actions button:last-child { background:#b32733; color:white; }
 #request-editor.request-edit { --request-control-radius:14px; }
 .request-edit :is(input:not([type=checkbox]), textarea, select, footer button) {
   border-radius:var(--request-control-radius);

@@ -1510,6 +1510,18 @@ window.takaBoard = (() => {
     // A successful write must never be retried or discard another form's draft.
     return sync(true, { saved: true });
   }
+  async function syncAfterTaskDeletion(id) {
+    // Drop the confirmed deletion even if the next board read fails. The
+    // regular refresh can then never navigate back a second time for this id.
+    if (data?.tasks.some(t => t.id === id)) {
+      apply({ ...data, tasks: data.tasks.filter(t => t.id !== id) });
+      lastBoardContent = "";
+      lastBoardEtag = "";
+      refresh();
+    }
+    if (detailIsOpen() && dialog.dataset.task === id && location.hash.split("/")[1] === id) goBack();
+    return syncAfterSave();
+  }
   async function syncAfterAgentDeletion(id) {
     if (await syncAfterSave() !== false || !data?.agents.some(a => a.id === id)) return;
     // Keep the retry banner, but never offer a confirmed deletion as a choice.
@@ -2508,6 +2520,7 @@ window.takaBoard = (() => {
     initialRead: () => activeBoardRead?.result,
     syncAfterSave,
     syncAfterAgentDeletion,
+    syncAfterTaskDeletion,
     resetPullRefresh: options => pullRefresh?.reset(options),
     isReady: () => !!data,
     morningItems,

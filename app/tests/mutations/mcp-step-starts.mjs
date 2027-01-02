@@ -8,7 +8,9 @@ export default {
     ["tasks", "isNotNull(task.scheduleId),", ""],
     ["tasks", "eq(task.assignedAgentId, effectiveAgentId),", ""],
     ["tasks", "eq(taskState.assigneeId, effectiveAgentId),", ""],
-    ["tasks", "eq(task.assignmentVersion, assignmentVersion),", ""],
+    // Anchor to the scheduled run. Web deletion also compares assignmentVersion.
+    ["tasks", "eq(taskState.version, version),\n      eq(task.assignmentVersion, assignmentVersion),",
+      "eq(taskState.version, version),"],
     ["tasks", "inArray(taskState.status, [\"in_progress\", \"waiting_for_input\"]),", "eq(taskState.status, \"in_progress\"),"],
     ["tasks", "const depth = tree.depth;", "const depth = 0;"],
     ["tasks", "cancelledSubtaskCount = results.reduce((count, level) => count + level.length, 0)", "cancelledSubtaskCount = results[0]?.length ?? 0"],

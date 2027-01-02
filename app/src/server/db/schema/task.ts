@@ -24,6 +24,11 @@ export type HayateDecision = {
   reason: string;
 };
 
+export const deletedRequest = sqliteTable("deleted_request", {
+  boardId: text("board_id").notNull().references(() => board.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+}, t => [primaryKey({ columns: [t.boardId, t.requestId] })]);
+
 export const task = sqliteTable(
   "task",
   {

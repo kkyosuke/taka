@@ -114,6 +114,7 @@ function migrationSteps() {
     ["0089_task_templates", read("0089_task_templates.sql")],
     ["0090_parallel_workflows", read("0090_parallel_workflows.sql")],
     ["0091_team_memos", read("0091_team_memos.sql")],
+    ["0092_deleted_request", read("0092_deleted_request.sql")],
   ];
   return cachedSteps;
 }

@@ -50,7 +50,7 @@ import { mcpGrant } from "../db/schema/oauth.ts";
 import { pushSubscription } from "../db/schema/operations.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
-import { task, taskState, taskEvent, taskCandidate, type HayateDecision } from "../db/schema/task.ts";
+import { deletedRequest, task, taskState, taskEvent, taskCandidate, type HayateDecision } from "../db/schema/task.ts";
 import { scheduleRevision } from "../db/schema/schedule.ts";
 import { attachmentCleanup, revisionImage, taskAttachment, taskDocument } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
@@ -2041,6 +2041,28 @@ function movedProjectAssigneeUpdate(targetBoardId: string, nextProjectId: string
   };
 }
 
+// Both moving a task to another board and deleting it remove the source row.
+// Recheck history and incoming references in the DELETE, including JSON links.
+function removableTaskGuard(taskId: string, sourceBoardId: string) {
+  return and(
+    isNull(task.cancelledAt),
+    isNull(task.ownerCompletedAt),
+    isNull(task.scheduleId),
+    isNull(task.flowStep),
+    isNull(task.duplicateOf),
+    isNull(task.retryOf),
+    sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM work_change WHERE task_id = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM work_proposal WHERE task_id = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM task c WHERE c.parent_id = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM task m WHERE m.duplicate_of = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM task r WHERE r.retry_of = ${taskId})`,
+    sql`NOT EXISTS (SELECT 1 FROM task d WHERE d.board_id = ${sourceBoardId} AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids) dep WHERE dep.value = ${taskId}))`,
+    sql`NOT EXISTS (SELECT 1 FROM schedule_revision sr WHERE sr.board_id = ${sourceBoardId} AND sr.workflow IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(sr.workflow, '$.depends_on') dep WHERE dep.value = ${taskId}))`,
+    sql`NOT EXISTS (SELECT 1 FROM followup_proposal f WHERE f.created_task_id = ${taskId} OR f.source_id = ${taskId})`,
+  );
+}
+
 type OwnTaskMigrationParams = Readonly<{
   mode: "request" | "agent";
   actor: Actor;
@@ -2401,21 +2423,7 @@ async function migrateOwnTaskToSharedProject(
               eq(task.quickRequest, false),
               sql`(SELECT version FROM task_state WHERE task_id = ${taskId}) = ${agentTaskVersion!}`,
             ),
-        isNull(task.cancelledAt),
-        isNull(task.ownerCompletedAt),
-        isNull(task.scheduleId),
-        isNull(task.flowStep),
-        isNull(task.duplicateOf),
-        isNull(task.retryOf),
-        sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM work_change WHERE task_id = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM work_proposal WHERE task_id = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM task c WHERE c.parent_id = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM task m WHERE m.duplicate_of = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM task r WHERE r.retry_of = ${taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM task d WHERE d.board_id = ${sourceBoardId} AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids) dep WHERE dep.value = ${taskId}))`,
-        sql`NOT EXISTS (SELECT 1 FROM schedule_revision sr WHERE sr.board_id = ${sourceBoardId} AND sr.workflow IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(sr.workflow, '$.depends_on') dep WHERE dep.value = ${taskId}))`,
-        sql`NOT EXISTS (SELECT 1 FROM followup_proposal f WHERE f.created_task_id = ${taskId} OR f.source_id = ${taskId})`,
+        removableTaskGuard(taskId, sourceBoardId),
         accessGuard,
         assigneeGuardSql,
         workflowWrite?.delegationGuard,
@@ -4151,6 +4159,12 @@ async function taskFields(
   return attrs;
 }
 
+function requestVersionOf(version: unknown) {
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0 || version >= 8640000000000000)
+    bad();
+  return version;
+}
+
 // Browser requests use their own idempotency key. Owners and shared project
 // editors/admins can create and revise them before the first event fixes the assignee.
 export async function saveRequest(
@@ -4224,15 +4238,7 @@ export async function saveRequest(
       if (migrationProject.boardId !== boardId) {
         if (!canEditProjectTasks(migrationProject.role)) forbidden();
         if ("keepUnclassified" in input) bad();
-        const version = input.requestVersion;
-        if (
-          typeof version !== "number" ||
-          !Number.isSafeInteger(version) ||
-          version < 0 ||
-          version >= 8640000000000000
-        ) {
-          bad();
-        }
+        const version = requestVersionOf(input.requestVersion);
         const targetActor: Actor = { boardId: migrationProject.boardId, userId: actor.userId };
         const attrs = await taskFields(db, targetActor, input, true, migrationProject.projectId);
         if ("tagRevision" in input && !("tagIds" in input)) bad();
@@ -4349,7 +4355,11 @@ export async function saveRequest(
             AND dep.assigned_to_owner = 1
         )`
       : undefined;
+    const retired = db.select({ id: deletedRequest.requestId }).from(deletedRequest).where(and(
+      eq(deletedRequest.boardId, targetBoardId), eq(deletedRequest.requestId, requestId),
+    ));
     const boardIdGuardParts = [
+      notExists(retired),
       tags?.guard,
       shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
       storedAssignedUserId
@@ -4358,9 +4368,7 @@ export async function saveRequest(
       workflowWrite?.stepGuard,
       ownerDepGuard,
     ].filter((clause): clause is SQL => Boolean(clause));
-    const guardedBoardId = boardIdGuardParts.length
-      ? sql<string>`CASE WHEN ${and(...boardIdGuardParts)} THEN ${targetBoardId} ELSE NULL END`
-      : targetBoardId;
+    const guardedBoardId = sql<string>`CASE WHEN ${and(...boardIdGuardParts)} THEN ${targetBoardId} ELSE NULL END`;
     let created: { id: string } | undefined;
     try {
       const taskId = randomUUID();
@@ -4405,6 +4413,7 @@ export async function saveRequest(
         if (!fresh) missing();
         if (!canEditProjectTasks(fresh.role)) forbidden();
       }
+      if ((await retired).length) throw new TaskError(409, "削除済みの依頼です。新しい依頼として登録してください。");
       if (tags && !await tags.isValid()) conflict();
       if (storedAssignedUserId) {
         const freshTarget = await resolveAssignableUser(
@@ -4543,15 +4552,8 @@ export async function saveRequest(
     // A user selecting or deliberately clearing a tag closes automatic categorization.
     attrs.quickProjectReason = null;
   }
-  const version = input.requestVersion;
-  if (
-    typeof version !== "number" ||
-    !Number.isSafeInteger(version) ||
-    version < 0 ||
-    version >= 8640000000000000 ||
-    !Object.keys(attrs).length
-  )
-    bad();
+  const version = requestVersionOf(input.requestVersion);
+  if (!Object.keys(attrs).length) bad();
   const moveCleanup =
     "projectId" in attrs
       ? movedProjectAssigneeUpdate(targetBoardId, attrs.projectId ?? null)
@@ -4651,6 +4653,70 @@ export async function saveRequest(
     );
   }
   return detail(db, actor, id);
+}
+
+export async function deleteRequest(db: TaskDatabase, actor: Actor, id: string, input: Input) {
+  if (!actor.userId) forbidden();
+  fields(input, "requestVersion", "assignmentVersion", "tagRevision");
+  const version = requestVersionOf(input.requestVersion);
+  const { assignmentVersion, tagRevision } = input;
+  if (typeof assignmentVersion !== "number" || !Number.isSafeInteger(assignmentVersion) || assignmentVersion < 0) bad();
+  const tags = tagRevision === null ? isNull(task.tagRevision) : eq(task.tagRevision, value(tagRevision, 36));
+  const access = await resolveTaskAccess(db, actor, id);
+  if (!access) missing();
+  if (!canEditProjectTasks(access.role)) forbidden();
+  const { boardId, projectId } = access;
+  const permission = projectId
+    ? projectAccessExistsSql(actor.userId, boardId, projectId, "edit")
+    : and(
+        exists(db.select({ id: board.id }).from(board).where(and(eq(board.id, boardId), eq(board.ownerId, actor.userId)))),
+        notExists(userRestrictionQuery(db, actor.userId)),
+      );
+  const unchanged = and(
+    eq(task.id, id),
+    eq(task.boardId, boardId),
+    sql`${task.projectId} IS ${projectId}`,
+    permission,
+    eq(task.requestUpdatedAt, new Date(version)),
+    eq(task.assignmentVersion, assignmentVersion),
+    tags,
+  );
+  const noFiles = sql`NOT EXISTS (SELECT 1 FROM task_attachment WHERE task_id = ${id})
+    AND NOT EXISTS (SELECT 1 FROM task_document WHERE task_id = ${id})`;
+  const noMemos = sql`NOT EXISTS (SELECT 1 FROM task_memo WHERE task_id = ${id})`;
+  const eligible = and(
+    unchanged,
+    isNull(task.createdBy),
+    // Generated proposal children use reserved keys such as "plan:<id>:<step>".
+    sql`instr(${task.requestId}, ':') = 0`,
+    removableTaskGuard(id, boardId),
+    noFiles,
+    noMemos,
+  );
+  // Retire the original POST key atomically with the row. A late retry of
+  // that POST must never recreate a deleted task, even across devices.
+  const [, [deleted]] = await db.batch([
+    db.insert(deletedRequest).select(sql`SELECT board_id, request_id FROM task WHERE ${eligible}`),
+    db.delete(task).where(eligible).returning({ id: task.id }),
+  ]);
+  if (!deleted) {
+    const fresh = await resolveTaskAccess(db, actor, id);
+    if (!fresh) missing();
+    if (!canEditProjectTasks(fresh.role)) forbidden();
+    const [current] = await db.select({
+      noFiles, noMemos,
+      hasChildren: sql<number>`EXISTS (SELECT 1 FROM task child WHERE child.parent_id = ${id})`,
+      pending: sql<number>`EXISTS (SELECT 1 FROM task_state WHERE task_id = ${id} AND status = 'pending')
+        AND ${task.ownerCompletedAt} IS NULL`,
+    }).from(task).where(unchanged);
+    if (!current) conflict();
+    if (!current.pending) throw new TaskError(409, "削除できるのは未着手の依頼だけです。最新の状態を確認してください。");
+    if (current.hasChildren) throw new TaskError(409, "サブタスクがあるため削除できません。先に親子関係を解除してください。");
+    if (!current.noFiles) throw new TaskError(409, "添付ファイルを削除してから、もう一度お試しください。");
+    if (!current.noMemos) throw new TaskError(409, "チームメモがあるタスクは削除できません。");
+    throw new TaskError(409, "他のタスクや予定、提案と関連付けられているため削除できません。");
+  }
+  return deleted;
 }
 
 // Keep the slot occupied so a repeated schedule sweep cannot recreate it.

@@ -1,0 +1,22 @@
+export default {
+  files: { service: "src/server/tasks/service.ts" },
+  cases: [
+    ["service", "    eq(task.requestUpdatedAt, new Date(version)),\n    eq(task.assignmentVersion, assignmentVersion),",
+      "    eq(task.assignmentVersion, assignmentVersion),"],
+    ["service", "    eq(task.assignmentVersion, assignmentVersion),\n    tags,", "    tags,"],
+    ["service", "    tags,\n  );\n  const noFiles", "  );\n  const noFiles"],
+    ["service", "    permission,\n    eq(task.requestUpdatedAt, new Date(version)),",
+      "    eq(task.requestUpdatedAt, new Date(version)),"],
+    ["service", "    isNull(task.cancelledAt),\n    isNull(task.ownerCompletedAt),\n    isNull(task.scheduleId),",
+      "    isNull(task.ownerCompletedAt),\n    isNull(task.scheduleId),"],
+    ["service", "    isNull(task.ownerCompletedAt),\n    isNull(task.scheduleId),\n    isNull(task.flowStep),",
+      "    isNull(task.scheduleId),\n    isNull(task.flowStep),"],
+    ["service", "NOT EXISTS (SELECT 1 FROM task d WHERE d.board_id = ${sourceBoardId} AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids)",
+      "NOT EXISTS (SELECT 1 FROM task d WHERE 0 AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids)"],
+    ["service", "NOT EXISTS (SELECT 1 FROM schedule_revision sr WHERE sr.board_id = ${sourceBoardId} AND sr.workflow IS NOT NULL",
+      "NOT EXISTS (SELECT 1 FROM schedule_revision sr WHERE 0 AND sr.workflow IS NOT NULL"],
+    ["service", "    noFiles,\n    noMemos,", "    noMemos,"],
+    ["service", "    noFiles,\n    noMemos,", "    noFiles,"],
+    ["service", "      notExists(retired),", "      sql`1`,"],
+  ],
+};
