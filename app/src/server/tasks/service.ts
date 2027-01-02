@@ -13,6 +13,7 @@ import {
   isNotNull,
   lte,
   ne,
+  notExists,
   or,
   sql,
   type SQL,
@@ -42,7 +43,7 @@ import {
   type ScheduleWorkflow,
   type TaskWorkflow,
 } from "@taka/mcp/schedules";
-import { activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, priorityOrder, readyCandidate, unblockedTaskSql, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
@@ -110,7 +111,7 @@ import { pendingProposal, isStalled, resumeOverdue, waitingScheduledChild } from
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
 import { clearMovedTaskTags, prepareTaskTags, projectTags, taskTags } from "./tags.ts";
-import type { Actor } from "./identity.ts";
+import { userRestrictionQuery, type Actor } from "./identity.ts";
 import { projectInstructionVersion } from "./instructions.ts";
 import { ownPendingReply } from "./inbox.ts";
 import { ensureOwnerAgent } from "./owner-agent.ts";
@@ -4650,6 +4651,87 @@ export async function saveRequest(
     );
   }
   return detail(db, actor, id);
+}
+
+// Keep the slot occupied so a repeated schedule sweep cannot recreate it.
+export async function cancelScheduledRun(
+  db: TaskDatabase,
+  actor: Actor,
+  id: string,
+  version: number,
+  assignmentVersion: number,
+  now = new Date(),
+) {
+  if (!actor.agentId) forbidden();
+  const access = await resolveAgentTaskAccess(db, actor, id);
+  if (!access) missing();
+  if (!canEditProjectTasks(access.role)) forbidden();
+  const { boardId, effectiveAgentId, projectId } = access;
+  const permission = access.shared
+    ? proxyAgentActiveSql(effectiveAgentId, boardId, projectId!, access.memberUserId, actor.agentId)
+    : and(
+        exists(db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, actor.agentId))),
+        notExists(userRestrictionQuery(db, access.ownerId)),
+      );
+
+  // Pending runs require a live schedule slot. Once claimed, the current
+  // assignee (including a handoff) controls the run even if the plan changed.
+  const root = db.select({ id: task.id }).from(task)
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .where(and(
+      eq(task.id, id),
+      eq(task.boardId, boardId),
+      sql`${task.projectId} IS ${projectId}`,
+      permission,
+      isNotNull(task.scheduleId),
+      isNull(task.parentId),
+      eq(task.assignedToOwner, false),
+      isNull(task.ownerCompletedAt),
+      eq(taskState.version, version),
+      eq(task.assignmentVersion, assignmentVersion),
+      or(
+        and(
+          eq(task.assignedAgentId, effectiveAgentId),
+          exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),
+        ),
+        and(
+          inArray(taskState.status, ["in_progress", "waiting_for_input"]),
+          eq(taskState.assigneeId, effectiveAgentId),
+        ),
+      ),
+    ));
+
+  // Re-evaluate scope and permissions inside every write. task_stop_guard
+  // requires children to finish first and aborts the entire batch if a new
+  // deeper or out-of-scope child would otherwise be left behind.
+  const openRun = sql`WITH RECURSIVE run(id, depth) AS (
+    SELECT id, 0 FROM ${root} AS eligible
+    UNION ALL
+    SELECT c.id, run.depth + 1 FROM run
+    JOIN task c ON c.parent_id = run.id
+    JOIN task_state s ON s.task_id = c.id
+    WHERE c.board_id = ${boardId} AND c.project_id IS ${projectId}
+      AND c.owner_completed_at IS NULL AND s.status NOT IN ('completed', 'cancelled')
+  )`;
+  const [tree] = await db.select({ depth: sql<number | null>`max(depth)` })
+    .from(sql`(${openRun} SELECT depth FROM run)`);
+  if (tree?.depth == null) conflict();
+  const cancelLevel = (depth: number) => db.update(task)
+    .set({ cancelledAt: now })
+    .where(sql`${task.id} IN (${openRun} SELECT id FROM run WHERE depth = ${depth})`)
+    .returning({
+      id: task.id,
+      scheduleId: task.scheduleId,
+      scheduledAt: task.scheduledAt,
+      cancelledAt: task.cancelledAt,
+    });
+  const depth = tree.depth;
+  const remaining = Array.from({ length: depth }, (_, index) => cancelLevel(depth - index - 1));
+  const results = await db.batch([cancelLevel(depth), ...remaining]);
+  const [cancelled] = results.pop()!;
+  if (!cancelled) conflict();
+  const cancelledSubtaskCount = results.reduce((count, level) => count + level.length, 0);
+  return { ...cancelled, status: "cancelled" as const, cancelledSubtaskCount };
 }
 
 // Owner and shared editor actions never rewrite the original conversation or reuse the old assignee.

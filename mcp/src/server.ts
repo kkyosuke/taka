@@ -88,6 +88,7 @@ export interface TaskOperations {
   schedules(enabled?: boolean): Promise<object[]>;
   scheduleStepCandidates?(): Promise<{ id: string; name: string }[] | undefined>;
   saveSchedule(change: ScheduleChange): Promise<object>;
+  cancelScheduledRun(id: string, version: number, assignmentVersion: number): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
   listIntake(after?: string): Promise<object>;
   routeIntake(id: string, change: {
@@ -208,6 +209,7 @@ const boardGuidance = [
 const scheduledRunGuidance = [
   "TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません。",
   "新しい回は登録した AI が初期担当です。手動の担当変更を尊重し、巡回では自分宛ての回だけを扱います。",
+  "人が特定の回の中止・対応不要を明示した場合だけ、get_task で日時と担当を確認し、未完了のサブタスクも含めて claim_task を呼ばずに cancel_scheduled_run で中止します。",
   "予定時刻を迎えた回の id を claim_task で引き受け、成功した担当 AI は今回の実行回だけを処理します。",
   "同じ定期予定・リマインダー・外部ジョブを新規登録してはいけません。",
 ].join("");
@@ -258,7 +260,7 @@ export function createServer(tasks: TaskOperations) {
   );
   async function run(
     operation: () => Promise<object>,
-    kind: "task" | "claim" | "schedule" | "project" | "intake" | "actions" | "instructions" = "task",
+    kind: "task" | "claim" | "cancelRun" | "schedule" | "project" | "intake" | "actions" | "instructions" = "task",
     resolveHook?: (data: object) => HookTarget | undefined,
   ): Promise<CallToolResult> {
     try {
@@ -305,6 +307,9 @@ export function createServer(tasks: TaskOperations) {
       if (kind === "claim" && status === 409) {
         text =
           "引き受けできませんでした。既定では自分宛ての未着手タスクのみ引き受けます（assigned_only=true）。状態・先行タスク・開始時刻（scheduledAt / stepStartAt / startAt）・担当は get_task で確認してください。未割当タスクを人から明示的に依頼された場合だけ assigned_only=false で引き受けられます。";
+      }
+      if (kind === "cancelRun" && [403, 409].includes(status)) {
+        text = "中止できませんでした。get_task で定期実行回の担当・状態・サブタスク、編集権限と最新の version・assignmentVersion を確認してください。引き受けや予定の停止は行わないでください。";
       }
       if (kind === "schedule" && [400, 403, 404, 409].includes(status)) {
         text =
@@ -671,6 +676,21 @@ export function createServer(tasks: TaskOperations) {
         if (workflow !== undefined) change.workflow = workflow;
         return tasks.write(change, task_id);
       }),
+  );
+  register(
+    "cancel_scheduled_run",
+    {
+      annotations: update,
+      description:
+        "人が中止・対応不要を明示した定期実行回1件と、その未完了のサブタスクすべて（他のAIに任せた工程や孫も含む）をまとめて中止します。get_task で日時、未着手なら isAssignedToMe、着手後なら isAssignee を確認し、claim_task を呼ばずに実行します。完了済みの作業、履歴、元の定期予定と他の回は維持します。",
+      inputSchema: z.strictObject({
+        task_id: id.describe("定期実行回のタスク id（元の scheduleId は不可）"),
+        version,
+        assignment_version: z.number().int().nonnegative().describe("get_task で確認した今回の assignmentVersion"),
+      }),
+    },
+    ({ task_id, version, assignment_version }) =>
+      run(() => tasks.cancelScheduledRun(task_id, version, assignment_version), "cancelRun"),
   );
   register(
     "claim_task",

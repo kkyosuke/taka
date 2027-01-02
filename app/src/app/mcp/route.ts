@@ -23,6 +23,7 @@ import {
   listProjects,
   listTasks,
   recordEvent,
+  cancelScheduledRun,
   taskLatestKind,
   writeTask,
 } from "@/server/tasks/service";
@@ -86,6 +87,7 @@ async function respond(request: Request) {
       schedules: (enabled) => listSchedules(db, actor, enabled),
       scheduleStepCandidates: () => listScheduleStepCandidates(db, actor),
       saveSchedule: (change) => saveSchedule(db, actor, change),
+      cancelScheduledRun: (id, version, assignmentVersion) => cancelScheduledRun(db, actor, id, version, assignmentVersion),
       getInstructions: scope => getInstructions(db, actor, scope),
       updateInstructionsBatch: change => updateInstructionsBatch(db, actor, change),
       updateInstructions: change => updateInstructions(db, actor, change),

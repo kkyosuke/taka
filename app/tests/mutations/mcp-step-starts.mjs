@@ -1,8 +1,22 @@
 export default {
   files: {
     schedules: "src/server/schedules/service.ts",
+    tasks: "src/server/tasks/service.ts",
   },
   cases: [
+    ["tasks", "eq(taskState.version, version),", ""],
+    ["tasks", "isNotNull(task.scheduleId),", ""],
+    ["tasks", "eq(task.assignedAgentId, effectiveAgentId),", ""],
+    ["tasks", "eq(taskState.assigneeId, effectiveAgentId),", ""],
+    ["tasks", "eq(task.assignmentVersion, assignmentVersion),", ""],
+    ["tasks", "inArray(taskState.status, [\"in_progress\", \"waiting_for_input\"]),", "eq(taskState.status, \"in_progress\"),"],
+    ["tasks", "const depth = tree.depth;", "const depth = 0;"],
+    ["tasks", "cancelledSubtaskCount = results.reduce((count, level) => count + level.length, 0)", "cancelledSubtaskCount = results[0]?.length ?? 0"],
+    [
+      "tasks",
+      "          exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),",
+      "",
+    ],
     [
       "schedules",
       "const preservesStepDelegations = Boolean(prior?.workflow && sameStepDelegations(prior.workflow, normalizedInputWorkflow));",
