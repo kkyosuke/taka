@@ -41,7 +41,20 @@ for (const width of [1366, 390, 320]) {
         if (process.env.TAKA_DELETE_EVIDENCE && width !== 320)
           await page.screenshot({ path: process.env.TAKA_DELETE_EVIDENCE + "/" + width + "-" + state + ".png", animations: "disabled" });
       };
-      await expect(remove).toBeInViewport();
+      const footer = editor.locator("footer");
+      const scrollToEnd = () => editor.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const aboveFooter = () => editor.evaluate(el => {
+        const button = el.querySelector("[data-delete-request]")!.getBoundingClientRect();
+        return button.bottom <= el.querySelector("footer")!.getBoundingClientRect().top;
+      });
+      await expect(footer.getByRole("button")).toHaveText(["キャンセル", "変更を保存"]);
+      await expect(footer).toBeInViewport();
+      await expect(editor.locator("[data-detailed-fields] > [data-delete-request]:last-child")).toHaveCount(1);
+      expect(await aboveFooter()).toBe(false);
+      await shot("initial");
+      await scrollToEnd();
+      await expect(remove).toBeInViewport({ ratio: 1 });
+      expect(await aboveFooter()).toBe(true);
       expect(await remove.evaluate(button => {
         const [red, , blue] = getComputedStyle(button).color.match(/\d+/g)!.map(Number);
         return red > blue;
@@ -51,6 +64,7 @@ for (const width of [1366, 390, 320]) {
       await shot("editor");
       const input = editor.getByLabel("タイトル", { exact: true });
       await input.fill("保存していない変更");
+      await scrollToEnd();
       await remove.click();
       await expect(confirm).toContainText(title);
       await expect(confirm).not.toContainText("保存していない変更");

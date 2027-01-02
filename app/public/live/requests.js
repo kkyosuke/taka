@@ -231,10 +231,10 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     </details>`}
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>${task?.assignedToOwner ? "完了するまで編集できます。" : "着手または完了するまで編集できます。"}</p>
+    ${canDelete ? `<button type="button" data-delete-request aria-haspopup="dialog">
+      ${icon("M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7")}タスクを削除</button>` : ""}
     </div>
     <footer>
-      ${canDelete ? `<button type="button" data-delete-request aria-label="タスクを削除" aria-haspopup="dialog">
-        ${icon("M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7")}削除</button>` : ""}
       <button type="button" data-cancel-request>キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
     </footer>

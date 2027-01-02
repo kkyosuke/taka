@@ -1379,7 +1379,7 @@ dialog:not(.hayate-ask) {
   background: white;
   border-top: 1px solid var(--line);
 }
-.request-composer :is(input, select, textarea) {
+.request-composer :is(input, select, textarea, [data-delete-request]) {
   scroll-margin-bottom: 82px;
 }
 #stall-alert {
@@ -3194,12 +3194,12 @@ body[data-authenticated][data-plan="apex"] {
   }
 }
 
-#request-editor footer [data-delete-request] {
-  display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none;
-  margin-inline-end:auto; padding-inline:10px;
+#request-editor [data-delete-request] {
+  display:inline-flex; align-items:center; justify-self:center; gap:7px;
+  min-height:46px; padding:0 16px; border-radius:var(--request-control-radius); font-weight:700;
   background:transparent; color:var(--danger,#b32733);
 }
-#request-editor footer [data-delete-request]:is(:hover,:focus-visible) {
+#request-editor [data-delete-request]:is(:hover,:focus-visible) {
   background:color-mix(in srgb, currentColor 9%, transparent);
 }
 #request-editor [data-delete-request] svg { width:18px; height:18px; }
@@ -3211,10 +3211,6 @@ body[data-authenticated][data-plan="apex"] {
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#154595);
 }
 .request-delete-actions button:last-child { background:#b32733; color:white; }
-@media (max-width: 600px) {
-  #request-editor footer [data-delete-request] { padding-inline:4px; gap:4px; }
-  #request-editor footer:has([data-delete-request]) { gap:6px; font-size:14px; }
-}
 #request-editor.request-edit { --request-control-radius:14px; }
 .request-edit :is(input:not([type=checkbox]), textarea, select, footer button) {
   border-radius:var(--request-control-radius);
