@@ -124,7 +124,10 @@ test("主要クエリはマルチテナントの task/schedule_revision/system_l
   const askedA = await recordEvent(db, aiA, plainA.id, "questions", { version: 1, message: "確認事項です" });
   await recordEvent(db, ownerA, plainA.id, "replies", { version: 2, questionId: askedA.latestEventId, message: "承認しました" });
   await recordEvent(db, aiA, preA.id, "claim", { assignedOnly: false });
-  await recordEvent(db, aiA, preA.id, "complete", { version: 1, message: "先行完了" });
+  // Seed a completion beyond the original one-second setup window. Notice
+  // visibility must depend on the event timestamp, not on fixture speed.
+  const completedAt = new Date(Date.now() + 2_000);
+  await recordEvent(db, aiA, preA.id, "complete", { version: 1, message: "先行完了" }, undefined, completedAt);
 
   sqlite.prepare(`
     INSERT INTO task_attachment(id,board_id,task_id,shared,submitted_by,submitted_at,name,media,size,preview)
@@ -168,7 +171,9 @@ test("主要クエリはマルチテナントの task/schedule_revision/system_l
   assert.match(allBoardPlans, /event_reply_task_idx/, allBoardPlans);
 
   // 4. listTodoNotices & markTodoNoticeRead
-  const noticesRun = await trace(() => listTodoNotices(db, ownerA, new Date(now.getTime() + 1000)));
+  const beforeCompletion = await listTodoNotices(db, ownerA, new Date(completedAt.getTime() - 1));
+  assert.ok(!beforeCompletion.some(n => n.kind === "dependency" && n.taskId === depA.id));
+  const noticesRun = await trace(() => listTodoNotices(db, ownerA, completedAt));
   assert.ok(noticesRun.result.some((n) => n.kind === "dependency" && n.taskId === depA.id));
   const noticesPlans = noticesRun.queries.map((q) => q.plan.join("\n")).join("\n---\n");
   assert.doesNotMatch(noticesPlans, /\bSCAN (?:t|task)\b/, noticesPlans);
@@ -180,7 +185,7 @@ test("主要クエリはマルチテナントの task/schedule_revision/system_l
       db,
       ownerA,
       { kind: "dependency", taskId: depNotice.taskId, eventId: depNotice.eventId },
-      new Date(now.getTime() + 1000),
+      completedAt,
     ),
   );
   const markPlans = markRun.queries.map((q) => q.plan.join("\n")).join("\n---\n");
