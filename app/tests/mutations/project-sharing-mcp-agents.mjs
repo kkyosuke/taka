@@ -18,6 +18,9 @@ export default {
     "sharingService": "src/server/tasks/sharing.ts",
   },
   cases: [
+    ["service", "notExists(userRestrictionQuery(db, access.ownerId)),", ""],
+    ["service", "proxyAgentActiveSql(effectiveAgentId, boardId, projectId!, access.memberUserId, actor.agentId)", "sql`1`"],
+    ["service", "AND c.project_id IS ${projectId}", ""],
     ["sharingAccess", "        isNull(agent.disabledAt),\n        isNull(agent.sourceAgentId),\n        isNull(userRestriction.userId),", "        isNull(agent.disabledAt),\n        isNull(userRestriction.userId),"],
     ["sharingAccess", "    requiredFlag === \"manage_instructions\"\n      ? sql`AND sa.manage_instructions = 1`", "    requiredFlag === \"manage_instructions\"\n      ? sql``"],
     ["sharingAccess", "      ? projectAccessExistsSql(memberUserId, targetBoardId, projectId, level)", "      ? projectAccessExistsSql(memberUserId, targetBoardId, projectId, \"edit\")"],

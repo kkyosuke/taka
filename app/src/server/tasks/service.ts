@@ -13,6 +13,7 @@ import {
   isNotNull,
   lte,
   ne,
+  notExists,
   or,
   sql,
   type SQL,
@@ -110,7 +111,7 @@ import { pendingProposal, isStalled, resumeOverdue, waitingScheduledChild } from
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
 import { clearMovedTaskTags, prepareTaskTags, projectTags, taskTags } from "./tags.ts";
-import type { Actor } from "./identity.ts";
+import { userRestrictionQuery, type Actor } from "./identity.ts";
 import { projectInstructionVersion } from "./instructions.ts";
 import { ownPendingReply } from "./inbox.ts";
 import { ensureOwnerAgent } from "./owner-agent.ts";
@@ -4668,7 +4669,10 @@ export async function cancelScheduledRun(
   const { boardId, effectiveAgentId, projectId } = access;
   const permission = access.shared
     ? proxyAgentActiveSql(effectiveAgentId, boardId, projectId!, access.memberUserId, actor.agentId)
-    : exists(db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, actor.agentId)));
+    : and(
+        exists(db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, actor.agentId))),
+        notExists(userRestrictionQuery(db, access.ownerId)),
+      );
 
   // Pending runs require a live schedule slot. Once claimed, the current
   // assignee (including a handoff) controls the run even if the plan changed.

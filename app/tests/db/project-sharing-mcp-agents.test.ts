@@ -32,14 +32,14 @@ import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
   assignTask,
   boardSnapshot,
+  cancelScheduledRun,
+  controlTask,
   detail,
   listProjects,
   listTasks,
-  controlTask,
   ownerTaskDetail,
   recordEvent,
   saveRequest,
-  cancelScheduledRun,
   taskLatestKind,
   writeTask,
 } from "../../src/server/tasks/service.ts";
@@ -51,7 +51,7 @@ import {
   updateMemberRole,
 } from "../../src/server/tasks/sharing.ts";
 import { listTodoNotices } from "../../src/server/tasks/todo-notices.ts";
-import { TaskError } from "../../src/server/tasks/validation.ts";
+import { TaskError, taskErrorStatus } from "../../src/server/tasks/validation.ts";
 
 const ownerA = { boardId: "b1", userId: "u1" };
 const userEditor = { boardId: "b2", userId: "u2" };
@@ -1484,7 +1484,7 @@ test("共有の定期実行回の一括中止は保存時にも編集権限を�
   });
   const cancel = (store: typeof db) =>
     cancelScheduledRun(store, aiEditor, run.id, started.version, started.assignmentVersion, due);
-  await assert.rejects(cancel(db), /invalid task transition/);
+  await assert.rejects(cancel(db), error => taskErrorStatus(error) === 409);
   assert.equal((await detail(db, aiOwner, hidden.id)).status, "pending");
   assert.equal((await detail(db, aiEditor, visible.id)).status, "pending");
   await controlTask(db, ownerA, hidden.id, "cancel", { version: 0 });
@@ -1498,4 +1498,56 @@ test("共有の定期実行回の一括中止は保存時にも編集権限を�
   assert.equal((await cancel(db)).cancelledSubtaskCount, 1);
   assert.equal((await detail(db, aiEditor, visible.id)).status, "cancelled");
   assert.equal((await detail(db, aiOwner, run.id)).status, "cancelled");
+});
+
+async function startedRun(t: TestContext) {
+  const { db, sqlite } = fixture(t);
+  const now = new Date("2026-06-02T00:00:00Z");
+  const due = new Date(+now + 3_600_000);
+  await saveSchedule(db, aiOwner, {
+    title: "定期配信", time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 10, minute: 0 },
+    brief: { goal: "配信", work: "投稿", done: "投稿済み" },
+    workflow: { overlap: "serial", depends_on: [], steps: ["投稿"] },
+  }, now);
+  const [run] = await listTasks(db, aiOwner, new URLSearchParams());
+  await recordEvent(db, aiOwner, run.id, "claim", {}, undefined, due);
+  const parent = await detail(db, aiOwner, run.id);
+  assert.equal(parent.childIds.length, 1);
+  return { db, sqlite, due, parent };
+}
+
+test("自分のボードでも定期実行回の中止を保存する直前に利用停止されたら親子を変更しない", async (t) => {
+  const { sqlite, due, parent } = await startedRun(t);
+  const race = raceDb(sqlite, sql => /BEGIN IMMEDIATE/i.test(sql), () => {
+    sqlite.prepare("INSERT INTO user_restriction(user_id,kind,since) VALUES (?, 'suspended', ?)").run(ownerA.userId, +due);
+  });
+  await assert.rejects(
+    cancelScheduledRun(race.db, aiOwner, parent.id, parent.version, parent.assignmentVersion, due),
+    { status: 409 },
+  );
+  assert.equal(race.wasFired(), true);
+  const read = sqlite.prepare("SELECT status FROM task_state WHERE task_id = ?");
+  assert.equal(read.get(parent.id)?.status, "in_progress");
+  assert.equal(read.get(parent.childIds[0])?.status, "pending");
+});
+
+test("階層の取得後に孫が増えたら中止を取り消し、再試行で全階層を中止する", async (t) => {
+  const { db, sqlite, due, parent } = await startedRun(t);
+  const [child] = parent.childIds;
+  const race = raceDb(sqlite, sql => /BEGIN IMMEDIATE/i.test(sql), () => {
+    sqlite.prepare(`INSERT INTO task(id, board_id, title, description, parent_id, created_at, created_by)
+      VALUES ('grandchild', ?, '追加作業', '', ?, ?, ?)`).run(aiOwner.boardId, child, +due, aiOwner.agentId);
+  });
+  const cancel = (store: typeof db) =>
+    cancelScheduledRun(store, aiOwner, parent.id, parent.version, parent.assignmentVersion, due);
+  await assert.rejects(cancel(race.db), error => taskErrorStatus(error) === 409);
+  assert.equal(race.wasFired(), true);
+  assert.equal((await detail(db, aiOwner, parent.id)).status, "in_progress");
+  assert.equal((await detail(db, aiOwner, child)).status, "pending");
+  assert.equal((await detail(db, aiOwner, "grandchild")).status, "pending");
+  assert.equal((await cancel(db)).cancelledSubtaskCount, 2);
+  for (const id of [parent.id, child, "grandchild"]) {
+    assert.equal((await detail(db, aiOwner, id)).status, "cancelled");
+  }
 });

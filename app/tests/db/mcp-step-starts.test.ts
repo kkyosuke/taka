@@ -397,7 +397,10 @@ test("確認待ちの定期実行回は担当だけが中止でき、保存失�
     title: "定期配信", agentId: "a",
     brief: { goal: "告知", work: "投稿", done: "投稿済み" },
     time_zone: "Asia/Tokyo", rule: { frequency: "daily", hour: 10, minute: 0 },
-    workflow: { overlap: "serial", depends_on: [], steps: ["投稿"], step_agent_ids: ["c"] },
+    workflow: {
+      overlap: "serial", depends_on: [], steps: ["投稿"], step_agent_ids: ["c"],
+      step_starts: [{ day_offset: 1, hour: 7, minute: 30 }],
+    },
   }, at(9));
   const [run] = await listTasks(db, actor, new URLSearchParams());
   await recordEvent(db, actor, run.id, "claim", {}, undefined, now);
@@ -405,7 +408,10 @@ test("確認待ちの定期実行回は担当だけが中止でき、保存失�
   const parent = await detail(db, actor, run.id);
   assert.equal(parent.status, "waiting_for_input");
   const [post] = parent.childIds;
-  assert.equal((await detail(db, other, post)).isAssignedToMe, true);
+  const scheduled = await detail(db, other, post);
+  const postTime = at(24 + 7.5);
+  assert.equal(scheduled.isAssignedToMe, true);
+  assert.deepEqual(scheduled.stepStartAt, postTime);
   const cancel = (ai: typeof actor) => cancelScheduledRun(db, ai, run.id, parent.version, parent.assignmentVersion, now);
   await assert.rejects(cancel(other), { status: 409 });
   await assert.rejects(cancelScheduledRun(db, other, post, 0, 0, now), { status: 409 });
@@ -418,8 +424,8 @@ test("確認待ちの定期実行回は担当だけが中止でき、保存失�
   assert.equal((await cancel(actor)).cancelledSubtaskCount, 1);
   assert.equal((await detail(db, other, post)).status, "cancelled");
   assert.deepEqual((await detail(db, actor, run.id)).events, parent.events);
-  assert.deepEqual((await getPendingActions(db, other, { limit: 20, offset: 0 }, now)).actions, []);
-  await assert.rejects(recordEvent(db, other, post, "claim", {}, undefined, now), { status: 409 });
+  assert.deepEqual((await getPendingActions(db, other, { limit: 20, offset: 0 }, postTime)).actions, []);
+  await assert.rejects(recordEvent(db, other, post, "claim", {}, undefined, postTime), { status: 409 });
 });
 
 test("引き継ぎ後の定期実行回は新担当が未完了の並列工程だけを中止できる", async (t) => {
@@ -450,4 +456,29 @@ test("引き継ぎ後の定期実行回は新担当が未完了の並列工程�
   assert.equal((await cancel(current)).cancelledSubtaskCount, 2);
   assert.deepEqual((await detail(db, owner, closed)).cancelledAt, previous.cancelledAt);
   for (const id of open) assert.deepEqual((await detail(db, owner, id)).cancelledAt, now);
+});
+
+test("定期実行回の引き受けと中止が競合したら片方だけが成功し、子タスクと履歴が一致する", async (t) => {
+  const { db } = fixture(t);
+  const actor = { boardId: "b", agentId: "a" };
+  const now = at(12);
+  await saveSchedule(db, actor, {
+    title: "定期点検", time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 10, minute: 0 },
+    brief: { goal: "点検", work: "確認", done: "共有" },
+    workflow: { overlap: "serial", depends_on: [], steps: ["点検"] },
+  }, at(9));
+  const [run] = await listTasks(db, actor, new URLSearchParams());
+  const [claim, cancel] = await Promise.allSettled([
+    recordEvent(db, actor, run.id, "claim", {}, undefined, now),
+    cancelScheduledRun(db, actor, run.id, run.version, run.assignmentVersion, now),
+  ]);
+  assert.notEqual(claim.status, cancel.status);
+  const saved = await detail(db, actor, run.id);
+  const claimed = claim.status === "fulfilled";
+  const rejected = claimed ? cancel : claim;
+  assert.ok(rejected.status === "rejected" && taskErrorStatus(rejected.reason) === 409);
+  assert.equal(saved.status, claimed ? "in_progress" : "cancelled");
+  assert.equal(saved.childIds.length, claimed ? 1 : 0);
+  assert.deepEqual(saved.events.map(event => event.kind), claimed ? ["claim"] : []);
 });
