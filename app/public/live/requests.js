@@ -115,6 +115,58 @@ function mergeRequestDescription(original, replacement, prefixLength) {
   return prefixLength === undefined ? replacement : replacement + original.slice(prefixLength);
 }
 
+function confirmRequestDeletion(editor, form, task) {
+  if (form.inert || editor.querySelector(".request-delete-confirm[open]")) return;
+  const guard = document.createElement("dialog");
+  guard.className = "draft-discard request-delete-confirm";
+  guard.setAttribute("aria-labelledby", "request-delete-heading");
+  guard.setAttribute("aria-describedby", "request-delete-description");
+  guard.innerHTML = `<h3 id="request-delete-heading">タスクを削除しますか？</h3>
+    <div id="request-delete-description">
+      <strong>${escapeHtml(task.title)}</strong>
+      <p>削除すると元に戻せません。編集中の変更も破棄されます。</p>
+    </div>
+    <div class="request-delete-actions">
+      <button type="button" autofocus>編集に戻る</button>
+      <button type="button">削除する</button>
+    </div>`;
+  const [back, commit] = guard.querySelectorAll("button");
+  back.onclick = () => guard.close();
+  const close = addDialogDismiss(guard, () => back.click(), guard.querySelector("h3"));
+  guard.oncancel = event => {
+    event.stopPropagation();
+    if (form.inert) event.preventDefault();
+  };
+  guard.onclose = () => guard.remove();
+  commit.onclick = async () => {
+    if (form.inert || !guard.open || !editor.open) return;
+    form.inert = true;
+    close.disabled = back.disabled = true;
+    window.takaLoading.setButtonBusy(commit, true, "削除中…");
+    try {
+      await liveBoard.api("requests/" + task.id, "DELETE", {
+        requestVersion: Date.parse(task.requestUpdatedAt),
+        assignmentVersion: task.assignmentVersion,
+        tagRevision: task.tagRevision,
+      });
+    } catch (cause) {
+      form.inert = false;
+      guard.close();
+      window.takaToast?.error(
+        cause instanceof TypeError ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message,
+        { source: "request-delete" },
+      );
+      return;
+    }
+    guard.close();
+    editor.close();
+    window.takaToast?.success("タスクを削除しました。", { source: "request-delete" });
+    await liveBoard.syncAfterTaskDeletion(task.id);
+  };
+  editor.append(guard);
+  guard.showModal();
+}
+
 function editRequest(projects, task, parentId, createHost, onSaved, suggestion) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
@@ -131,6 +183,8 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     editor.className = task ? "request-composer request-edit" : "request-composer";
     editor.setAttribute("aria-labelledby", "request-heading");
   }
+  const canDelete = !createHost && !suggestion && task?.requestUpdatedAt &&
+    task.status === "pending" && task.canEdit !== false;
   const optional = fromMobileAdd ? "" : " <small>任意</small>";
   editor.innerHTML = `<form>
     ${fromMobileAdd ? "" : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
@@ -178,7 +232,10 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>${task?.assignedToOwner ? "完了するまで編集できます。" : "着手または完了するまで編集できます。"}</p>
     </div>
-    <footer><button type="button">キャンセル</button>
+    <footer>
+      ${canDelete ? `<button type="button" data-delete-request aria-label="タスクを削除" aria-haspopup="dialog">
+        ${icon("M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7")}削除</button>` : ""}
+      <button type="button" data-cancel-request>キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
     </footer>
   </form>`;
@@ -519,8 +576,10 @@ function editRequest(projects, task, parentId, createHost, onSaved, suggestion) 
     if (task) liveBoard.sync(true);
   };
   form
-    .querySelectorAll('header button[type="button"], footer button[type="button"]')
+    .querySelectorAll('header button[type="button"], [data-cancel-request]')
     .forEach((b) => (b.onclick = cancel));
+  const remove = form.querySelector("[data-delete-request]");
+  if (remove) remove.onclick = () => confirmRequestDeletion(editor, form, task);
   enableVoice(description, description.closest("label").parentElement, true);
   const drawing = task ? null : attachDrawing(form);
   const dupBox = !task ? form.querySelector(".dup-suggest-box") : null;

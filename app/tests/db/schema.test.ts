@@ -35,6 +35,7 @@ import {
 import {
   boardSnapshot,
   cancelScheduledRun,
+  deleteRequest,
   snoozeQuestion,
   controlTask,
   recordEvent,
@@ -112,6 +113,20 @@ before(async () => {
   await run(
     "INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','one','AI',0),('b','one','AI',0),('c','two','AI',0)",
   );
+});
+
+test("D1 の依頼削除は元の登録キーだけを残し、削除後の再送を拒否する", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const input = { title: "送信済み", requestId: crypto.randomUUID() };
+  const request = await saveRequest(appDb, owner, input);
+  const versions = {
+    requestVersion: request.requestUpdatedAt!.getTime(), assignmentVersion: request.assignmentVersion, tagRevision: null,
+  };
+  await assert.rejects(deleteRequest(appDb, owner, request.id, { ...versions, requestVersion: 0 }), { status: 409 });
+  assert.equal((await saveRequest(appDb, owner, input)).id, request.id);
+  assert.deepEqual(await deleteRequest(appDb, owner, request.id, versions), { id: request.id });
+  await assert.rejects(saveRequest(appDb, owner, input), { status: 409 });
+  assert.equal(await query("SELECT id FROM task WHERE request_id=?", input.requestId).first(), null);
 });
 
 test("D1 の初期担当は作成時刻を使い、過去の割り振り時刻が不明なものだけ移行から1時間待つ", async () => {

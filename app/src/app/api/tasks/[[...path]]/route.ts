@@ -67,6 +67,7 @@ import {
   boardSnapshot,
   completeOwnTask,
   controlTask,
+  deleteRequest,
   detail,
   listProjects,
   listTasks,
@@ -291,6 +292,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
         return json(
           await saveRequest(db, actor, await parseBody(request), action),
         );
+      if (method === "DELETE" && path.length === 2)
+        return json(await deleteRequest(db, actor, action, await parseBody(request)));
       missing();
     }
     if (id === "search" && path.length === 1 && method === "POST")

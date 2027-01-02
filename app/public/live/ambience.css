@@ -539,6 +539,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     }
     & .dependency-entry:hover, & .task-filter-bar__count { background:var(--header-shortcut-active); }
     & .task-filter-bar__active button { color:var(--accent); }
+    & #request-editor footer [data-delete-request] { background:transparent; color:var(--danger); }
     & .request-composer {
       --muted:var(--soft);
       & :is(.drawing-add, .drawing-actions button, footer button[type=button]) {
